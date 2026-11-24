@@ -18,6 +18,8 @@
  */
 
 using System;
+using System.Collections;
+using System.Globalization;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.SceneManagement;
@@ -55,6 +57,12 @@ public class StartUpScreenManager : MonoBehaviour
     public DirectCommunicationController directCommController;
 
     private Save lastSave; // Vizard Configuration data from last use (used to set up Startup Screen GUI)
+
+    private const float DefaultMessageLoadTimeout = 0.5f; // Seconds before a startup wait is retried
+
+    private float messageLoadTimeoutSeconds = DefaultMessageLoadTimeout; // Negative waits indefinitely
+
+    private bool messageTimeoutRequested; // True when -messageTimeout is given on the command line
 
     private readonly Color
         inactiveTextColor = new Color(0.3962f, 0.3868f, 0.3868f, 1f); //Text color for inactive GUI components
@@ -115,6 +123,16 @@ public class StartUpScreenManager : MonoBehaviour
             {
                 DataManager.SaveFPSMetricsToFile = true;
             }
+
+            if (args[i] == "-messageTimeout")
+            {
+                if (i + 1 < args.Length &&
+                    float.TryParse(args[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out float timeout))
+                {
+                    messageLoadTimeoutSeconds = timeout;
+                    messageTimeoutRequested = true;
+                }
+            }
         }
 
         for (int i = 0; i < args.Length; i++)
@@ -126,6 +144,11 @@ public class StartUpScreenManager : MonoBehaviour
                 DataManager.SocketAddress = socketAddress;
                 Debug.Log("Connecting to socketAddress: " + DataManager.SocketAddress);
                 SetDataManagerSettingsAndUpdateToggles(true, false, true);
+                if (!messageTimeoutRequested)
+                {
+                    messageLoadTimeoutSeconds = -1f;
+                }
+
                 StartVisualizationButtonClicked();
                 return;
             }
@@ -137,6 +160,11 @@ public class StartUpScreenManager : MonoBehaviour
                 DataManager.SocketAddress = socketAddress;
                 Debug.Log("Connecting to SocketAddress: " + DataManager.SocketAddress);
                 SetDataManagerSettingsAndUpdateToggles(true, false, false);
+                if (!messageTimeoutRequested)
+                {
+                    messageLoadTimeoutSeconds = -1f;
+                }
+
                 StartVisualizationButtonClicked();
                 return;
             }
@@ -320,42 +348,53 @@ public class StartUpScreenManager : MonoBehaviour
             return;
         }
 
-        DateTime startTime = DateTime.Now;
+        StartCoroutine(LoadFirstMessageRoutine());
+    }
+
+    private IEnumerator LoadFirstMessageRoutine()
+    {
+        bool isLiveSim = DataManager.IsLiveSim;
+        float waited = 0f;
+        int attempt = 1;
+
         while (MessageList.TimestepsTotal < 1)
         {
             Debug.Log("Waiting for messages to load.");
-            TimeSpan interval = DateTime.Now - startTime;
-            if (interval.TotalSeconds > 0.5)
-            {
-                Debug.Log("Timed out waiting for messages to load.");
-                if (DataManager.IsLiveSim)
-                {
-                    errorText.color = Color.red;
-                    errorText.text = "Timed out waiting for connection. Please check address and try again.";
-                    directCommController.StopSocket();
-                }
+            yield return new WaitForSeconds(0.05f);
+            waited += 0.05f;
 
-                return;
+            if (!isLiveSim || messageLoadTimeoutSeconds < 0f || waited <= messageLoadTimeoutSeconds)
+            {
+                continue;
             }
 
-            System.Threading.Thread.Sleep(50);
+            errorText.color = Color.red;
+            errorText.text = "Timed out waiting for messages to load. Reopening the socket (attempt " + attempt +
+                             "). Please check the connection address.";
+            Debug.LogWarning("Timed out waiting for messages to load. Reopening socket, attempt " + attempt + ".");
+            directCommController.RebindSocket(DataManager.SocketAddress);
+            waited = 0f;
+            attempt++;
         }
 
-        if (DataManager.IsLiveSim && DataManager.SocketIsReceiveOnly)
+        if (isLiveSim && DataManager.SocketIsReceiveOnly)
         {
+            float settingsTimeout =
+                messageLoadTimeoutSeconds < 0f ? DefaultMessageLoadTimeout : messageLoadTimeoutSeconds;
+            float settingsWaited = 0f;
             while (!MessageList.SettingsMessageReceived)
             {
                 Debug.Log("Waiting on settings message.");
-                TimeSpan interval = DateTime.Now - startTime;
-                if (interval.TotalSeconds > 0.5)
+                yield return new WaitForSeconds(0.05f);
+                settingsWaited += 0.05f;
+                if (settingsWaited > settingsTimeout)
                 {
                     MessageList.SettingsMessageReceived = true;
                     VizardGUISettings.UpdateErrorMessages(
-                        "Setting message was not received within the first four seconds of Receive Only live streaming and could not be applied.",
+                        "Setting message was not received within " + settingsTimeout +
+                        " seconds of Receive Only live streaming and could not be applied.",
                         true);
                 }
-
-                System.Threading.Thread.Sleep(50);
             }
         }
 

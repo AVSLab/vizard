@@ -80,8 +80,11 @@ public class DirectCommunicationController : MonoBehaviour
         if (DataManager.SocketIsReceiveOnly) //Set up receive only socket
         {
             //Add only the NetMQ message types that can be handled in receive only
-            messageSubscriptions.Add("SIM_UPDATE");
-            messageSubscriptions.Add("SYNC_SETTINGS");
+            if (!messageSubscriptions.Contains("SIM_UPDATE"))
+            {
+                messageSubscriptions.Add("SIM_UPDATE");
+                messageSubscriptions.Add("SYNC_SETTINGS");
+            }
             //Create the subscription socket
             subSocket = new SubSocket(ReceiveVizMessageSubSocket, address, messageSubscriptions);
             //Start the socket
@@ -109,6 +112,29 @@ public class DirectCommunicationController : MonoBehaviour
         }
 
         NetMQConfig.Cleanup();
+    }
+
+    /// <summary>
+    /// Reopen the communication socket without tearing down NetMQ, so a timed-out
+    /// startup connection can be retried from within the app
+    /// </summary>
+    /// <param name="address">Socket address to connect Vizard</param>
+    /// <returns></returns>
+    public bool RebindSocket(string address)
+    {
+        if (DataManager.SocketIsReceiveOnly)
+        {
+            if (subSocket != null)
+            {
+                subSocket.Stop();
+            }
+        }
+        else if (resSocket != null)
+        {
+            resSocket.Stop();
+        }
+
+        return StartCommunication(address);
     }
 
     /// <summary>

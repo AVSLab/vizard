@@ -17,6 +17,7 @@
 
  */
 
+using System;
 using System.Threading;
 using NetMQ;
 using NetMQ.Sockets;
@@ -101,7 +102,7 @@ public class ResSocket
         {
             NetMQMessage message = new NetMQMessage();
 
-            if (!server.TryReceiveMultipartMessage(ref message))
+            if (!server.TryReceiveMultipartMessage(TimeSpan.FromMilliseconds(100), ref message))
             {
                 continue;
             }

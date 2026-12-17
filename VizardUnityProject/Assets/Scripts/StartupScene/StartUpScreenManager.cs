@@ -18,6 +18,7 @@
  */
 
 using System;
+using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.SceneManagement;
@@ -54,6 +55,8 @@ public class StartUpScreenManager : MonoBehaviour
     [Header("Streaming")] [Tooltip("Provides the direct comm streaming connection and message handling.")]
     public DirectCommunicationController directCommController;
 
+    private const double FirstFrameTimeoutSeconds = 10.0;
+    private bool waitingForLiveData;
     private Save lastSave; // Vizard Configuration data from last use (used to set up Startup Screen GUI)
 
     private readonly Color
@@ -282,6 +285,11 @@ public class StartUpScreenManager : MonoBehaviour
     /// </summary>
     public void StartVisualizationButtonClicked()
     {
+        if (waitingForLiveData)
+        {
+            return;
+        }
+
         UpdateDataManagerSettings();
         SaveUserData();
         errorText.color = Color.blue;
@@ -298,8 +306,12 @@ public class StartUpScreenManager : MonoBehaviour
                 errorText.text = "Socket failed. Please check connection address.";
                 return;
             }
+
+            StartCoroutine(WaitForLiveData());
+            return;
         }
-        else if (!string.IsNullOrEmpty(filepathText.text))
+
+        if (!string.IsNullOrEmpty(filepathText.text))
         {
             errorText.text = "Please stand by. Loading scenario...";
             DataManager.FilePath = filepathText.text;
@@ -320,42 +332,53 @@ public class StartUpScreenManager : MonoBehaviour
             return;
         }
 
-        DateTime startTime = DateTime.Now;
+        SceneManager.LoadScene(DataManager.MainSceneToLoad);
+    }
+
+    private void SetWaitingForLiveData(bool waiting)
+    {
+        waitingForLiveData = waiting;
+        socketAddressInput.interactable = !waiting;
+        selectFileButton.interactable = !waiting;
+        LiveConnectionTogglesInteractable(!waiting);
+    }
+
+    private IEnumerator WaitForLiveData()
+    {
+        SetWaitingForLiveData(true);
+        double startTime = Time.realtimeSinceStartupAsDouble;
+
+        // A PONG confirms the socket is open, but the scene needs a SIM_UPDATE.
+        Debug.Log("Waiting for messages to load.");
         while (MessageList.TimestepsTotal < 1)
         {
-            Debug.Log("Waiting for messages to load.");
-            TimeSpan interval = DateTime.Now - startTime;
-            if (interval.TotalSeconds > 0.5)
+            if (Time.realtimeSinceStartupAsDouble - startTime >= FirstFrameTimeoutSeconds)
             {
                 Debug.Log("Timed out waiting for messages to load.");
-                if (DataManager.IsLiveSim)
-                {
-                    errorText.color = Color.red;
-                    errorText.text = "Timed out waiting for connection. Please check address and try again.";
-                    directCommController.StopSocket();
-                }
-
-                return;
+                errorText.color = Color.red;
+                errorText.text = "Timed out waiting for connection. Please check address and try again.";
+                directCommController.StopSocket();
+                SetWaitingForLiveData(false);
+                yield break;
             }
 
-            System.Threading.Thread.Sleep(50);
+            yield return null;
         }
 
-        if (DataManager.IsLiveSim && DataManager.SocketIsReceiveOnly)
+        if (DataManager.SocketIsReceiveOnly)
         {
             while (!MessageList.SettingsMessageReceived)
             {
-                Debug.Log("Waiting on settings message.");
-                TimeSpan interval = DateTime.Now - startTime;
-                if (interval.TotalSeconds > 0.5)
+                if (Time.realtimeSinceStartupAsDouble - startTime > 0.5)
                 {
                     MessageList.SettingsMessageReceived = true;
                     VizardGUISettings.UpdateErrorMessages(
-                        "Setting message was not received within the first four seconds of Receive Only live streaming and could not be applied.",
+                        "Broadcast settings did not arrive in time and could not be applied.",
                         true);
+                    break;
                 }
 
-                System.Threading.Thread.Sleep(50);
+                yield return null;
             }
         }
 

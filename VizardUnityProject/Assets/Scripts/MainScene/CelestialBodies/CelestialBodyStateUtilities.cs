@@ -180,6 +180,15 @@ public static class CelestialBodyStateUtilities{
                 if (newMaterial.name.Contains(planetName))
                 {
                     AtmosphereMaterials[planetName] = newMaterial;
+                    // Playback can create planets before their optional HD materials finish loading.
+                    foreach (GameObject body in CelestialBodiesList)
+                    {
+                        if (body && body.TryGetComponent<PlanetController>(out var planet) &&
+                            planet.bodyDictionaryKey == planetName)
+                        {
+                            planet.OnAtmosphereMaterialLoaded(newMaterial);
+                        }
+                    }
                     Debug.Log(newMaterial.name);
                     return;
                 }

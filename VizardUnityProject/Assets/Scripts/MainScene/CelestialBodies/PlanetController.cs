@@ -57,7 +57,7 @@ public class PlanetController : MonoBehaviour {
 #endif
 
     public bool atmosphereMatAvailable;
-    private bool usingCustomMaterial;
+    private bool waitingForAtmosphereMaterial;
 
     private bool spriteWasOnLastFrame;
 
@@ -68,13 +68,12 @@ public class PlanetController : MonoBehaviour {
 
     private bool inNoDisplayMode;
 
-    private AsyncOperationHandle<Material> matHandle;
     private AsyncOperationHandle<GameObject> modelHandle;
     private bool needRemoteModel;
     private bool inModelLoad;
-    private string materialKey;
     private Material atmosphereMaterial;
-    private bool usingAtmosphereMaterial;
+    // Camera changes can request or disable the atmosphere before the material arrives.
+    private bool atmosphereRequested;
 	
     public void InitializeCelestialBody(int index, string bodyPropertiesKey, bool isCustom, bool inTestMode=false){
         planetIndex = index;
@@ -121,13 +120,6 @@ public class PlanetController : MonoBehaviour {
             transform.gameObject.tag = "Planet";
         }
 		
-        atmosphereMatAvailable = VizardGUISettings.UseAtmosphereShaderIfAvailable&&CelestialBodyStateUtilities.AtmosphereMaterialAvailable(bodyDictionaryKey);
-        if ((atmosphereMatAvailable)&&(ellipticity > 0.01f))
-        {
-            atmosphereMatAvailable = false;
-            VizardGUISettings.UpdateErrorMessages($"Ellipticity of {name} set to >0.01. Atmosphere shader disabled.", true);
-        }
-
         cameraToUse = Camera.main;
 		
         // Rename the collider that allows the user to double-click and select planet
@@ -321,7 +313,7 @@ public class PlanetController : MonoBehaviour {
 
     private void SetScale(float newRadius){
         transform.localScale = new Vector3 (newRadius, newRadius, newRadius);
-        if ((atmosphereMatAvailable)&&(usingAtmosphereMaterial)){
+        if (atmosphereMatAvailable && atmosphereRequested){
             try
             {
                 planetModel.GetComponent<MeshRenderer>().material.SetFloat("fInnerRadius", newRadius);
@@ -464,34 +456,45 @@ public class PlanetController : MonoBehaviour {
             {
                 if (calledExternally)
                 {
-                    usingAtmosphereMaterial = isOn;
+                    atmosphereRequested = isOn;
                 }
 
-                if ((atmosphereMatAvailable) && (!usingCustomMaterial))
+                if (atmosphereMatAvailable)
                 {
                     if (isOn)
                     {
                         ApplyLoadedAtmosphereMaterial();
                     }
-                    else
+                    else if (planetModel.TryGetComponent<AtmosphereShaderHelper>(out var helper))
                     {
-                        //Instantiate the default shader for the planet (used when not in local view or when in solar system view)
-                        planetModel.GetComponent<MeshRenderer>().material =
-                            ((Material) Resources.Load("Materials/CelestialBodies/Mesh_" + bodyDictionaryKey +
-                                                       "Material"));
-                        planetModel.GetComponent<AtmosphereShaderHelper>().ToggleHDAtmosphere(false);
-                        planetModel.GetComponent<AtmosphereShaderHelper>().PlanetMaterial =
-                            planetModel.GetComponent<Renderer>().material;
+                        ApplyStandardMaterial();
+                        helper.ToggleHDAtmosphere(false);
+                        helper.PlanetMaterial = planetModel.GetComponent<Renderer>().material;
                     }
                 }
             }
     }
 
+    private void ApplyStandardMaterial()
+    {
+        planetModel.GetComponent<Renderer>().material =
+            Resources.Load<Material>("Materials/CelestialBodies/Mesh_" + bodyDictionaryKey + "Material");
+    }
+
     private void ApplyLoadedAtmosphereMaterial()
     {
-        planetModel.GetComponent<MeshRenderer>().material = atmosphereMaterial;
-        planetModel.GetComponent<AtmosphereShaderHelper>().InitHDMaterial(planetModel.GetComponent<Renderer>().material);
+        if (!planetModel.TryGetComponent<AtmosphereShaderHelper>(out var helper))
+        {
+            helper = planetModel.AddComponent<AtmosphereShaderHelper>();
+            helper.SetAtmosphereSettings(CelestialBodyStateUtilities.BodySpecificAtmosphereSettings[bodyDictionaryKey]);
+            helper.SetPlanetValues(bodyDictionaryKey);
+        }
+
+        var renderer = planetModel.GetComponent<MeshRenderer>();
+        renderer.material = atmosphereMaterial;
+        helper.InitHDMaterial(renderer.material);
     }
+
     private void ApplyUserSpecifiedModel(string modelKeyToApply)
     {
         needRemoteModel = true;
@@ -599,6 +602,10 @@ public class PlanetController : MonoBehaviour {
         }
         newModel.transform.SetParent(transform);
         newModel.transform.SetSiblingIndex(0);
+        // A replacement model may explicitly inherit the previous atmosphere helper.
+        // Never apply a pending material to a replacement mesh or custom texture.
+        waitingForAtmosphereMaterial = false;
+        atmosphereMatAvailable = atmosphereMatAvailable && newModel.TryGetComponent<AtmosphereShaderHelper>(out _);
         planetModel = newModel;
         planetModel.transform.localPosition = newModelLocalPosition;
         if (isSphere)
@@ -663,87 +670,45 @@ public class PlanetController : MonoBehaviour {
                     Instantiate(Resources.Load("Models/BasicPlanetModel") as GameObject);
                 FinalizeAppliedModel(newModel, true);
 
-                string matToLoad = "Mesh_" + bodyDictionaryKey + "Material";
-
-                Material myMaterial = CelestialBodyStateUtilities.AtmosphereMaterialAvailable(bodyDictionaryKey);
-                if ((myMaterial!=null)&&(atmosphereMatAvailable))
+                waitingForAtmosphereMaterial = VizardGUISettings.UseAtmosphereShaderIfAvailable;
+                Material cachedMaterial = CelestialBodyStateUtilities.AtmosphereMaterialAvailable(bodyDictionaryKey);
+                if (cachedMaterial != null)
                 {
-                    ApplyAtmosphereMaterial(myMaterial);
+                    OnAtmosphereMaterialLoaded(cachedMaterial);
                 }
-                else
+                if (!atmosphereMatAvailable || !atmosphereRequested)
                 {
-                    atmosphereMatAvailable = false;
-                    planetModel.GetComponent<Renderer>().material = ((Material)
-                        Resources.Load("Materials/CelestialBodies/" + matToLoad));
+                    ApplyStandardMaterial();
                 }
             }
         }
     }
 
-    private void ApplyAtmosphereMaterial(Material newMaterial)
+    internal void OnAtmosphereMaterialLoaded(Material material)
     {
-        VizardGUISettings.PopRemoteAssetLoadFromList(materialKey, true);
-        atmosphereMaterial = newMaterial;
-        planetModel.GetComponent<MeshRenderer>().material = atmosphereMaterial;
-        AddAtmosphereShaderHelper();
+        if (!waitingForAtmosphereMaterial || !planetModel)
+        {
+            return;
+        }
+
+        waitingForAtmosphereMaterial = false;
+        if (ellipticity > 0.01f)
+        {
+            VizardGUISettings.UpdateErrorMessages($"Ellipticity of {name} set to >0.01. Atmosphere shader disabled.", true);
+            return;
+        }
+
+        atmosphereMaterial = material;
+        atmosphereMatAvailable = true;
+        EnableAtmosphereCalculations(atmosphereRequested, false);
     }
 
     public void ApplyDefaultMaterial()
     {
-		
-    }
-
-	
-    private void AddAtmosphereShaderHelper()
-    {
-        if (!planetModel.GetComponent<AtmosphereShaderHelper>())
-        {
-            AtmosphereShaderHelper atmosphereHelper = planetModel.AddComponent<AtmosphereShaderHelper>();
-            atmosphereHelper.SetAtmosphereSettings(
-                CelestialBodyStateUtilities.BodySpecificAtmosphereSettings[bodyDictionaryKey]);
-            atmosphereHelper.PlanetMaterial = planetModel.GetComponent<Renderer>().material;
-            atmosphereHelper.SetPlanetValues(bodyDictionaryKey);
-        }
-        bool enableAtmosphere = GetAtmosphereEnabled();
-        EnableAtmosphereCalculations(enableAtmosphere,false);
-    }
-
-    private bool GetAtmosphereEnabled()
-    {
-        GameObject cameraTarget = MainCameraUtilities.CameraTarget;
-        if (cameraTarget != null)
-        {
-
-            if (cameraTarget.name == name)
-            {
-                return true;
-            }
-
-            if (cameraTarget.CompareTag("Spacecraft") &&
-                (cameraTarget.GetComponent<SpacecraftController>().spacecraftParentBodyIndex ==
-                 planetIndex))
-            {
-                return true;
-            }
-
-            if (cameraTarget.CompareTag("Planet") &&
-                (cameraTarget.GetComponent<PlanetController>().parentBodyIndex == planetIndex))
-            {
-                return true;
-            }
-
-            return false;
-        }
-
-        return true;
     }
 
     private void OnDestroy()
     {
-        if (matHandle.IsValid())
-        {
-            Addressables.Release(matHandle);
-        }
         if (modelHandle.IsValid())
         {
             Addressables.Release(modelHandle);

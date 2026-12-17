@@ -36,8 +36,10 @@ public static class MessageList
 
     private static string filepath;
 
-    private static long bufferLimit = 10000000;
-    private static int countToNextMessagePositionIndex = 10; 
+    private const long DefaultBufferLimit = 10_000_000; // bytes
+    private const int DefaultIndexSpacing = 10;
+    private static long bufferLimit = DefaultBufferLimit;
+    private static int countToNextMessagePositionIndex = DefaultIndexSpacing;
 
     private static ConcurrentDictionary<int, VizMessage> messages = new ConcurrentDictionary<int, VizMessage>();
 
@@ -723,10 +725,29 @@ public static class MessageList
         }
     }
 
+#if UNITY_INCLUDE_TESTS
+    // Clear the recording as well as the buffer state, even after a failed load.
+    internal static void ResetForTests()
+    {
+        ResetMessageListVariables();
+        ClearMessages();
+        ResetFirstMessage();
+        messageFilePositions.Clear();
+        filepath = null;
+        tempHoldMessage = null;
+        InBufferLoad = false;
+        CurrentIndex = 0;
+        TimeStepSize = 0;
+        SettingsMessageReceived = true;
+        PlaybackPaused = false;
+        LatestBroadcastSyncSettings = null;
+    }
+#endif
+
     private static void ResetMessageListVariables()
     {
-        bufferLimit = 10000000;
-        countToNextMessagePositionIndex = 10;
+        bufferLimit = DefaultBufferLimit;
+        countToNextMessagePositionIndex = DefaultIndexSpacing;
         bufferStartIndex = -1;
         bufferEndIndex = -1;
 

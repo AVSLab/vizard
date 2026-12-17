@@ -16,849 +16,375 @@
  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
  */
-using System.Collections.Generic;
+#if UNITY_INCLUDE_TESTS
 using System.Linq;
+using NUnit.Framework;
 using UnityEngine;
-using UnityEngine.Assertions;
+using UnityEngine.Assertions.Comparers;
+using Bodies = CelestialBodyStateUtilities;
+using Settings = VizardGUISettings;
 
-public class TestTruePathTrajectory : MonoBehaviour
+public class TestTruePathTrajectory : PlaybackTestFixture
 {
-    // Start is called before the first frame update
-    private TruePathOrbitLine testLine1;
-    private TruePathOrbitLine testLine2;
-    
-    private GameObject spacecraftObject1;
-    private GameObject spacecraftObject2;
+    private GameObject root;
+    private Camera previousCamera;
+    private TruePathOrbitLine line1;
+    private TruePathOrbitLine line2;
 
-    private GameObject earth;
-    private GameObject moon;
-    public string RunTruePathTrajectoryTestSuite()
+    [SetUp]
+    public void CreateScene()
     {
+        previousCamera = MainCameraUtilities.MainCamera;
+        ResetTrajectoryState();
+        LoadOrbitRecording();
+
+        root = new GameObject("Trajectory test");
+        MainCameraUtilities.MainCamera = root.AddComponent<Camera>();
+        MainCameraUtilities.MainCamera.enabled = false;
         MainCameraUtilities.CameraInUnitTestMode = true;
-        earth = Instantiate(Resources.Load("Prefabs/CelestialBodyTemplate") as GameObject);
-        earth.GetComponent<PlanetController>().InitializeCelestialBody(0,"earth", false, true);
-        moon = Instantiate(Resources.Load("Prefabs/CelestialBodyTemplate") as GameObject);
-        moon.GetComponent<PlanetController>().InitializeCelestialBody(1,"moon", false, true);
-        spacecraftObject1 = Instantiate (Resources.Load ("Prefabs/basiliskSpacecraftTemplate") as GameObject) as GameObject;
-        spacecraftObject1.GetComponent<SpacecraftController>().InitializeSpacecraft(0, true);
-        spacecraftObject2 = Instantiate (Resources.Load ("Prefabs/basiliskSpacecraftTemplate") as GameObject) as GameObject;
-        spacecraftObject2.GetComponent<SpacecraftController>().InitializeSpacecraft(1, true);
-        SpacecraftStateUtilities.SpacecraftList = new List<GameObject>();
-        SpacecraftStateUtilities.SpacecraftList.Add(spacecraftObject1);
-        SpacecraftStateUtilities.SpacecraftList.Add(spacecraftObject2);
-        CelestialBodyStateUtilities.IndexToBodyDictionary[0] = "Earth";
-        CelestialBodyStateUtilities.IndexToBodyDictionary[1] = "Moon";
-        
-        testLine1 = this.gameObject.AddComponent<TruePathOrbitLine>();
-        testLine1.truePathLinePlotter= testLine1.gameObject.AddComponent<TruePathLinePlotter>();
-        testLine1.InitializeTruePathLine(spacecraftObject1, 0, true);
-        
-        testLine2 = this.gameObject.AddComponent<TruePathOrbitLine>();
-        testLine2.truePathLinePlotter=testLine2.gameObject.AddComponent<TruePathLinePlotter>();
-        testLine2.InitializeTruePathLine(spacecraftObject2, 1, true);
-        
-        //True Path Mode 1 (inertial, camera-target relative only)
-        Test_TruePathMode1();
-        
-        //True Path Mode 2 (spacecraft relative)
-        Test_TruePathMode2();
-        
-        //True Path Mode 3 (celestial body relative)
-        Test_TruePathMode3();
-        
-        //True Path Mode 4 (rotating frame)
-        Test_TruePathMode4();
-        
-        //True Path Mode 5 (fixed frame)
-        Test_TruePathMode5();
-         Destroy(testLine1);
-         Destroy(testLine2);
-         Destroy(spacecraftObject1);
-         Destroy(spacecraftObject2);
-         Destroy(earth);
-         Destroy(moon);
-        MainCameraUtilities.CameraInUnitTestMode = false;
-        return "\n\t All TruePathTrajectory.cs tests passed.";
-    }
 
-    private void Test_TruePathMode1()
-    {
-        int startIndex = 0;
-        int sampleSize = 10;
-        MainCameraUtilities.CameraTarget = spacecraftObject1;
+        CreateBody(0, "earth");
+        CreateBody(1, "moon");
+        line1 = CreateSpacecraftAndLine(0);
+        line2 = CreateSpacecraftAndLine(1);
+        MainCameraUtilities.CameraTarget = SpacecraftStateUtilities.SpacecraftList[0];
         MainCameraUtilities.CameraTargetIndex = 0;
         MainCameraUtilities.CameraTargetIsSpacecraftOrEffector = true;
+        Settings.TruePathLinesVisible = true;
+    }
 
-        VizardGUISettings.TruePathLineMode = 1;
-        VizardGUISettings.TruePathLinesVisible = true;
-        VizardGUISettings.RelativeTruePathChangeCount++;
-        testLine1.CallTruePathUpdate();
-        
-        List<double[]> resultPositionHistory = testLine1.Sample_mySpacecraftPositionHistoryBSK(startIndex, sampleSize);
+    private static void ResetTrajectoryState()
+    {
+        MainCameraUtilities.ResetMainCameraUtilities();
+        SpacecraftStateUtilities.ResetSpacecraftStateUtilities();
+        Bodies.ResetCelestialBodyStateUtilities();
+        Settings.ResetVizardGUISettings();
+    }
 
-        for (int i = 0; i < sampleSize; i++)
+    private void CreateBody(int index, string key)
+    {
+        var body = Object.Instantiate(Resources.Load<GameObject>("Prefabs/CelestialBodyTemplate"), root.transform);
+        body.GetComponent<PlanetController>().InitializeCelestialBody(index, key, false, inTestMode: true);
+        Bodies.IndexToBodyDictionary[index] = body.name;
+    }
+
+    private TruePathOrbitLine CreateSpacecraftAndLine(int index)
+    {
+        var prefab = Resources.Load<GameObject>("Prefabs/basiliskSpacecraftTemplate");
+        var craft = Object.Instantiate(prefab, root.transform);
+        craft.GetComponent<SpacecraftController>().InitializeSpacecraft(index, inTestMode: true);
+        SpacecraftStateUtilities.SpacecraftList.Add(craft);
+        var host = new GameObject($"Trajectory {index}");
+        host.transform.SetParent(root.transform);
+        host.AddComponent<TruePathLinePlotter>();
+        var line = host.AddComponent<TruePathOrbitLine>();
+        line.InitializeTruePathLine(craft, index, isUnitTest: true);
+        return line;
+    }
+
+    [TearDown]
+    public void DestroyScene()
+    {
+        Object.DestroyImmediate(root);
+        MainCameraUtilities.MainCamera = previousCamera;
+        ResetTrajectoryState();
+    }
+
+    private void UpdateLines()
+    {
+        line1.CallTruePathUpdate();
+        line2.CallTruePathUpdate();
+    }
+
+    private static void CheckPoint(TruePathOrbitLine line, int index, Vector3 expected)
+    {
+        Vector3 actual = line.Sample_pointToDrawOnscreen(index);
+        // Some solar system coordinates are smaller than the absolute tolerance.
+        if (!expected.Equals(Vector3.zero))
         {
-            double[] expectedPosition = MessageList.GetMessageAtIndex(i+startIndex).Spacecraft[0].Position.ToArray();
-            Assert.AreEqual(expectedPosition[0], resultPositionHistory[i][0]);
-            Assert.AreEqual(expectedPosition[1], resultPositionHistory[i][1]);
-            Assert.AreEqual(expectedPosition[2], resultPositionHistory[i][2]);
+            Assert.AreNotEqual(Vector3.zero, actual, $"Point {index} on {line.name} collapsed to the origin");
         }
-        //Check spacecraftLocalView
-        Vector3 expected = new Vector3(0.3193563f, 0, -0.2527806f);
-        List<Vector3> result = testLine1.Sample_pointsToDrawOnscreen(99, 1);
-        float compare = (expected - result[0]).magnitude;
-        Assert.AreApproximatelyEqual(0, compare);
-        
-        //Check local view
-        CelestialBodyStateUtilities.ViewIsSpacecraftLocal = false;
-        expected = new Vector3(0.3520018f, 0, 0.06392068f);
-        result = testLine1.Sample_pointsToDrawOnscreen(167, 1);
-        compare = (expected - result[0]).magnitude;
-        Assert.AreApproximatelyEqual(0, compare);
-        
-        //Check solar system view
-        CelestialBodyStateUtilities.ViewIsLocal = false;
-        expected = new Vector3(-0.2661532f, 0, -0.2781071f);
-        result = testLine1.Sample_pointsToDrawOnscreen(563, 1);
-        compare = (expected - result[0]).magnitude;
-        Assert.AreApproximatelyEqual(0, compare);
+        Assert.That(Vector3.Distance(expected, actual), Is.LessThanOrEqualTo(FloatComparer.kEpsilon),
+            $"Point {index} on {line.name}: expected {expected:G9}, got {actual:G9}");
     }
-    private void Test_TruePathMode2()
-    {
-        Test_TruePathMode2_SCRelMode1_Hill();
-        Test_TruePathMode2_SCRelMode2_Velocity();
-        Test_TruePathMode2_SCRelMode3_Inertial();
-    }
-    private void Test_TruePathMode2_SCRelMode1_Hill()
-    {
-        CelestialBodyStateUtilities.ViewIsSpacecraftLocal = false; //spacecraft local view requires a main camera position
-        CelestialBodyStateUtilities.ViewIsLocal = true;
-        VizardGUISettings.TruePathLineMode = 2;
-        VizardGUISettings.SpacecraftRelativeOrbitMode = 1;
-        VizardGUISettings.TruePathLinesVisible = true;
-        VizardGUISettings.RelativeTruePathChangeCount++;
-        SpacecraftStateUtilities.UpdateChiefSpacecraft(1);
-        Assert.AreEqual(1, VizardGUISettings.ChiefSpacecraftIndex);
-        
-        testLine1.CallTruePathUpdate();
-        testLine2.CallTruePathUpdate();
-        
-        Assert.AreEqual(VizardGUISettings.TruePathLineMode,testLine1.GetLastFrameTruePathLineMode());
-        Assert.AreEqual(VizardGUISettings.SpacecraftRelativeOrbitMode, testLine1.GetLastFrameSpacecraftRelMode());
-        Assert.AreEqual(VizardGUISettings.ChiefSpacecraftIndex, testLine1.GetIndexOfRelativeSpacecraft());
-        // Test line should set relative body index to the parent body,
-        // VizardGUISettings should be -1 to indicate each line should use its spacecraft's parent body
-        Assert.AreNotEqual(VizardGUISettings.RelativeBodyIndex, testLine1.GetIndexOfRelativeBody());
-        Assert.AreEqual(-1, VizardGUISettings.RelativeBodyIndex);
-        Assert.AreEqual(1, testLine1.GetIndexOfRelativeBody()); 
 
-        //Sample rotation frame DCM
-        double[] expected = new double[]
+    [Test]
+    public void CameraTargetRelativeTrajectory()
+    {
+        Settings.TruePathLineMode = 1;
+        Settings.RelativeTruePathChangeCount++;
+        Bodies.ViewIsLocal = false;
+        Bodies.ViewIsSpacecraftLocal = false;
+        line1.CallTruePathUpdate();
+
+        var history = line1.Sample_mySpacecraftPositionHistoryBSK(0, 10);
+        for (int i = 0; i < 10; i++)
         {
-            -0.839172915364253, 0.543864705711867, 7.46880440030615E-08, 
-            0.543864705711868, 0.839172915364256, -9.11783349279405E-09, 
+            Assert.AreEqual(MessageList.GetMessageAtIndex(i).Spacecraft[0].Position.ToArray(), history[i]);
+        }
+
+        // These reference points use absolute coordinates at solar system scale.
+        CheckPoint(line1, 99, new Vector3(0.3193563f, 0, -0.2527806f));
+        CheckPoint(line1, 167, new Vector3(0.3520018f, 0, 0.06392068f));
+        CheckPoint(line1, 563, new Vector3(-0.2661532f, 0, -0.2781071f));
+
+        // Local views use the current spacecraft position as their origin.
+        Bodies.ViewIsLocal = true;
+        Bodies.ViewIsSpacecraftLocal = true;
+        CheckPoint(line1, 99, LocalPosition(99, 1));
+        Bodies.ViewIsSpacecraftLocal = false;
+        CheckPoint(line1, 167, LocalPosition(167, 1e-5));
+    }
+
+    private static Vector3 LocalPosition(int index, double unitsPerMeter)
+    {
+        var current = MessageList.CurrentMessage.Spacecraft[0].Position;
+        var sample = MessageList.GetMessageAtIndex(index).Spacecraft[0].Position;
+        return new Vector3((float)((sample[1] - current[1]) * unitsPerMeter),
+            (float)((sample[2] - current[2]) * unitsPerMeter), (float)((current[0] - sample[0]) * unitsPerMeter));
+    }
+
+    [Test]
+    public void SpacecraftRelativeHillFrame()
+    {
+        double[] dcm =
+        {
+            -0.839172915364253, 0.543864705711867, 7.46880440030615E-08,
+            0.543864705711868, 0.839172915364256, -9.11783349279405E-09,
             -6.76350514581911E-08, 3.29687521579662E-08, -0.999999999999997
         };
-        double[] result = testLine1.Sample_rotatingFrameDCMs(16);
-        //PrintDoubleArray(result);
-        double[] result2 = testLine2.Sample_rotatingFrameDCMs(16);
-        //PrintDoubleArray(result2);
-        //string outString="{";
-        for (int i = 0; i < 9; i++)
-        {
-            float compare = (float) (expected[i]-result[i]);
-            //outString+=$"{result[i]},";
-            Assert.AreApproximatelyEqual(0, compare); 
-            compare = (float) (expected[i]-result2[i]);
-            Assert.AreApproximatelyEqual(0, compare); 
-        }
-        
-        //Sample rotating frame positions
-        expected = new double[] {328364972.723979,235619259.822744,3};
-        result = testLine1.Sample_rotatingFramePositions(700);
-        result2 = testLine2.Sample_rotatingFramePositions(700);
-        for (int i = 0; i < 3; i++)
-        {
-            float compare = (float) (expected[i]-result[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-            compare = (float) (expected[i]-result2[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-        }
-        
-        //Sample relativeToRotatingFrameBodyPositions_BSK
-        expected = new double[] {-0.108003984384132,-11.1798182128502,2.99999997783004};
-        double[] expected2 = new double[3]; //all-zero because it is the chief sc
-        result = testLine1.Sample_relativeToRotatingFrameBodyPositions_BSK(821);
-        //PrintDoubleArray(result);
-        result2 = testLine2.Sample_relativeToRotatingFrameBodyPositions_BSK(821);
-        //PrintDoubleArray(result2);
-
-        for (int i = 0; i < 3; i++)
-        {
-            float compare = (float) (expected[i]-result[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-            compare = (float) (expected2[i]-result2[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-        }
-        
-        //Sample points to plot onscreen
-        Vector3 expected_v = new Vector3(-1.774578E-05f,-2.340374E-13f,-1.105896E-05f);
-        List<Vector3> result_v = testLine1.Sample_pointsToDrawOnscreen(5, 1);
-        //PrintVector3(result_v[0]);
-        float compare_v = (expected_v - result_v[0]).magnitude;
-        Assert.AreApproximatelyEqual(0, compare_v); 
-        
-        //Confirm that spacecraft 2's points to plot is empty (because it is the chief)
-        Assert.AreEqual(951,testLine1.GetCount_pointsToDrawOnscreen());
-        Assert.AreEqual(0,testLine2.GetCount_pointsToDrawOnscreen());
-        
-        //Test spacecraft local///////////////////////////////////////
-        MainCameraUtilities.UnitTestCameraPosition = new double[] {350, 0, 350};
-        CelestialBodyStateUtilities.ViewIsSpacecraftLocal = true;
-        testLine1.CallTruePathUpdate();
-        testLine2.CallTruePathUpdate();
-
-        //Sample rotation frame DCM (should be unchanged from local view)
-        expected = new double[]
-        {-0.839172915364253,0.543864705711867,7.46880440030615E-08,
-            0.543864705711868,0.839172915364256,-9.11783349279405E-09,
-            -6.76350514581911E-08,3.29687521579662E-08,-0.999999999999997
-        };
-        result = testLine1.Sample_rotatingFrameDCMs(16);
-        //PrintDoubleArray(result);
-        result2 = testLine2.Sample_rotatingFrameDCMs(16);
-        //PrintDoubleArray(result2);
-        //string outString="{";
-        for (int i = 0; i < 9; i++)
-        {
-            float compare = (float) (expected[i]-result[i]);
-            //outString+=$"{result[i]},";
-            Assert.AreApproximatelyEqual(0, compare); 
-            compare = (float) (expected[i]-result2[i]);
-            Assert.AreApproximatelyEqual(0, compare); 
-        }
-        
-        //Sample rotating frame positions (should be unchanged from local view)
-        expected = new double[] {328364972.723979,235619259.822744,3};
-        result = testLine1.Sample_rotatingFramePositions(700);
-        result2 = testLine2.Sample_rotatingFramePositions(700);
-        for (int i = 0; i < 3; i++)
-        {
-            float compare = (float) (expected[i]-result[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-            compare = (float) (expected[i]-result2[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-        }
-        
-        //Sample relativeToRotatingFrameBodyPositions_BSK (should be unchanged from local view)
-        expected = new double[] {-0.108003984384132,-11.1798182128502,2.99999997783004};
-        expected2 = new double[3]; //all-zero because it is the chief sc
-        result = testLine1.Sample_relativeToRotatingFrameBodyPositions_BSK(821);
-        //PrintDoubleArray(result);
-        result2 = testLine2.Sample_relativeToRotatingFrameBodyPositions_BSK(821);
-        //PrintDoubleArray(result2);
-
-        for (int i = 0; i < 3; i++)
-        {
-            float compare = (float) (expected[i]-result[i]);
-            Assert.AreApproximatelyEqual(0, compare); 
-            compare = (float) (expected2[i]-result2[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-        }
-        
-        //Sample points to plot onscreen 
-        expected_v = new Vector3(-1.774578f,-2.340374E-08f,-1.105896f);
-        result_v = testLine1.Sample_pointsToDrawOnscreen(5, 1);
-        //PrintVector3(result_v[0]);
-        compare_v = (expected_v - result_v[0]).magnitude;
-        Assert.AreApproximatelyEqual(0, compare_v); 
-        
-        //Confirm that spacecraft 2's points to plot is empty (because it is the chief)
-        Assert.AreEqual(951,testLine1.GetCount_pointsToDrawOnscreen());
-        Assert.AreEqual(0,testLine2.GetCount_pointsToDrawOnscreen());
+        CheckSpacecraftFrame(1, dcm, new[] { -0.108003984384132, -11.1798182128502, 2.99999997783004 },
+            new Vector3(-1.774578E-05f, -2.340374E-13f, -1.105896E-05f),
+            new Vector3(-1.774578f, -2.340374E-08f, -1.105896f));
     }
-    private void Test_TruePathMode2_SCRelMode2_Velocity()
+
+    [Test]
+    public void SpacecraftRelativeVelocityFrame()
     {
-        CelestialBodyStateUtilities.ViewIsSpacecraftLocal = false; //spacecraft local view requires a main camera position
-        CelestialBodyStateUtilities.ViewIsLocal = true;
-        VizardGUISettings.TruePathLineMode = 2;
-        VizardGUISettings.SpacecraftRelativeOrbitMode = 2;
-        VizardGUISettings.TruePathLinesVisible = true;
-        VizardGUISettings.RelativeTruePathChangeCount++;
-        SpacecraftStateUtilities.UpdateChiefSpacecraft(1);
-        Assert.AreEqual(1, VizardGUISettings.ChiefSpacecraftIndex);
-
-        testLine1.CallTruePathUpdate();
-        testLine2.CallTruePathUpdate();
-
-        Assert.AreEqual(VizardGUISettings.TruePathLineMode, testLine1.GetLastFrameTruePathLineMode());
-        Assert.AreEqual(VizardGUISettings.SpacecraftRelativeOrbitMode, testLine1.GetLastFrameSpacecraftRelMode());
-        Assert.AreEqual(VizardGUISettings.ChiefSpacecraftIndex, testLine1.GetIndexOfRelativeSpacecraft());
-        // Test line should set relative body index to the parent body,
-        // VizardGUISettings should be -1 to indicate each line should use its spacecraft's parent body
-        Assert.AreNotEqual(VizardGUISettings.RelativeBodyIndex, testLine1.GetIndexOfRelativeBody());
-        Assert.AreEqual(-1, VizardGUISettings.RelativeBodyIndex);
-        Assert.AreEqual(1, testLine1.GetIndexOfRelativeBody()); 
-
-        //Sample rotation frame DCM
-        double[] expected = new double[]
-        {-0.898893864524172,0.438166429933644,7.5242533214968E-08,
-            0.438166429933645,0.898893864524174,0,
-            -6.76350514581911E-08,3.29687521579662E-08,-0.999999999999997};
-        double[] result = testLine1.Sample_rotatingFrameDCMs(16);
-        //PrintDoubleArray(result);
-        double[] result2 = testLine2.Sample_rotatingFrameDCMs(16);
-        //PrintDoubleArray(result2);
-        for (int i = 0; i < 9; i++)
-        {
-            float compare = (float) (expected[i] - result[i]);
-            Assert.AreApproximatelyEqual(0, compare); 
-            compare = (float) (expected[i] - result2[i]);
-            Assert.AreApproximatelyEqual(0, compare); 
-        }
-
-        //Sample rotating frame positions
-        expected = new double[] {328364972.723979, 235619259.822744, 3};
-        result = testLine1.Sample_rotatingFramePositions(700);
-        result2 = testLine2.Sample_rotatingFramePositions(700);
-        for (int i = 0; i < 3; i++)
-        {
-            float compare = (float) (expected[i] - result[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-            compare = (float) (expected[i] - result2[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-        }
-
-        //Sample relativeToRotatingFrameBodyPositions_BSK
-        expected = new double[] {-0.291508294896689,-11.1765389565387,2.99999997783004};
-        double[] expected2 = new double[3]; //all-zero because it is the chief sc
-        result = testLine1.Sample_relativeToRotatingFrameBodyPositions_BSK(821);
-        //PrintDoubleArray(result);
-        result2 = testLine2.Sample_relativeToRotatingFrameBodyPositions_BSK(821);
-        for (int i = 0; i < 3; i++)
-        {
-            float compare = (float) (expected[i]-result[i]);
-            Assert.AreApproximatelyEqual(0, compare); 
-            compare = (float) (expected2[i]-result2[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-        }
-        
-        //Sample points to plot onscreen
-        Vector3 expected_v = new Vector3(-1.312929E-05f,2.532594E-14f,-7.724908E-06f);
-        List<Vector3> result_v = testLine1.Sample_pointsToDrawOnscreen(5, 1);
-        //PrintVector3(result_v[0]);
-        float compare_v = (expected_v - result_v[0]).magnitude;
-        Assert.AreApproximatelyEqual(0, compare_v); 
-        
-        //Confirm that spacecraft 2's points to plot is empty (because it is the chief)
-        Assert.AreEqual(951,testLine1.GetCount_pointsToDrawOnscreen());
-        Assert.AreEqual(0,testLine2.GetCount_pointsToDrawOnscreen());
-        
-        //Test spacecraft local///////////////////////////////////////
-        MainCameraUtilities.UnitTestCameraPosition = new double[] {350, 0, 350};
-        CelestialBodyStateUtilities.ViewIsSpacecraftLocal = true;
-        testLine1.CallTruePathUpdate();
-        testLine2.CallTruePathUpdate();
-
-        //Sample rotation frame DCM (should be unchanged from local view)
-        expected = new double[]
+        double[] dcm =
         {
             -0.898893864524172, 0.438166429933644, 7.5242533214968E-08,
             0.438166429933645, 0.898893864524174, 0,
             -6.76350514581911E-08, 3.29687521579662E-08, -0.999999999999997
         };
-        result = testLine1.Sample_rotatingFrameDCMs(16);
-        //PrintDoubleArray(result);
-        result2 = testLine2.Sample_rotatingFrameDCMs(16);
-        //PrintDoubleArray(result2);
-        for (int i = 0; i < 9; i++)
-        {
-            float compare = (float) (expected[i] - result[i]);
-            Assert.AreApproximatelyEqual(0, compare); 
-            compare = (float) (expected[i] - result2[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-        }
-
-
-        //Sample rotating frame positions
-        expected = new double[] {328364972.723979, 235619259.822744, 3};
-        result = testLine1.Sample_rotatingFramePositions(700);
-        result2 = testLine2.Sample_rotatingFramePositions(700);
-        for (int i = 0; i < 3; i++)
-        {
-            float compare = (float) (expected[i] - result[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-            compare = (float) (expected[i] - result2[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-        }
-
-        //Sample relativeToRotatingFrameBodyPositions_BSK
-        expected = new double[] {-0.291508294896689, -11.1765389565387, 2.99999997783004};
-        expected2 = new double[3]; //all-zero because it is the chief sc
-        result = testLine1.Sample_relativeToRotatingFrameBodyPositions_BSK(821);
-        //PrintDoubleArray(result);
-        result2 = testLine2.Sample_relativeToRotatingFrameBodyPositions_BSK(821);
-        for (int i = 0; i < 3; i++)
-        {
-            float compare = (float) (expected[i]-result[i]);
-            Assert.AreApproximatelyEqual(0, compare);  
-            compare = (float) (expected2[i]-result2[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-        }
-        
-        //Sample points to plot onscreen
-        expected_v = new Vector3(-1.312929f,2.532594E-09f,-0.7724907f);
-        result_v = testLine1.Sample_pointsToDrawOnscreen(5, 1);
-        //PrintVector3(result_v[0]);
-        compare_v = (expected_v - result_v[0]).magnitude;
-        Assert.AreApproximatelyEqual(0, compare_v); 
-        
-        //Confirm that spacecraft 2's points to plot is empty (because it is the chief)
-        Assert.AreEqual(951,testLine1.GetCount_pointsToDrawOnscreen());
-        Assert.AreEqual(0,testLine2.GetCount_pointsToDrawOnscreen());
+        CheckSpacecraftFrame(2, dcm, new[] { -0.291508294896689, -11.1765389565387, 2.99999997783004 },
+            new Vector3(-1.312929E-05f, 2.532594E-14f, -7.724908E-06f),
+            new Vector3(-1.312929f, 2.532594E-09f, -0.7724907f));
     }
-    private void Test_TruePathMode2_SCRelMode3_Inertial()
+
+    private void CheckSpacecraftFrame(int mode, double[] dcm, double[] relativePosition,
+        Vector3 planetPoint, Vector3 spacecraftPoint)
     {
-        CelestialBodyStateUtilities.ViewIsSpacecraftLocal = true; 
-        CelestialBodyStateUtilities.ViewIsLocal = true;
-        VizardGUISettings.TruePathLineMode = 2;
-        VizardGUISettings.SpacecraftRelativeOrbitMode = 3;
-        VizardGUISettings.TruePathLinesVisible = true;
-        VizardGUISettings.RelativeTruePathChangeCount++;
+        Bodies.ViewIsLocal = true;
+        Bodies.ViewIsSpacecraftLocal = false;
+        Settings.TruePathLineMode = 2;
+        Settings.SpacecraftRelativeOrbitMode = mode;
+        Settings.RelativeTruePathChangeCount++;
+        SpacecraftStateUtilities.UpdateChiefSpacecraft(1);
+        Assert.AreEqual(1, Settings.ChiefSpacecraftIndex);
+        UpdateLines();
+        CheckRelativeFrame(line1);
+        Assert.AreEqual(1, line1.GetIndexOfRelativeBody());
+
+        double[] origin = { 328364972.723979, 235619259.822744, 3 };
+        CheckRotatingFrame(dcm, origin, relativePosition, new double[3]);
+        CheckPoint(line1, 5, planetPoint);
+        CheckPointCounts(0);
+
+        MainCameraUtilities.UnitTestCameraPosition = new double[] { 350, 0, 350 };
+        Bodies.ViewIsSpacecraftLocal = true;
+        UpdateLines();
+        CheckRotatingFrame(dcm, origin, relativePosition, new double[3]);
+        CheckPoint(line1, 5, spacecraftPoint);
+        CheckPointCounts(0);
+    }
+
+    private void CheckRotatingFrame(double[] dcm, double[] origin, double[] first, double[] second)
+    {
+        // The rotating frame and relative positions must be independent of the camera view.
+        foreach (var line in new[] { line1, line2 })
+        {
+            Assert.That(line.Sample_rotatingFrameDCMs(16), Is.EqualTo(dcm).Within(FloatComparer.kEpsilon));
+            Assert.That(line.Sample_rotatingFramePositions(700), Is.EqualTo(origin).Within(FloatComparer.kEpsilon));
+        }
+        Assert.That(line1.Sample_relativeToRotatingFrameBodyPositions_BSK(821),
+            Is.EqualTo(first).Within(FloatComparer.kEpsilon));
+        Assert.That(line2.Sample_relativeToRotatingFrameBodyPositions_BSK(821),
+            Is.EqualTo(second).Within(FloatComparer.kEpsilon));
+    }
+
+    private void CheckPointCounts(int secondCount)
+    {
+        Assert.AreEqual(951, line1.GetCount_pointsToDrawOnscreen());
+        Assert.AreEqual(secondCount, line2.GetCount_pointsToDrawOnscreen());
+    }
+
+    private static void CheckRelativeFrame(TruePathOrbitLine line)
+    {
+        Assert.AreEqual(Settings.TruePathLineMode, line.GetLastFrameTruePathLineMode());
+        Assert.AreEqual(Settings.SpacecraftRelativeOrbitMode, line.GetLastFrameSpacecraftRelMode());
+        Assert.AreEqual(Settings.ChiefSpacecraftIndex, line.GetIndexOfRelativeSpacecraft());
+        // The default (-1) selects each spacecraft's own parent body.
+        Assert.AreEqual(-1, Settings.RelativeBodyIndex);
+        Assert.AreNotEqual(Settings.RelativeBodyIndex, line.GetIndexOfRelativeBody());
+    }
+
+    [Test]
+    public void SpacecraftRelativeInertialFrame()
+    {
+        Bodies.ViewIsSpacecraftLocal = true;
+        Bodies.ViewIsLocal = true;
+        Settings.TruePathLineMode = 2;
+        Settings.SpacecraftRelativeOrbitMode = 3;
         SpacecraftStateUtilities.UpdateChiefSpacecraft(0);
-        VizardGUISettings.RelativeTruePathChangeCount++;
-        Assert.AreEqual(0, VizardGUISettings.ChiefSpacecraftIndex);
+        Settings.RelativeTruePathChangeCount++;
+        Assert.AreEqual(0, Settings.ChiefSpacecraftIndex);
+        UpdateLines();
+        CheckRelativeFrame(line1);
+        CheckRelativeFrame(line2);
+        Assert.AreEqual(1, line1.GetIndexOfRelativeBody());
 
-        testLine1.CallTruePathUpdate();
-        testLine2.CallTruePathUpdate();
-
-        Assert.AreEqual(VizardGUISettings.TruePathLineMode, testLine1.GetLastFrameTruePathLineMode());
-        Assert.AreEqual(VizardGUISettings.SpacecraftRelativeOrbitMode, testLine1.GetLastFrameSpacecraftRelMode());
-        Assert.AreEqual(VizardGUISettings.ChiefSpacecraftIndex, testLine1.GetIndexOfRelativeSpacecraft());
-        
-        Assert.AreEqual(VizardGUISettings.TruePathLineMode, testLine2.GetLastFrameTruePathLineMode());
-        Assert.AreEqual(VizardGUISettings.SpacecraftRelativeOrbitMode, testLine2.GetLastFrameSpacecraftRelMode());
-        Assert.AreEqual(VizardGUISettings.ChiefSpacecraftIndex, testLine2.GetIndexOfRelativeSpacecraft());
-        
-        // Test line should set relative body index to the parent body,
-        // VizardGUISettings should be -1 to indicate each line should use its spacecraft's parent body
-        Assert.AreNotEqual(VizardGUISettings.RelativeBodyIndex, testLine1.GetIndexOfRelativeBody());
-        Assert.AreNotEqual(VizardGUISettings.RelativeBodyIndex, testLine2.GetIndexOfRelativeBody());
-        Assert.AreEqual(-1, VizardGUISettings.RelativeBodyIndex);
-        Assert.AreEqual(1, testLine1.GetIndexOfRelativeBody()); 
-        
-        //Test BuildRelativeBodyData()
-        List<double[]> resultPositionHistory = testLine2.Sample_mySpacecraftPositionHistoryBSK(150, 5);
-        List<double[]> resultRelativeToBodyPositions_Unity = testLine2.Sample_relativeToBodyPositions_Unity(150, 5);
-
+        var history = line2.Sample_mySpacecraftPositionHistoryBSK(150, 5);
+        var relative = line2.Sample_relativeToBodyPositions_Unity(150, 5);
         for (int i = 0; i < 5; i++)
         {
-            double[] expectedPosition = MessageList.GetMessageAtIndex(150+i).Spacecraft[1].Position.ToArray();
-            double[] expectedRelativeBodyPosition = MessageList.GetMessageAtIndex(150+i)
-                .Spacecraft[testLine2.GetIndexOfRelativeSpacecraft()].Position.ToArray();
-            Assert.AreEqual(expectedPosition[0], resultPositionHistory[i][0]);
-            Assert.AreEqual(expectedPosition[1], resultPositionHistory[i][1]);
-            Assert.AreEqual(expectedPosition[2], resultPositionHistory[i][2]);
-            
-            double[] expectedRelativeToBodyPosition_Unity = OrbitVectorMath.TransformFromBSKCStoUnity(
-                OrbitVectorMath.Subtract(expectedPosition, expectedRelativeBodyPosition));
-            Assert.AreEqual(expectedRelativeToBodyPosition_Unity[0], resultRelativeToBodyPositions_Unity[i][0]);
-            Assert.AreEqual(expectedRelativeToBodyPosition_Unity[1], resultRelativeToBodyPositions_Unity[i][1]);
-            Assert.AreEqual(expectedRelativeToBodyPosition_Unity[2], resultRelativeToBodyPositions_Unity[i][2]);
+            var message = MessageList.GetMessageAtIndex(150 + i);
+            var position = message.Spacecraft[1].Position.ToArray();
+            var chief = message.Spacecraft[line2.GetIndexOfRelativeSpacecraft()].Position.ToArray();
+            Assert.AreEqual(position, history[i]);
+            Assert.AreEqual(OrbitVectorMath.TransformFromBSKCStoUnity(OrbitVectorMath.Subtract(position, chief)),
+                relative[i]);
         }
-        
-        //Test CalculatePointsToPlot_BodyRelative();
-        
-        //Check spacecraftLocalView
-        Vector3 expected = new Vector3(5f, 3f, -10f);
-        List<Vector3> result = testLine2.Sample_pointsToDrawOnscreen(99, 1);
-        float compare = (expected - result[0]).magnitude;
-        Assert.AreApproximatelyEqual(0, compare);
-        
-        //Check local view
-        CelestialBodyStateUtilities.ViewIsSpacecraftLocal = false;
-        expected = new Vector3(5E-05f, 3E-05f, -0.0001f);
-        result = testLine2.Sample_pointsToDrawOnscreen(167, 1);
-        compare = (expected - result[0]).magnitude;
-        Assert.AreApproximatelyEqual(0, compare);
-        
-        //Check solar system view
-        CelestialBodyStateUtilities.ViewIsLocal = false;
-        expected = new Vector3(5E-09f, 3E-09f, -1E-08f);
-        result = testLine2.Sample_pointsToDrawOnscreen(563, 1);
-        compare = (expected - result[0]).magnitude;
-        Assert.AreApproximatelyEqual(0, compare);
+
+        CheckPoint(line2, 99, new Vector3(5f, 3f, -10f));
+        Bodies.ViewIsSpacecraftLocal = false;
+        CheckPoint(line2, 167, new Vector3(5E-05f, 3E-05f, -0.0001f));
+        Bodies.ViewIsLocal = false;
+        CheckPoint(line2, 563, new Vector3(5E-09f, 3E-09f, -1E-08f));
     }
-    private void Test_TruePathMode3()
+
+    [Test]
+    public void CelestialBodyRelativeTrajectory()
     {
-        CelestialBodyStateUtilities.ViewIsSpacecraftLocal = true; 
-        CelestialBodyStateUtilities.ViewIsLocal = true;
-        VizardGUISettings.TruePathLineMode = 3;
-        VizardGUISettings.SpacecraftRelativeOrbitMode = 3;
-        VizardGUISettings.TruePathLinesVisible = true;
-        VizardGUISettings.RelativeTruePathChangeCount++;
-        testLine1.CallTruePathUpdate(); 
-        testLine2.CallTruePathUpdate();
+        Bodies.ViewIsSpacecraftLocal = true;
+        Bodies.ViewIsLocal = true;
+        Settings.TruePathLineMode = 3;
+        Settings.SpacecraftRelativeOrbitMode = 3;
+        Settings.RelativeTruePathChangeCount++;
+        UpdateLines();
+        CheckRelativeFrame(line1);
+        CheckRelativeFrame(line2);
+        int bodyIndex = line1.GetIndexOfRelativeBody();
+        Assert.AreEqual(1, bodyIndex);
 
-        Assert.AreEqual(VizardGUISettings.TruePathLineMode, testLine1.GetLastFrameTruePathLineMode());
-        Assert.AreEqual(VizardGUISettings.SpacecraftRelativeOrbitMode, testLine1.GetLastFrameSpacecraftRelMode());
-        Assert.AreEqual(VizardGUISettings.ChiefSpacecraftIndex, testLine1.GetIndexOfRelativeSpacecraft());
-        
-        Assert.AreEqual(VizardGUISettings.TruePathLineMode, testLine2.GetLastFrameTruePathLineMode());
-        Assert.AreEqual(VizardGUISettings.SpacecraftRelativeOrbitMode, testLine2.GetLastFrameSpacecraftRelMode());
-        Assert.AreEqual(VizardGUISettings.ChiefSpacecraftIndex, testLine2.GetIndexOfRelativeSpacecraft());
-        
-        // Test line should set relative body index to the parent body,
-        // VizardGUISettings should be -1 to indicate each line should use its spacecraft's parent body
-        Assert.AreNotEqual(VizardGUISettings.RelativeBodyIndex, testLine1.GetIndexOfRelativeBody());
-        Assert.AreNotEqual(VizardGUISettings.RelativeBodyIndex, testLine2.GetIndexOfRelativeBody());
-        Assert.AreEqual(-1, VizardGUISettings.RelativeBodyIndex);
-        Assert.AreEqual(1, testLine1.GetIndexOfRelativeBody());
-        
-        //Test BuildRelativeBodyData()
-        int startingIndex = 226;
-        int numberOfFrames = 5;
-        List<double[]> resultPositionHistory = testLine1.Sample_mySpacecraftPositionHistoryBSK(startingIndex, numberOfFrames);
-        List<double[]> resultRelativeToBodyPositions_Unity = testLine1.Sample_relativeToBodyPositions_Unity(startingIndex, numberOfFrames);
-
+        var history = line1.Sample_mySpacecraftPositionHistoryBSK(226, 5);
+        var relative = line1.Sample_relativeToBodyPositions_Unity(226, 5);
         for (int i = 0; i < 5; i++)
         {
-            double[] expectedPosition = MessageList.GetMessageAtIndex(startingIndex+i).Spacecraft[0].Position.ToArray();
-            double[] expectedRelativeBodyPosition = MessageList.GetMessageAtIndex(startingIndex+i)
-                .CelestialBodies[testLine1.GetIndexOfRelativeBody()].Position.ToArray();
-            Assert.AreEqual(expectedPosition[0], resultPositionHistory[i][0]);
-            Assert.AreEqual(expectedPosition[1], resultPositionHistory[i][1]);
-            Assert.AreEqual(expectedPosition[2], resultPositionHistory[i][2]);
-            
-            double[] expectedRelativeToBodyPosition_Unity = OrbitVectorMath.TransformFromBSKCStoUnity(
-                OrbitVectorMath.Subtract(expectedPosition, expectedRelativeBodyPosition));
-            Assert.AreEqual(expectedRelativeToBodyPosition_Unity[0], resultRelativeToBodyPositions_Unity[i][0]);
-            Assert.AreEqual(expectedRelativeToBodyPosition_Unity[1], resultRelativeToBodyPositions_Unity[i][1]);
-            Assert.AreEqual(expectedRelativeToBodyPosition_Unity[2], resultRelativeToBodyPositions_Unity[i][2]);
+            var message = MessageList.GetMessageAtIndex(226 + i);
+            var position = message.Spacecraft[0].Position.ToArray();
+            var body = message.CelestialBodies[bodyIndex].Position.ToArray();
+            Assert.AreEqual(position, history[i]);
+            Assert.AreEqual(OrbitVectorMath.TransformFromBSKCStoUnity(OrbitVectorMath.Subtract(position, body)),
+                relative[i]);
         }
-        
-        //Test CalculatePointsToPlot_BodyRelative();
-        //Check spacecraftLocalView
-        double[] expectedRelPos = testLine1.Sample_relativeToBodyPositions_Unity(83, 1)[0];
-        Vector3 extRelPos_Unity = OrbitVectorMath.ReturnVector3(expectedRelPos);
-        Vector3 expectedBodyPosition =
-            CelestialBodyStateUtilities.GetCelestialBodyObject(testLine1.GetIndexOfRelativeBody()).transform.position;
-        Vector3 expected = expectedBodyPosition+1f*extRelPos_Unity;
-        Vector3 result = testLine1.Sample_pointToDrawOnscreen(83);
-        float compare = (expected-result).magnitude;
-        Assert.AreApproximatelyEqual(0, compare);
-        
-        //Check local view
-        CelestialBodyStateUtilities.ViewIsSpacecraftLocal = false;
-        testLine1.CallTruePathUpdate();
-        expectedRelPos = testLine1.Sample_relativeToBodyPositions_Unity(167, 1)[0];
-        extRelPos_Unity = OrbitVectorMath.ReturnVector3(expectedRelPos)/(float)CelestialBodyStateUtilities.GetCurrentScale();
-        expectedBodyPosition =
-            OrbitVectorMath.ReturnVector3(MainCameraUtilities.GetScaledObjectPositionRelToCamTgt(testLine1.GetIndexOfRelativeBody(), false));
-        expected = expectedBodyPosition+extRelPos_Unity;
-        result = testLine1.Sample_pointToDrawOnscreen(167);
-        compare = (expected - result).magnitude;
-        Assert.AreApproximatelyEqual(0, compare);
-        
-        //Check solar system view
-        CelestialBodyStateUtilities.ViewIsLocal = false;
-        testLine1.CallTruePathUpdate();
-        expected = new Vector3(-0.03220068f, 0.00f, 0.02761615f);
-        result = testLine1.Sample_pointToDrawOnscreen(563);
-        compare = (expected - result).magnitude;
-        Assert.AreApproximatelyEqual(0, compare);
+
+        Vector3 offset = OrbitVectorMath.ReturnVector3(line1.Sample_relativeToBodyPositions_Unity(83, 1)[0]);
+        CheckPoint(line1, 83, Bodies.GetCelestialBodyObject(bodyIndex).transform.position + offset);
+        Bodies.ViewIsSpacecraftLocal = false;
+        line1.CallTruePathUpdate();
+        offset = OrbitVectorMath.ReturnVector3(line1.Sample_relativeToBodyPositions_Unity(167, 1)[0]);
+        var origin = MainCameraUtilities.GetScaledObjectPositionRelToCamTgt(bodyIndex, false);
+        CheckPoint(line1, 167, OrbitVectorMath.ReturnVector3(origin) + offset / (float)Bodies.GetCurrentScale());
+        Bodies.ViewIsLocal = false;
+        line1.CallTruePathUpdate();
+        CheckPoint(line1, 563, new Vector3(-0.03220068f, 0, 0.02761615f));
     }
-    private void Test_TruePathMode4() //Two body Rotating frame
+
+    [Test]
+    public void TwoBodyRotatingFrame()
     {
-        CelestialBodyStateUtilities.ViewIsSpacecraftLocal = true; 
-        CelestialBodyStateUtilities.ViewIsLocal = true;
-        VizardGUISettings.RotatingFrameBody1Index = 0;
-        VizardGUISettings.RotatingFrameBody2Index = 1;
-        CelestialBodyStateUtilities.CalculateRotatingFramePositionAndVelocityHistories();
-        VizardGUISettings.TruePathLineMode = 4;
-        VizardGUISettings.TruePathLinesVisible = true;
-        VizardGUISettings.RelativeTruePathChangeCount++;
-        testLine1.CallTruePathUpdate();
-        testLine2.CallTruePathUpdate();
-    
-        Assert.AreEqual(VizardGUISettings.TruePathLineMode, testLine1.GetLastFrameTruePathLineMode());
-        
-        //Sample rotation frame DCM
-        double[] expected = new double[]
+        Bodies.ViewIsSpacecraftLocal = true;
+        Bodies.ViewIsLocal = true;
+        Settings.RotatingFrameBody1Index = 0;
+        Settings.RotatingFrameBody2Index = 1;
+        Bodies.CalculateRotatingFramePositionAndVelocityHistories();
+        Settings.TruePathLineMode = 4;
+        Settings.RelativeTruePathChangeCount++;
+        UpdateLines();
+        Assert.AreEqual(Settings.TruePathLineMode, line1.GetLastFrameTruePathLineMode());
+
+        double[] dcm =
         {
-            0.987227283374182,0.159318206623198,0,
-            -0.159318206623198,0.987227283374182, 0,
-            0,0,1
+            0.987227283374182, 0.159318206623198, 0,
+            -0.159318206623198, 0.987227283374182, 0,
+            0, 0, 1
         };
-        double[] result = testLine1.Sample_rotatingFrameDCMs(16);
-        double[] result2 = testLine2.Sample_rotatingFrameDCMs(16);
-        for (int i = 0; i < 9; i++)
-        {
-            float compare = (float) (expected[i] - result[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-            compare = (float) (expected[i] - result2[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-        }
-    
-        //Sample rotating frame positions
-        expected = new double[] {170.748577724364,148.798503612214,0};
-        result = testLine1.Sample_rotatingFramePositions(700);
-        result2 = testLine2.Sample_rotatingFramePositions(700);
-        for (int i = 0; i < 3; i++)
-        {
-            float compare = (float) (expected[i] - result[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-            compare = (float) (expected[i] - result2[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-        }
-    
-        //Sample relativeToRotatingFrameBodyPositions_BSK
-        expected = new double[] {424230390.632162,3858871.2752552,0};
-    double[] expected2 = new double[]{424230391.833172,3858860.15960968,3}; 
-        result = testLine1.Sample_relativeToRotatingFrameBodyPositions_BSK(821);
-        result2 = testLine2.Sample_relativeToRotatingFrameBodyPositions_BSK(821);
-        for (int i = 0; i < 3; i++)
-        {
-            float compare = (float) (expected[i]-result[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-            compare = (float) (expected2[i]-result2[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-        }
+        double[] origin = { 170.748577724364, 148.798503612214, 0 };
+        double[] first = { 424230390.632162, 3858871.2752552, 0 };
+        double[] second = { 424230391.833172, 3858860.15960968, 3 };
+        CheckRotatingFrame(dcm, origin, first, second);
+        CheckPoint(line1, 5, new Vector3(9109377f, 0, -899100.8f));
+        Vector3 point = line2.Sample_pointToDrawOnscreen(5);
+        Assert.AreEqual(9109382f, point.x, FloatComparer.kEpsilon);
+        Assert.AreEqual(3f, point.y, FloatComparer.kEpsilon);
+        Assert.Less(Mathf.Abs(-899111.1f - point.z), 0.1);
+        CheckPointCounts(951);
 
-    //Sample points to plot onscreen
-    Vector3 expected_v = new Vector3(9109377f,0,-899100.8f);
-    List<Vector3> result_v = testLine1.Sample_pointsToDrawOnscreen(5, 1);
-    float compare_v = (expected_v - result_v[0]).magnitude;
-    Assert.AreApproximatelyEqual(0, compare_v);
-    
-    expected_v = new Vector3(9109382f,3f,-899111.1f);
-    result_v = testLine2.Sample_pointsToDrawOnscreen(5, 1);
-    compare_v = (expected_v.x-result_v[0].x);
-    Assert.AreApproximatelyEqual(0, compare_v);
-    compare_v = (expected_v.y-result_v[0].y);
-    Assert.AreApproximatelyEqual(0, compare_v);
-    compare_v = (expected_v.z-result_v[0].z);
-    Assert.IsTrue(Mathf.Abs(compare_v)<0.1);
-    
-    //Confirm that spacecraft 2's points to plot is empty (because it is the chief)
-    Assert.AreEqual(951,testLine1.GetCount_pointsToDrawOnscreen());
-    Assert.AreEqual(951,testLine2.GetCount_pointsToDrawOnscreen());
-    
-    //Test planet local///////////////////////////////////////
-    MainCameraUtilities.UnitTestCameraPosition = new double[] {88, 12, 65};
-    CelestialBodyStateUtilities.ViewIsSpacecraftLocal = false;
-    testLine1.CallTruePathUpdate();
-    testLine2.CallTruePathUpdate();
-    
-    //Sample rotation frame DCM (should be unchanged from local view)
-           //Sample rotation frame DCM
-    expected = new double[]
-    {
-        0.987227283374182,0.159318206623198,0,
-        -0.159318206623198,0.987227283374182, 0,
-        0,0,1
-    };
-    result = testLine1.Sample_rotatingFrameDCMs(16);
-    result2 = testLine2.Sample_rotatingFrameDCMs(16);
-    for (int i = 0; i < 9; i++)
-    {
-        float compare = (float) (expected[i] - result[i]);
-        Assert.AreApproximatelyEqual(0, compare);
-        compare = (float) (expected[i] - result2[i]);
-        Assert.AreApproximatelyEqual(0, compare);
-    }
-    
-    //Sample rotating frame positions
-    expected = new double[] {170.748577724364,148.798503612214,0};
-    result = testLine1.Sample_rotatingFramePositions(700);
-    result2 = testLine2.Sample_rotatingFramePositions(700);
-    for (int i = 0; i < 3; i++)
-    {
-        float compare = (float) (expected[i] - result[i]);
-        Assert.AreApproximatelyEqual(0, compare);
-        compare = (float) (expected[i] - result2[i]);
-        Assert.AreApproximatelyEqual(0, compare);
+        MainCameraUtilities.UnitTestCameraPosition = new double[] { 88, 12, 65 };
+        Bodies.ViewIsSpacecraftLocal = false;
+        UpdateLines();
+        CheckRotatingFrame(dcm, origin, first, second);
+        Assert.Less(Vector3.Distance(new Vector3(-224.6852f, 0, -719.921f),
+            line1.Sample_pointToDrawOnscreen(88)), 0.0001);
+        Assert.Less(Vector3.Distance(new Vector3(-224.6852f, 3E-05f, -719.921f),
+            line2.Sample_pointToDrawOnscreen(88)), 0.0001);
+        CheckPointCounts(951);
+
+        Bodies.ViewIsLocal = false;
+        UpdateLines();
+        CheckRotatingFrame(dcm, origin, first, second);
+        Assert.Less(Vector3.Distance(new Vector3(-0.02246852f, 0, -0.418396f),
+            line1.Sample_pointToDrawOnscreen(88)), 0.0001);
+        Assert.Less(Vector3.Distance(new Vector3(-0.02246852f, 3E-09f, -0.418396f),
+            line2.Sample_pointToDrawOnscreen(88)), 0.0001);
+        CheckPointCounts(951);
     }
 
-    //Sample relativeToRotatingFrameBodyPositions_BSK
-    expected = new double[] {424230390.632162, 3858871.2752552, 0,};
-    expected2 = new double[] {424230391.833172, 3858860.15960968, 3}; //all-zero because it is the chief sc
-    result = testLine1.Sample_relativeToRotatingFrameBodyPositions_BSK(821);
-    result2 = testLine2.Sample_relativeToRotatingFrameBodyPositions_BSK(821);
-    for (int i = 0; i < 3; i++)
+    [Test]
+    public void SpacecraftFixedFrame()
     {
-        float compare = (float) (expected[i] - result[i]);
-        Assert.AreApproximatelyEqual(0, compare);
-        compare = (float) (expected2[i] - result2[i]);
-        Assert.AreApproximatelyEqual(0, compare);
-    }
-        
-    //Sample points to plot onscreen
-    expected_v = new Vector3(-224.6852f,0,-719.921f);
-    Vector3 expected_v2 = new Vector3(-224.6852f, 3E-05f, -719.921f);
-    Vector3 result_v1 = testLine1.Sample_pointsToDrawOnscreen(88, 1)[0];
-    Vector3 result_v2 = testLine2.Sample_pointsToDrawOnscreen(88, 1)[0];
-    compare_v = (expected_v - result_v1).magnitude;
-    Assert.IsTrue(compare_v<.0001);
-    compare_v = (expected_v2 - result_v2).magnitude;
-    Assert.IsTrue(compare_v<.0001);
-    
-    //Confirm that spacecraft 2's points to plot is empty (because it is the chief)
-    Assert.AreEqual(951,testLine1.GetCount_pointsToDrawOnscreen());
-    Assert.AreEqual(951,testLine2.GetCount_pointsToDrawOnscreen());
-    
-    //Test solar system view///////////////////////////////////////
-    MainCameraUtilities.UnitTestCameraPosition = new double[] {88, 12, 65};
-    CelestialBodyStateUtilities.ViewIsLocal = false;
-    testLine1.CallTruePathUpdate();
-    testLine2.CallTruePathUpdate();
-    
-    //Sample rotation frame DCM (should be unchanged from local view)
-           //Sample rotation frame DCM
-    expected = new double[]
-    {
-        0.987227283374182,0.159318206623198,0,
-        -0.159318206623198,0.987227283374182, 0,
-        0,0,1
-    };
-    result = testLine1.Sample_rotatingFrameDCMs(16);
-    result2 = testLine2.Sample_rotatingFrameDCMs(16);
-    for (int i = 0; i < 9; i++)
-    {
-        float compare = (float) (expected[i] - result[i]);
-        Assert.AreApproximatelyEqual(0, compare);
-        compare = (float) (expected[i] - result2[i]);
-        Assert.AreApproximatelyEqual(0, compare);
-    }
-    
-    //Sample rotating frame positions
-    expected = new double[] {170.748577724364,148.798503612214,0};
-    result = testLine1.Sample_rotatingFramePositions(700);
-    result2 = testLine2.Sample_rotatingFramePositions(700);
-    for (int i = 0; i < 3; i++)
-    {
-        float compare = (float) (expected[i] - result[i]);
-        Assert.AreApproximatelyEqual(0, compare);
-        compare = (float) (expected[i] - result2[i]);
-        Assert.AreApproximatelyEqual(0, compare);
-    }
+        Bodies.ViewIsSpacecraftLocal = true;
+        Bodies.ViewIsLocal = true;
+        Settings.TruePathLineMode = 5;
+        Settings.FixedBodyIsSpacecraft = true;
+        Settings.FixedBodyIndex = 1;
+        Settings.RelativeTruePathChangeCount++;
+        UpdateLines();
+        Assert.AreEqual(Settings.TruePathLineMode, line1.GetLastFrameTruePathLineMode());
 
-    //Sample relativeToRotatingFrameBodyPositions_BSK
-    expected = new double[] {424230390.632162, 3858871.2752552, 0,};
-    expected2 = new double[] {424230391.833172, 3858860.15960968, 3}; //all-zero because it is the chief sc
-    result = testLine1.Sample_relativeToRotatingFrameBodyPositions_BSK(821);
-    result2 = testLine2.Sample_relativeToRotatingFrameBodyPositions_BSK(821);
-    for (int i = 0; i < 3; i++)
-    {
-        float compare = (float) (expected[i] - result[i]);
-        Assert.AreApproximatelyEqual(0, compare);
-        compare = (float) (expected2[i] - result2[i]);
-        Assert.AreApproximatelyEqual(0, compare);
-    }
-        
-    //Sample points to plot onscreen
-    expected_v = new Vector3(-0.02246852f,0,-0.418396f);
-    expected_v2 = new Vector3(-0.02246852f,3E-09f,-0.418396f);
-    result_v1 = testLine1.Sample_pointsToDrawOnscreen(88, 1)[0];
-    result_v2 = testLine2.Sample_pointsToDrawOnscreen(88, 1)[0];
-    compare_v = (expected_v - result_v1).magnitude;
-    Assert.IsTrue(compare_v<.0001);
-    compare_v = (expected_v2 - result_v2).magnitude;
-    Assert.IsTrue(compare_v<.0001);
-    
-    //Confirm that spacecraft 2's points to plot is empty (because it is the chief)
-    Assert.AreEqual(951,testLine1.GetCount_pointsToDrawOnscreen());
-    Assert.AreEqual(951,testLine2.GetCount_pointsToDrawOnscreen());
-    }
-    private void Test_TruePathMode5() //fixed frame 
-    {
-        CelestialBodyStateUtilities.ViewIsSpacecraftLocal = true; 
-        CelestialBodyStateUtilities.ViewIsLocal = true;
-        VizardGUISettings.TruePathLineMode = 5;
-        VizardGUISettings.FixedBodyIsSpacecraft = true;
-        VizardGUISettings.FixedBodyIndex = 1;
-        VizardGUISettings.TruePathLinesVisible = true;
-        VizardGUISettings.RelativeTruePathChangeCount++;
-        testLine1.CallTruePathUpdate();
-        testLine2.CallTruePathUpdate();
-    
-        Assert.AreEqual(VizardGUISettings.TruePathLineMode, testLine1.GetLastFrameTruePathLineMode());
-
-         //Sample rotation frame DCM
-        double[] expected = new double[]
+        double[] dcm =
         {
-            0.483630006189873,0.428516155878856,0.763201101455961,
-            -0.814815398085568,-0.0980213144111087,0.571373510904886,
-            0.319652755588687,-0.898201383917842,0.301755513243143
+            0.483630006189873, 0.428516155878856, 0.763201101455961,
+            -0.814815398085568, -0.0980213144111087, 0.571373510904886,
+            0.319652755588687, -0.898201383917842, 0.301755513243143
         };
-        double[] result = testLine1.Sample_fixedFrameDCMs(256);
-        //PrintDoubleArray(result);
-        double[] result2 = testLine2.Sample_fixedFrameDCMs(256);
-        //PrintDoubleArray(result2);
-        for (int i = 0; i < 9; i++)
-        {
-            float compare = (float) (expected[i] - result[i]);
-            Assert.AreApproximatelyEqual(0, compare); 
-            compare = (float) (expected[i] - result2[i]);
-            Assert.AreApproximatelyEqual(0, compare); //WHAT
-        }
-    
-        //Sample fixed frame positions
-        expected = new double[] {-6.08555527679512,8.25750719412046,5.36466139771373};
-        double[] expected2 = new double[3];
-        result = testLine1.Sample_scRelativeToFixedBodyPositions_fixedBSK(444);
-        result2 = testLine2.Sample_scRelativeToFixedBodyPositions_fixedBSK(444);
-        for (int i = 0; i < 3; i++)
-        {
-            float compare = (float) (expected[i] - result[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-            compare = (float) (expected2[i] - result2[i]);
-            Assert.AreApproximatelyEqual(0, compare);
-        }
-    
-    //Sample points to plot onscreen - spacecraft local
-    Vector3 expected_v = new Vector3(-0.0221054f,0.1655897f,0.03715974f);
-    Vector3 result_v = testLine1.Sample_pointsToDrawOnscreen(5, 1)[0];
-    float compare_v = (expected_v - result_v).magnitude;
-    Assert.AreApproximatelyEqual(0, compare_v);
+        Assert.That(line1.Sample_fixedFrameDCMs(256), Is.EqualTo(dcm).Within(FloatComparer.kEpsilon));
+        Assert.That(line2.Sample_fixedFrameDCMs(256), Is.EqualTo(dcm).Within(FloatComparer.kEpsilon));
+        double[] expected = { -6.08555527679512, 8.25750719412046, 5.36466139771373 };
+        Assert.That(line1.Sample_scRelativeToFixedBodyPositions_fixedBSK(444),
+            Is.EqualTo(expected).Within(FloatComparer.kEpsilon));
+        Assert.That(line2.Sample_scRelativeToFixedBodyPositions_fixedBSK(444),
+            Is.EqualTo(new double[3]).Within(FloatComparer.kEpsilon));
 
-    //Test planet local///////////////////////////////////////
-    CelestialBodyStateUtilities.ViewIsSpacecraftLocal = false;
-    testLine1.CallTruePathUpdate();
-    testLine2.CallTruePathUpdate();
-    expected_v = new Vector3(-2.21054E-07f,1.655897E-06f,3.715974E-07f);
-    result_v = testLine1.Sample_pointsToDrawOnscreen(5, 1)[0];
-    compare_v = (expected_v - result_v).magnitude;
-    Assert.AreApproximatelyEqual(0, compare_v);
-    
-    //Test solar system///////////////////////////////////////
-    CelestialBodyStateUtilities.ViewIsLocal = false;
-    testLine1.CallTruePathUpdate();
-    testLine2.CallTruePathUpdate();
-    expected_v = new Vector3(-2.21054E-11f,1.655897E-10f,3.715974E-11f);
-    result_v = testLine1.Sample_pointsToDrawOnscreen(5, 1)[0];
-    compare_v = (expected_v - result_v).magnitude;
-    Assert.AreApproximatelyEqual(0, compare_v);
-    
-    //Confirm that spacecraft 2's points to plot is empty (because it is the chief)
-    Assert.AreEqual(951,testLine1.GetCount_pointsToDrawOnscreen());
-    Assert.AreEqual(0,testLine2.GetCount_pointsToDrawOnscreen());
-    }
-    
-    private void PrintVector3(Vector3 result_v)
-    {
-        Debug.Log($"{result_v.x}f,{result_v.y}f,{result_v.z}f");
-    }
-
-    private void PrintDoubleArray(double[] array)
-    {
-        string outString = "{";
-        for (int i = 0; i < array.Length; i++)
-        {
-            outString += $"{array[i]},";
-        }
-
-        outString += "}";
-        Debug.Log(outString);
+        CheckPoint(line1, 5, new Vector3(-0.0221054f, 0.1655897f, 0.03715974f));
+        Bodies.ViewIsSpacecraftLocal = false;
+        UpdateLines();
+        CheckPoint(line1, 5, new Vector3(-2.21054E-07f, 1.655897E-06f, 3.715974E-07f));
+        Bodies.ViewIsLocal = false;
+        UpdateLines();
+        CheckPoint(line1, 5, new Vector3(-2.21054E-11f, 1.655897E-10f, 3.715974E-11f));
+        CheckPointCounts(0);
     }
 }
+#endif

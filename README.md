@@ -44,19 +44,27 @@ Cloning Vizard
 9. **Test local installation.** Press the Play button at the top center of the Unity Editor and in the Game screen, use the "Select" button to navigate to a Basilisk scenario .bin file to confirm successful installation.
 10. **Optional: Install C# IDE.** A C# IDE is recommended for script editing. Both Visual Studio and JetBrains Rider have optional packages to support Unity Development. 
 
-Testing HD atmosphere loading
+Running Vizard tests
 ---------------------------------
-Open **Window > General > Test Runner**, select **PlayMode**, and run `AtmosphereLoadingTests`.
-The tests use in-memory materials and the real Unity Addressables callbacks to check texture selection
-and atmosphere activation on Earth, Mars and Venus. They require neither a Basilisk recording nor the
-optional HD bundle. To check the appearance of the atmosphere, use the real HD bundle.
+Open **Window > General > Test Runner**, select **PlayMode**, and choose **Run All** or select a single
+test or suite. No scene setup or running Basilisk process is needed.
 
-With the Unity Editor executable on your path, run this command from the repository root.
+- `TestMessageList` checks buffering, frame traversal, and seeking.
+- `TestOrbitVectorMath` covers coordinate transformations, orbital calculations, and osculating orbit sampling.
+- `TestTruePathTrajectory` covers all five trajectory modes, including the Hill, velocity, and inertial frames.
+- `AtmosphereLoadingTests` uses in-memory materials and real Unity Addressables callbacks to check texture
+  selection and atmosphere activation on Earth, Mars and Venus. Use the optional HD bundle for visual checks.
+
+The playback tests use the two recordings in `VizardUnityProject/Assets/Tests/TestMessageFiles`.
+With the Unity Editor executable on your path, run the full suite from the repository root.
 
 ```sh
 Unity -batchmode -projectPath "$PWD/VizardUnityProject" -runTests -testPlatform PlayMode \
-    -testFilter AtmosphereLoadingTests -testResults "$PWD/VizardUnityProject/Logs/atmosphere-results.xml"
+    -testResults "$PWD/VizardUnityProject/Logs/playmode-results.xml"
 ```
+
+To run one suite, add a filter such as `-testFilter TestTruePathTrajectory`.
+For the separate manual depth check, open `ScriptsAndDepthMapTestScene`, press Play, and click **Run Depth Map Test**.
 
 Building a Vizard Application with the Unity Editor
 ---------------------------------

@@ -16,142 +16,68 @@
  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
  */
-using UnityEngine;
-using UnityEngine.Assertions;
-using System.Collections.Generic;
+#if UNITY_INCLUDE_TESTS
+using NUnit.Framework;
 
-
-public class TestMessageList : MonoBehaviour
+public class TestMessageList : PlaybackTestFixture
 {
-
-    public string RunMessageListTestSuite()
+    [Test]
+    public void DefaultBufferSettings()
     {
-        string testFilePath = Application.dataPath + "/Tests/TestMessageFiles/bufferTestFileWithMissingFramesBufferLimit10k.bin";
-        // The bufferTestFileWithMissingFrames.bin test file contains is missing every 100th frame and 
-        // also contains a repeat of the first hundred or so frames before continuing on. This allows some testing
-        // for continuity issues in the file reading/buffering.
-        
-        Assert.AreEqual(10000000, MessageList.GetBufferLimit()); //Check the default buffer limit has not changed
-        Assert.AreEqual(10, MessageList.GetIndexSpacing()); //Check the default message count between file indices has not changed
-
-        bool smallBufferPass = Test_LoadSmallBuffer(testFilePath);
-        bool fullFilePass = Test_LoadEntireFileIntoBuffer(testFilePath);
-
-        return "\t All MessageList.cs tests passed.\n";
-    }
-    
-    public bool Test_LoadSmallBuffer(string testFilePath){
-        
-        int expectedMessageCountInFirstBuffer = 11;
-        int expectedTotalMessages = 595;
-        
-        MessageList.FirstMessageBuffersReadFromFile(testFilePath);
-        //Check that the test file's buffer setting was applied
-        Assert.AreEqual(10000, MessageList.GetBufferLimit()); 
-        //Check the default message count between file indices has not changed
-        Assert.AreEqual(10, MessageList.GetIndexSpacing()); 
-        
-        SubTest_FirstLoadOfBuffer(expectedMessageCountInFirstBuffer, expectedTotalMessages);
-        
-        SubTest_MarchThroughAllIndices();
-        
-        //First message is larger because of Settings submessage, subsequent buffers fit 12 messages at 10k buffer limit
-        SubTest_JumpIndices(expectedMessageCountInFirstBuffer+1); 
-
-        return true;
+        Assert.AreEqual(10_000_000, MessageList.GetBufferLimit());
+        Assert.AreEqual(10, MessageList.GetIndexSpacing());
     }
 
-    public bool Test_LoadEntireFileIntoBuffer(string testFilePath)
+    // The recording skips every hundredth frame and repeats an initial block of frames.
+    // The first message includes settings, so the first small buffer holds one fewer frame.
+    [TestCase(0L, 10_000, 11, 12, TestName = "LoadSmallBuffer")]
+    [TestCase(FullBufferSize, 509_663, 595, 595, TestName = "LoadEntireFileIntoBuffer")]
+    public void LoadAndSeek(long bufferSize, int expectedLimit, int firstCount, int subsequentCount)
     {
-        // TEST ENTIRE FILE LOADED (NO BUFFERING)
-        int expectedMessageCountInFirstBuffer = 595;
-        int expectedTotalMessages = 595;
-        
-        //Change the buffer limit to large enough to load entire file
-        MessageList.FirstMessageBuffersReadFromFile(testFilePath, 1000000);
-        
-        //Check that the test file's buffer setting was applied
-        Assert.AreEqual(509663, MessageList.GetBufferLimit()); 
-        
-        //Check the default message count between file indices has not changed
-        Assert.AreEqual(10, MessageList.GetIndexSpacing()); 
+        LoadRecording(BufferRecording, bufferSize);
+        Assert.AreEqual(expectedLimit, MessageList.GetBufferLimit());
+        Assert.AreEqual(10, MessageList.GetIndexSpacing());
+        Assert.AreEqual(595, MessageList.TimestepsTotal);
+        Assert.AreEqual(firstCount, MessageList.NumberOfMessagesInBuffer());
+        foreach (bool spacecraft in new[] { true, false })
+        {
+            Assert.AreEqual(firstCount, MessageList.GetPositionHistoryBSK(spacecraft, 0).GetLength(0));
+            Assert.AreEqual(firstCount, MessageList.GetVelocityHistoryBSK(spacecraft, 0).GetLength(0));
+        }
 
-        SubTest_FirstLoadOfBuffer(expectedMessageCountInFirstBuffer, expectedTotalMessages);
-
-        SubTest_MarchThroughAllIndices();
-        
-        SubTest_JumpIndices(expectedMessageCountInFirstBuffer);
-        
-        return true;
-    }
-
-    private void SubTest_FirstLoadOfBuffer(int expectedMessageCountInFirstBuffer, int expectedTotalMessages)
-    {
-        Assert.AreEqual(expectedMessageCountInFirstBuffer, MessageList.NumberOfMessagesInBuffer()); 
-        Assert.AreEqual(expectedTotalMessages, MessageList.TimestepsTotal); 
-
-        double[,] scPositions = MessageList.GetPositionHistoryBSK(true, 0);
-        double[,] planetPositions = MessageList.GetPositionHistoryBSK(false, 0);
-        Assert.AreEqual(expectedMessageCountInFirstBuffer, scPositions.GetLength(0));
-        Assert.AreEqual(expectedMessageCountInFirstBuffer, planetPositions.GetLength(0));
-        
-        double[,] scVelocities = MessageList.GetVelocityHistoryBSK(true, 0);
-        double[,] planetVelocities = MessageList.GetVelocityHistoryBSK(false, 0);
-        Assert.AreEqual(expectedMessageCountInFirstBuffer, scVelocities.GetLength(0));
-        Assert.AreEqual(expectedMessageCountInFirstBuffer, planetVelocities.GetLength(0));
-    }
-    
-    private void SubTest_MarchThroughAllIndices()
-    {
         Assert.AreEqual(1, MessageList.CurrentMessage.CurrentTime.FrameNumber);
-        int tryCount = 0;
         for (int i = 0; i < MessageList.TimestepsTotal; i++)
         {
-            MessageList.SetNextIndex(i);
-            //Check that currentIndex advanced,
-            // but if in buffer load, nextIndex will need to
-            // be requested again
-            if ((MessageList.CurrentIndex != i)&&(tryCount<2))
-            {
-                i -= 1;
-                tryCount++;
-            }
-            else
-            {
-                tryCount = 0;
-            } 
+            Seek(i);
         }
         Assert.AreEqual(594, MessageList.CurrentIndex);
         Assert.AreEqual(601, MessageList.CurrentMessage.CurrentTime.FrameNumber);
-        
+
         MessageList.SetNextIndex(595);
-        Assert.AreEqual(0, MessageList.CurrentIndex); 
+        Assert.AreEqual(0, MessageList.CurrentIndex);
+        Seek(0);
+        CheckJump(100, 102, subsequentCount);
+        CheckJump(350, 354, subsequentCount);
+        CheckJump(10, 11, subsequentCount);
     }
 
-    private void SubTest_JumpIndices(int expectedMessageCountInBuffer)
+    private static void Seek(int index)
     {
-        MessageList.SetNextIndex(0);
-        Assert.AreEqual(0, MessageList.CurrentIndex);
-        
-        //Try moving to middle of file 
-        MessageList.SetNextIndex(100);
-        MessageList.SetNextIndex(100); //Needed only if buffer load required by previous line
-        Assert.AreEqual(100, MessageList.CurrentIndex);
-        Assert.AreEqual(102, MessageList.CurrentMessage.CurrentTime.FrameNumber);
-        Assert.AreEqual(expectedMessageCountInBuffer, MessageList.NumberOfMessagesInBuffer());
-        
-        //Try another jump
-        MessageList.SetNextIndex(350);
-        MessageList.SetNextIndex(350); //Needed only if buffer load required by previous line
-        Assert.AreEqual(350, MessageList.CurrentIndex);
-        Assert.AreEqual(354, MessageList.CurrentMessage.CurrentTime.FrameNumber);
-        Assert.AreEqual(expectedMessageCountInBuffer, MessageList.NumberOfMessagesInBuffer());
-        
-        //Try a backwards jump
-        MessageList.SetNextIndex(10);
-        MessageList.SetNextIndex(10); //Needed only if buffer load required by previous line
-        Assert.AreEqual(10, MessageList.CurrentIndex);
-        Assert.AreEqual(11, MessageList.CurrentMessage.CurrentTime.FrameNumber);
-        Assert.AreEqual(expectedMessageCountInBuffer, MessageList.NumberOfMessagesInBuffer());
+        // Crossing a buffer boundary loads data first, then applies the requested index.
+        MessageList.SetNextIndex(index);
+        if (MessageList.DesiredNextIndex != -1)
+        {
+            MessageList.SetNextIndex(index);
+        }
+        Assert.AreEqual(-1, MessageList.DesiredNextIndex, $"Pending seek to {index}");
+        Assert.AreEqual(index, MessageList.CurrentIndex);
+    }
+
+    private static void CheckJump(int index, int frameNumber, int count)
+    {
+        Seek(index);
+        Assert.AreEqual(frameNumber, MessageList.CurrentMessage.CurrentTime.FrameNumber);
+        Assert.AreEqual(count, MessageList.NumberOfMessagesInBuffer());
     }
 }
+#endif

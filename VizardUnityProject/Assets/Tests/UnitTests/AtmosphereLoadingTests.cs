@@ -1,0 +1,344 @@
+/*
+ ISC License
+
+ Copyright (c) 2026, Autonomous Vehicle Systems Lab, University of Colorado at Boulder
+
+ Permission to use, copy, modify, and/or distribute this software for any
+ purpose with or without fee is hereby granted, provided that the above
+ copyright notice and this permission notice appear in all copies.
+
+ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+ */
+#if UNITY_INCLUDE_TESTS
+using System.Collections.Generic;
+using System.Reflection;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.AddressableAssets;
+using UnityEngine.AddressableAssets.ResourceLocators;
+using UnityEngine.ResourceManagement.ResourceLocations;
+using UnityEngine.ResourceManagement.ResourceProviders;
+using VizProtobufferMessage;
+using Bodies = CelestialBodyStateUtilities;
+
+/// <summary>
+/// Play Mode tests for the relative order of planet creation, camera selection and HD loading.
+/// Supply small materials through the real Addressables callback without installing an HD catalog.
+/// </summary>
+public class AtmosphereLoadingTests
+{
+    private static readonly string[] Planets = { "earth", "mars", "venus" };
+
+    // Addressables caches providers by ID across test cases. Keep the same provider for all requests.
+    private sealed class DeferredMaterials : ResourceProviderBase
+    {
+        public readonly Dictionary<string, ProvideHandle> Pending = new Dictionary<string, ProvideHandle>();
+
+        public override void Provide(ProvideHandle handle)
+        {
+            Pending.Add(handle.Location.PrimaryKey, handle);
+        }
+    }
+
+    private static readonly DeferredMaterials Provider = new DeferredMaterials();
+    private readonly List<Material> supplied = new List<Material>();
+    private ResourceLocationMap locations;
+
+    // Both values persist across scenes. Isolate them without adding test hooks to the player.
+    private static readonly FieldInfo Cache = typeof(Bodies).GetField(
+        "AtmosphereMaterials", BindingFlags.Static | BindingFlags.NonPublic);
+    private static readonly FieldInfo FirstMessage = typeof(MessageList).GetField(
+        "firstMessage", BindingFlags.Static | BindingFlags.NonPublic);
+    private object previousCache;
+    private object previousFirstMessage;
+    private List<GameObject> previousBodies;
+    private bool previousCatalogsLoaded;
+    private bool previousUseAtmosphere;
+    private (bool sun, bool local, bool spacecraft) previousView;
+
+    private static string Key(string planet) => $"Mesh_{planet}Material_HD";
+
+    [OneTimeSetUp]
+    public void RegisterMaterials()
+    {
+        Assert.That(Cache, Is.Not.Null, "Could not isolate the planet material cache.");
+        Assert.That(FirstMessage, Is.Not.Null, "Could not isolate the first simulation message.");
+        Addressables.InitializeAsync().WaitForCompletion();
+        locations = new ResourceLocationMap(nameof(AtmosphereLoadingTests));
+        foreach (string planet in Planets)
+        {
+            string key = Key(planet);
+            locations.Add(key, new ResourceLocationBase(key, key, Provider.ProviderId, typeof(Material)));
+        }
+        Addressables.ResourceManager.ResourceProviders.Add(Provider);
+        Addressables.AddResourceLocator(locations);
+    }
+
+    [OneTimeTearDown]
+    public void UnregisterMaterials()
+    {
+        Addressables.RemoveResourceLocator(locations);
+        Addressables.ResourceManager.ResourceProviders.Remove(Provider);
+    }
+
+    [SetUp]
+    public void StartLoads()
+    {
+        previousCache = Cache.GetValue(null);
+        previousFirstMessage = FirstMessage.GetValue(null);
+        previousBodies = Bodies.CelestialBodiesList;
+        previousCatalogsLoaded = GoodEnoughAddressables.AllRemoteCatalogsLoaded;
+        previousUseAtmosphere = VizardGUISettings.UseAtmosphereShaderIfAvailable;
+        previousView = (Bodies.SunMsgAvailable, Bodies.ViewIsLocal, Bodies.ViewIsSpacecraftLocal);
+
+        Cache.SetValue(null, new Dictionary<string, Material>());
+        FirstMessage.SetValue(null, new VizMessage());
+        Bodies.CelestialBodiesList = new List<GameObject>();
+        Bodies.SunMsgAvailable = false;
+        Bodies.ViewIsLocal = true;
+        Bodies.ViewIsSpacecraftLocal = false;
+        GoodEnoughAddressables.AllRemoteCatalogsLoaded = true;
+        VizardGUISettings.UseAtmosphereShaderIfAvailable = true;
+
+        Bodies.LoadAllAtmosphereMaterials();
+        Assert.That(Provider.Pending.Keys, Is.EquivalentTo(System.Array.ConvertAll(Planets, Key)));
+    }
+
+    [TearDown]
+    public void RestoreState()
+    {
+        try
+        {
+            foreach (GameObject body in Bodies.CelestialBodiesList)
+            {
+                foreach (var helper in body.GetComponentsInChildren<AtmosphereShaderHelper>(true))
+                {
+                    Object.DestroyImmediate(helper.PlanetMaterial);
+                }
+                Object.DestroyImmediate(body);
+            }
+            Bodies.CelestialBodiesList.Clear();
+
+            // Resolve outstanding requests before releasing their assets and the cached clones.
+            foreach (string planet in Planets)
+            {
+                if (Provider.Pending.ContainsKey(Key(planet)))
+                {
+                    Complete(planet);
+                }
+                Object.DestroyImmediate(Bodies.AtmosphereMaterialAvailable(planet));
+            }
+            foreach (Material material in supplied)
+            {
+                Addressables.Release(material);
+                Object.DestroyImmediate(material);
+            }
+            supplied.Clear();
+        }
+        finally
+        {
+            Cache.SetValue(null, previousCache);
+            FirstMessage.SetValue(null, previousFirstMessage);
+            Bodies.CelestialBodiesList = previousBodies;
+            GoodEnoughAddressables.AllRemoteCatalogsLoaded = previousCatalogsLoaded;
+            VizardGUISettings.UseAtmosphereShaderIfAvailable = previousUseAtmosphere;
+            (Bodies.SunMsgAvailable, Bodies.ViewIsLocal, Bodies.ViewIsSpacecraftLocal) = previousView;
+        }
+    }
+
+    private void Complete(string planet)
+    {
+        string key = Key(planet);
+        ProvideHandle handle = Provider.Pending[key];
+        var material = new Material(Shader.Find("Standard")) { name = key, mainTexture = Texture2D.blackTexture };
+        supplied.Add(material);
+        Provider.Pending.Remove(key);
+        handle.Complete(material, true, null);
+    }
+
+    private static PlanetController CreatePlanet(string name)
+    {
+        var bodies = MessageList.FirstMessage.CelestialBodies;
+        bodies.Add(new VizMessage.Types.CelestialBody { BodyName = name });
+        var body = Object.Instantiate(Resources.Load<GameObject>("Prefabs/CelestialBodyTemplate"));
+        body.SetActive(false); // Drive loading and camera events explicitly, without advancing playback.
+        var planet = body.GetComponent<PlanetController>();
+        planet.InitializeCelestialBody(bodies.Count - 1, name, isCustom: false, inTestMode: true);
+        return planet;
+    }
+
+    private static void Select(PlanetController planet)
+    {
+        Bodies.AdjustAtmosphereSettingsForNewCameraTarget(planet.gameObject, null, false);
+    }
+
+    private static Material RenderedMaterial(PlanetController planet) =>
+        planet.planetModel.GetComponent<MeshRenderer>().sharedMaterial;
+
+    private static void AssertStandard(PlanetController planet)
+    {
+        var standard = Resources.Load<Material>($"Materials/CelestialBodies/Mesh_{planet.bodyDictionaryKey}Material");
+        Assert.That(RenderedMaterial(planet), Is.SameAs(standard));
+        Assert.That(planet.planetModel.GetComponent<AtmosphereShaderHelper>(), Is.Null);
+    }
+
+    private static void AssertAtmosphere(PlanetController planet)
+    {
+        Assert.That(Bodies.AtmosphereMaterialAvailable(planet.bodyDictionaryKey), Is.Not.Null);
+        var material = RenderedMaterial(planet);
+        Assert.That(material.name, Does.StartWith(Key(planet.bodyDictionaryKey)));
+        Assert.That(material.mainTexture, Is.SameAs(Texture2D.blackTexture));
+        var helpers = planet.planetModel.GetComponents<AtmosphereShaderHelper>();
+        Assert.That(helpers, Has.Length.EqualTo(1));
+        Assert.That(helpers[0].HDatmosphere, Is.True);
+        Assert.That(helpers[0].PlanetMaterial, Is.SameAs(material));
+        Assert.That(helpers[0].GetAtmosphereSettings(),
+            Is.EqualTo(Bodies.BodySpecificAtmosphereSettings[planet.bodyDictionaryKey]));
+    }
+
+    [TestCase("earth")]
+    [TestCase("mars")]
+    [TestCase("venus")]
+    public void MaterialArrivingAfterSelectionUpgradesExistingPlanet(string name)
+    {
+        var planet = CreatePlanet(name);
+        Select(planet);
+        AssertStandard(planet);
+
+        Complete(name);
+
+        AssertAtmosphere(planet);
+    }
+
+    [TestCase("earth")]
+    [TestCase("mars")]
+    [TestCase("venus")]
+    public void MaterialReadyBeforePlanetCreationIsUsedOnSelection(string name)
+    {
+        Complete(name);
+        var planet = CreatePlanet(name);
+        Select(planet);
+
+        AssertAtmosphere(planet);
+    }
+
+    [Test]
+    public void SwitchingTargetsDuringLoadingOnlyEnablesTheNewTarget()
+    {
+        var earth = CreatePlanet("earth");
+        var mars = CreatePlanet("mars");
+        Select(earth);
+        Select(mars);
+
+        Complete("earth");
+        AssertStandard(earth);
+        AssertStandard(mars);
+        Complete("mars");
+        AssertStandard(earth);
+        AssertAtmosphere(mars);
+    }
+
+    [Test]
+    public void EnteringSolarSystemViewDuringLoadingDefersAtmosphereUntilReselection()
+    {
+        var planet = CreatePlanet("venus");
+        Select(planet);
+        MainCameraUtilities.SolarSystemViewRequested();
+
+        Complete("venus");
+        AssertStandard(planet);
+
+        Bodies.ViewIsLocal = true;
+        Select(planet);
+        AssertAtmosphere(planet);
+    }
+
+    [Test]
+    public void LateMaterialForSpacecraftParentPreservesPausedPlayback()
+    {
+        var earth = CreatePlanet("earth");
+        var spacecraft = Object.Instantiate(Resources.Load<GameObject>("Prefabs/basiliskSpacecraftTemplate"),
+            earth.transform);
+        spacecraft.GetComponent<SpacecraftController>().spacecraftParentBodyIndex = earth.planetIndex;
+        Bodies.ViewIsSpacecraftLocal = true;
+        Bodies.AdjustAtmosphereSettingsForNewCameraTarget(spacecraft, null, true);
+
+        var playback = (MessageList.CurrentIndex, MessageList.PlaybackPaused);
+        var startup = (VizardGUISettings.StartupCount, VizardGUISettings.AssetLoadingComplete);
+        try
+        {
+            // ItsAboutTime finishes startup on the tenth tick. A late asset must not restart playback.
+            VizardGUISettings.StartupCount = 10;
+            VizardGUISettings.AssetLoadingComplete = true;
+            MessageList.CurrentIndex = 17;
+            MessageList.PlaybackPaused = true;
+
+            Complete("earth");
+
+            AssertAtmosphere(earth);
+            Assert.That(MessageList.CurrentIndex, Is.EqualTo(17));
+            Assert.That(MessageList.PlaybackPaused, Is.True);
+        }
+        finally
+        {
+            (MessageList.CurrentIndex, MessageList.PlaybackPaused) = playback;
+            (VizardGUISettings.StartupCount, VizardGUISettings.AssetLoadingComplete) = startup;
+        }
+    }
+
+    [Test]
+    public void DisabledAtmospheresKeepTheStandardMaterial()
+    {
+        VizardGUISettings.UseAtmosphereShaderIfAvailable = false;
+        var planet = CreatePlanet("earth");
+        Select(planet);
+        Complete("earth");
+
+        AssertStandard(planet);
+    }
+
+    [Test]
+    public void ExcessiveEllipticityRejectsLateAtmospheres()
+    {
+        string previousConsole = VizardGUISettings.ConsoleMsgText;
+        try
+        {
+            var planet = CreatePlanet("venus");
+            planet.ellipticity = 0.02f; // Above the supported flattening of 0.01.
+            Select(planet);
+            Complete("venus");
+
+            AssertStandard(planet);
+        }
+        finally
+        {
+            VizardGUISettings.ConsoleMsgText = previousConsole;
+        }
+    }
+
+    [Test]
+    public void LateMaterialDoesNotReplaceACustomModelTexture()
+    {
+        var planet = CreatePlanet("mars");
+        Select(planet);
+        var replacement = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        var customMaterial = Resources.Load<Material>("Materials/CelestialBodies/Mesh_moonMaterial");
+        replacement.GetComponent<Renderer>().sharedMaterial = customMaterial;
+        planet.FinalizeAppliedModel(replacement, true);
+
+        Complete("mars");
+        Select(planet);
+
+        Assert.That(customMaterial, Is.Not.Null);
+        Assert.That(RenderedMaterial(planet), Is.SameAs(customMaterial));
+        Assert.That(replacement.GetComponent<AtmosphereShaderHelper>(), Is.Null);
+    }
+}
+#endif

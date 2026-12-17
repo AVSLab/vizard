@@ -65,6 +65,7 @@ public class SubSocket
             AsyncIO.ForceDotNet.Force();
             subSocket = new SubscriberSocket();
             subSocket.Options.ReceiveHighWatermark = 1000;
+            Debug.Log("Subscribe socket connecting to " + address + ".");
             subSocket.Connect(address);
         }
         catch
@@ -100,11 +101,6 @@ public class SubSocket
     /// </summary>
     private void ListenerWork(List<string> subscriptions)
     {
-        AsyncIO.ForceDotNet.Force();
-
-        Debug.Log("Subscribe socket connecting to " + address + ".");
-        subSocket.Options.ReceiveHighWatermark = 1000;
-        subSocket.Connect(address);
         foreach (var subType in subscriptions)
         {
             subSocket.Subscribe(subType);

@@ -61,6 +61,7 @@ public class GroundTrackOsculating : MonoBehaviour
     private double lastTimeDiff;
     private int lastIndex;
     private bool parentBodyRotates;
+    private bool waitingForSecondMessage;
     private const double Deg2Rad = Math.PI / 180.0;
 
     private Vector3 currentTAPos;
@@ -81,13 +82,23 @@ public class GroundTrackOsculating : MonoBehaviour
 	    
 		//UpdateOrbitLineSegmentCountAndGroundTrackRange();
 	    SetParentBody();
-	    parentBodyRotates = CheckParentBodyRotates();
+	    // A live viewer can enter the scene before the second rotation sample arrives.
+	    waitingForSecondMessage = MessageList.TimestepsTotal < 2;
+	    parentBodyRotates = !waitingForSecondMessage && CheckParentBodyRotates();
 	    
 	    ToggleOsculatingGroundTrackLine(VizardGUISettings.OsculatingGroundTrackOn);
     }
 
     void FixedUpdate()
     {
+	    if (waitingForSecondMessage)
+	    {
+		    if (MessageList.TimestepsTotal < 2) return;
+
+		    parentBodyRotates = CheckParentBodyRotates();
+		    waitingForSecondMessage = false;
+	    }
+
 	    if (groundTrackLine.enabled)
 	    {
 		    if (segmentsPer360 != PersistentUserSettings.persistentSettingsFromLastSave.OrbitLineSegments)

@@ -29,6 +29,7 @@ public class TestOrbitVectorMath : MonoBehaviour
     
     public string RunOrbitVectorMathTestSuite()
     {
+        Test_OsculatingOrbitSampling();
         Test_Cross();
         Test_Dot();
         Test_Add();
@@ -62,6 +63,65 @@ public class TestOrbitVectorMath : MonoBehaviour
         Test_CalculateRightHandedMRPFromEulerAngles();
 
         return "\t All orbitVectorMath.cs tests passed.";
+    }
+
+    private void Test_OsculatingOrbitSampling()
+    {
+        // Circular equatorial orbit. The spacecraft is at the origin with velocity along +X.
+        const double radius = 7000.0; // [km]
+        const double step = System.Math.PI / 90.0; // [rad]
+        double[] elements = { radius, 0, 0, 0, 0, 0, radius, 1 / radius, radius, radius };
+        double[] parent = { 0, 0, 1000 * radius }; // [m]
+        var sampler = new OsculatingOrbitSampler();
+        Vector3[] points = System.Array.Empty<Vector3>();
+        var camera = new GameObject("Orbit sampling test").AddComponent<Camera>();
+        var target = new RenderTexture(2366, 1472, 0);
+        try
+        {
+            camera.enabled = false;
+            camera.targetTexture = target;
+            camera.aspect = (float)target.width / target.height;
+            camera.fieldOfView = 60f; // [deg]
+            camera.nearClipPlane = 10f; // [m]
+            camera.farClipPlane = 2e7f; // [m]
+            camera.transform.forward = new Vector3(0.768f, 0.335f, 0.546f);
+            camera.transform.position = -29.3f * camera.transform.forward; // [m]
+
+            int split = sampler.Sample(elements, parent, 1000, -step, step, 2, camera, ref points);
+            Assert.IsTrue(split > 0 && split < points.Length - 2);
+            Assert.AreEqual(Vector3.zero, points[split]);
+            // A point inside the first 2 degrees projects beyond the original chord.
+            double angle = step / 16;
+            var turn = new Vector3((float)(radius * 1000 * System.Math.Sin(angle)), 0,
+                (float)(radius * 1000 * (1 - System.Math.Cos(angle))));
+            Vector2 expected = camera.WorldToScreenPoint(turn);
+            float nearest = float.PositiveInfinity;
+            for (int i = split + 1; i < points.Length; ++i)
+            {
+                Vector2 vertex = camera.WorldToScreenPoint(points[i]);
+                nearest = Mathf.Min(nearest, Vector2.Distance(vertex, expected));
+            }
+            Assert.IsTrue(nearest < 0.5f); // [pixels]
+
+            // Return to uniform angular spacing, including both endpoints and exactly one current point.
+            split = sampler.Sample(elements, parent, 1000, (float)(-45 * step), (float)(90 * step), 135, null, ref points);
+            Assert.AreEqual(45, split);
+            Assert.AreEqual(136, points.Length);
+            for (int i = 0; i < points.Length; ++i)
+            {
+                double actual = System.Math.Atan2(points[i].x, parent[2] - points[i].z);
+                double error = System.Math.IEEERemainder(actual - (i - split) * step, 2 * System.Math.PI);
+                Assert.IsTrue(System.Math.Abs(error) < 1e-6); // [rad]
+            }
+            Assert.AreEqual(0, sampler.Sample(elements, parent, 1000, step, 2 * step, 1, null, ref points));
+            Assert.AreEqual(1, sampler.Sample(elements, parent, 1000, -2 * step, -step, 1, null, ref points));
+        }
+        finally
+        {
+            camera.targetTexture = null;
+            DestroyImmediate(target);
+            DestroyImmediate(camera.gameObject);
+        }
     }
 
     private void LoadOrbitVectorMathTestFile()

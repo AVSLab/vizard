@@ -45,6 +45,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 	private double[] bodyVelocity = new double[]{0,0,0};
 	private double[] parentVelocity = new double[]{0,0,0};
 
+	private readonly OsculatingOrbitSampler sampler = new OsculatingOrbitSampler();
 	private Vector3[] pointsToPlot = new Vector3[1];
 	private double[,] chief_dT_Pos_Vel = new double[1, 7];
 	private double[] chief0 = new double[7];
@@ -110,12 +111,13 @@ public class OsculatingOrbitLine : MonoBehaviour
 
 			osculatingOrbitLinePlotter.enabled = drawThisOrbitLine;
 			if (drawThisOrbitLine){
+				int splitIndex = pastSegmentCount;
 				if (plotRelativeOrbitLine){
 					DrawSpacecraftRelativeOrbitLine();
 				}else{
-					DrawParentBodyRelativeOrbitLine();
+					splitIndex = DrawParentBodyRelativeOrbitLine();
 				}
-				osculatingOrbitLinePlotter.PlotLine(pointsToPlot,pastSegmentCount);
+				osculatingOrbitLinePlotter.PlotLine(pointsToPlot, splitIndex);
 			}
 		}
 	}
@@ -194,117 +196,39 @@ public class OsculatingOrbitLine : MonoBehaviour
 		//Calculate the orbital elements
 		OE = OrbitalMotion.rv2elem (parentBodyMu, saveRvec, saveVvec);
 	}
-	void DrawParentBodyRelativeOrbitLine(){
-		if (pointsToPlot.Length != segmentCount + 1)
-		{
-			pointsToPlot = new Vector3[segmentCount + 1];
-		}
-		double[] parentPVec = new double[]{ parentPosition [0] / currentScale, parentPosition [1] / currentScale, parentPosition [2] / currentScale};
-		if (CelestialBodyStateUtilities.ViewIsLocal) { 
-			parentPVec = MainCameraUtilities.GetScaledObjectPositionRelToCamTgt (parentBodyIndex);
-		} 
-		//Now use the orbital elements to calculate line positions for the line renderer
-		// Feed r,v into orbitalMotion script
-		//starting true anomaly
-		double currentTA = OE[5];
-		double startTA = currentTA + pastOrbitDegreeRangeRadians;
-		double endTA = currentTA + futureOrbitDegreeRangeRadians;
-		double eccentricity = OE[1];
-		double a = OE[0];
-		bool setPastSegmentCount = true;
-		if ((1/a) > 0.0) {//Closed orbit
-			double CTA = startTA;
-			for (int i = 0; i <= segmentCount; i++) {
-				if ((setPastSegmentCount)&& (currentTAInsideRange)&&(CTA>=currentTA))
-				{
-					pastSegmentCount = i;
-					CTA = currentTA;
-					setPastSegmentCount = false;
-				}
-				if (i == segmentCount)
-				{
-					CTA = endTA;
-				}
-				//Calculate orbit position relative to center of parent body
-				double[] positionforCurrentTA = OrbitVectorMath.ScaleVector(OrbitalMotion.elem2pos (CTA, OE),1000.0f / currentScale);
 
-				//Offset the position with the position of the parent body in Unity space (will be relative to the current camera target)
-				double[] positionUnityCF =OrbitVectorMath.Add(new double[] {positionforCurrentTA [1], positionforCurrentTA [2], -positionforCurrentTA [0]}, parentPVec);
-
-				pointsToPlot[i]=new Vector3((float)positionUnityCF[0],(float) positionUnityCF[1],(float)positionUnityCF[2]);
-				CTA += TAincrementRad;
-			}
-		} else{//Orbit is parabolic or hyperbolic and true anomaly range is limited
-			double minTALimit = .99*(-PI+System.Math.Acos((1.0/eccentricity))); //radians
-			double maxTALimit = .99*(PI-System.Math.Acos(1.0/eccentricity));
-			if (startTA < minTALimit)
-			{
-				startTA = minTALimit;
-			}
-
-			bool endTAGreaterThanTALimit = false;
-			if (endTA > maxTALimit)
-			{
-				endTA = maxTALimit;
-				endTAGreaterThanTALimit = true;
-			}
-			double totalRange = endTA - startTA;
-			double totalIncrement = totalRange / segmentCount;
-			currentTAInsideRange = ((startTA < currentTA) && (endTA > currentTA));
-			
-			double CTA = startTA;
-			setPastSegmentCount = true;
-			for (int i=0; i<=segmentCount;i++)
-			{
-				if ((setPastSegmentCount)&& (currentTAInsideRange)&&(CTA>=currentTA))
-				{
-					pastSegmentCount = i;
-					CTA = currentTA;
-					setPastSegmentCount = false;
-				}
-				if ((endTAGreaterThanTALimit) && (i == segmentCount))
-				{
-					CTA = endTA;
-				}
-				double[] positionforCurrentTA = OrbitVectorMath.ScaleVector(OrbitalMotion.elem2pos (CTA, OE),1000/currentScale);
-				double[] positionUnityCF = OrbitVectorMath.Add(new double[] {positionforCurrentTA [1], positionforCurrentTA [2], -positionforCurrentTA [0]}, parentPVec);
-				pointsToPlot[i]=new Vector3((float)positionUnityCF[0],(float) positionUnityCF[1],(float)positionUnityCF[2]);
-				CTA += totalIncrement;
-			}
-		}
-
+	private int DrawParentBodyRelativeOrbitLine()
+	{
+		double[] parent = CelestialBodyStateUtilities.ViewIsLocal
+			? MainCameraUtilities.GetScaledObjectPositionRelToCamTgt(parentBodyIndex)
+			: OrbitVectorMath.ScaleVector(parentPosition, 1.0 / currentScale);
+		double unitsPerKm = 1000.0 / currentScale;
+		Camera camera = null;
 		if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
-		{	//Absolute Osc. Orbit
-			GameObject parentBody = CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex);
-			float ratioWallDistToTrueDist = 0;
-			if (parentBodyIndex != CelestialBodyStateUtilities.SunIndex)
+		{
+			camera = MainCameraUtilities.MainCamera;
+			double[] cameraPosition = MainCameraUtilities.GetAbsoluteMainCameraPositionInMeters();
+			if (OrbitVectorMath.Magnitude(cameraPosition) > MainCameraUtilities.LineAndSpriteProjectionCorrectionThreshold *
+			    CelestialBodyStateUtilities.SpacecraftLocalViewScale)
 			{
-				ratioWallDistToTrueDist = (float) parentBody.GetComponent<PlanetController>()
-					.GetRatioProjectionToTrueDistanceFromCam();
-			}
-			else
-			{
-				ratioWallDistToTrueDist = (float) parentBody.GetComponent<SunBuilder>()
-					.GetRatioProjectionToTrueDistanceFromCam();
-			}
-
-			Vector3 camPositionUU = OrbitVectorMath.ReturnVector3(MainCameraUtilities.GetAbsoluteMainCameraPositionInMeters());
-			float camDistance = camPositionUU.magnitude;
-			
-			Vector3 planetCenterCoordAbsUnityUnits = OrbitVectorMath.ReturnVector3(OrbitVectorMath.ScaleVector(
-				OrbitVectorMath.Subtract(CelestialBodyStateUtilities.GetAbsolutePlanetPositionUnityCS(parentBodyIndex),
-					MainCameraUtilities.GetCameraTargetAbsolutePositionUnityCS()), CelestialBodyStateUtilities.SpacecraftLocalViewScale));
-			Vector3 asDrawnPlanetCenterUnityUnits = parentBody.transform.position;
-			if (camDistance>MainCameraUtilities.LineAndSpriteProjectionCorrectionThreshold*CelestialBodyStateUtilities.SpacecraftLocalViewScale)
-			{
-				for (int i = 0; i < (pointsToPlot.Length); i++)
+				// Evaluate the curve in its rendered frame, including the parent's projection onto the sky.
+				GameObject body = CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex);
+				double ratio = parentBodyIndex == CelestialBodyStateUtilities.SunIndex
+					? body.GetComponent<SunBuilder>().GetRatioProjectionToTrueDistanceFromCam()
+					: body.GetComponent<PlanetController>().GetRatioProjectionToTrueDistanceFromCam();
+				// Apply the same camera-relative scaling as PlanetController in double precision.
+				// Using the parent's float transform here would shift the line near the spacecraft.
+				Vector3 eye = camera.transform.position;
+				for (int i = 0; i < 3; ++i)
 				{
-					Vector3 vectorFromPlanetCenterToPoint = pointsToPlot[i] - planetCenterCoordAbsUnityUnits;
-					pointsToPlot[i] = asDrawnPlanetCenterUnityUnits +
-					                  vectorFromPlanetCenterToPoint * ratioWallDistToTrueDist;
+					parent[i] = eye[i] + (parent[i] - cameraPosition[i] / currentScale) * ratio;
 				}
+				unitsPerKm *= ratio;
 			}
 		}
+
+		return sampler.Sample(OE, parent, unitsPerKm, pastOrbitDegreeRangeRadians, futureOrbitDegreeRangeRadians,
+			segmentCount, camera, ref pointsToPlot);
 	}
 
 	public bool CalculateChiefSpacecraftPositionsAndVelocities(){

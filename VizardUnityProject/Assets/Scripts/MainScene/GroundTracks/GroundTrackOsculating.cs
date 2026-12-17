@@ -56,9 +56,7 @@ public class GroundTrackOsculating : MonoBehaviour
     private int segmentCount = 180;
     private double TAincrementRad;
     
-    private double[] lastDCMdiff={1,0,0,0,1,0,0,0,1};
-    private double lastSimTimeElapsed;
-    private double lastTimeDiff;
+    private double[] parentAngularVelocity = new double[3]; // [rad/s] in the parent frame
     private int lastIndex;
     private bool parentBodyRotates;
     private bool waitingForSecondMessage;
@@ -137,6 +135,7 @@ public class GroundTrackOsculating : MonoBehaviour
     {
 	    parentBody = CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex);
 	    parentBodyMu = CelestialBodyStateUtilities.GetMu(parentBody.name);
+	    Array.Clear(parentAngularVelocity, 0, parentAngularVelocity.Length);
     }
 
     private bool CheckParentBodyRotates()
@@ -179,10 +178,10 @@ public class GroundTrackOsculating : MonoBehaviour
 	    if (oscOrbitPoints.Length != segmentCount + 1)
 	    {
 		    oscOrbitPoints = new Vector3[segmentCount + 1];
-		    if (parentBodyRotates)
-		    {
-			    timesOfFlight = new double[segmentCount + 1];
-		    }
+	    }
+	    if (parentBodyRotates && timesOfFlight.Length != oscOrbitPoints.Length)
+	    {
+		    timesOfFlight = new double[oscOrbitPoints.Length];
 	    }
 
 	    //Using the OE, calculate position array and the times of flight
@@ -229,14 +228,11 @@ public class GroundTrackOsculating : MonoBehaviour
 				    cta = endTA;
 			    }
 		    }
-		    if (!currentTAWithinDegreeRange)
+		    if (parentBodyRotates)
 		    {
-			    currentTimeOfFlight = CalculateTimeOfFlightClosedOrbit(currentTA, eccentricity,
-				    aCubedOverMuSqrtd, meanAnomalyT0, totalPeriod);
-		    }
-		    else
-		    {
-			    currentTimeOfFlight = timesOfFlight[currentTAIndex];
+			    currentTimeOfFlight = currentTAWithinDegreeRange
+				    ? timesOfFlight[currentTAIndex]
+				    : CalculateTimeOfFlightClosedOrbit(currentTA, eccentricity, aCubedOverMuSqrtd, meanAnomalyT0, totalPeriod);
 		    }
 	    }
 	    else
@@ -285,7 +281,12 @@ public class GroundTrackOsculating : MonoBehaviour
 			    }
 			    cta += hyperTAInc;
 		    }
-		    currentTimeOfFlight = !currentTAWithinDegreeRange ? CalculateTimeOfFlightOpenOrbit(currentTA, eccentricity, aCubedOverMuSqrtd) : timesOfFlight[currentTAIndex];
+		    if (parentBodyRotates)
+		    {
+			    currentTimeOfFlight = currentTAWithinDegreeRange
+				    ? timesOfFlight[currentTAIndex]
+				    : CalculateTimeOfFlightOpenOrbit(currentTA, eccentricity, aCubedOverMuSqrtd);
+		    }
 	    }
     }
 
@@ -313,6 +314,55 @@ public class GroundTrackOsculating : MonoBehaviour
 	    return aCubedOverMuSqrtd * (meanAnomaly - meanAnomalyT0) + addLoop * totalPeriod;
     }
 
+    private bool SameParentRotation(VizMessage a, VizMessage b)
+    {
+	    var first = a.CelestialBodies[parentBodyIndex].Rotation;
+	    var second = b.CelestialBodies[parentBodyIndex].Rotation;
+	    for (int i = 0; i < 9; i++)
+	    {
+		    if (Math.Abs(first[i] - second[i]) > OrbitVectorMath.EPS) return false;
+	    }
+	    return true;
+    }
+
+    private void UpdateParentAngularVelocity()
+    {
+	    if (MessageList.InBufferLoad) return;
+
+	    // Use the next attitude update during playback. At the newest frame use the
+	    // preceding pair, retaining the last valid rate if the attitude has not changed.
+	    int first = MessageList.FirstMessageIndexOfPlottedMessages;
+	    int last = Math.Min(MessageList.LastMessageIndexOfPlottedMessages, MessageList.TimestepsTotal - 1);
+	    int start = Math.Min(lastIndex, last - 1);
+	    if (start < first) return;
+	    VizMessage from = MessageList.GetMessageAtIndex(start);
+	    if (from == null) return;
+
+	    for (int index = start + 1; index <= last; index++)
+	    {
+		    VizMessage to = MessageList.GetMessageAtIndex(index);
+		    if (to == null) return;
+		    if (SameParentRotation(from, to)) continue;
+
+		    // A held attitude belongs to the time it first appeared, even if the
+		    // spacecraft state was updated more frequently.
+		    while (start > first)
+		    {
+			    VizMessage earlier = MessageList.GetMessageAtIndex(--start);
+			    if (earlier == null || !SameParentRotation(earlier, from)) break;
+			    from = earlier;
+		    }
+
+		    double dt = (to.CurrentTime.SimTimeElapsed - from.CurrentTime.SimTimeElapsed) * 1e-9; // [s]
+		    if (dt <= 0) return;
+		    var before = from.CelestialBodies[parentBodyIndex].Rotation.ToArray();
+		    var after = to.CelestialBodies[parentBodyIndex].Rotation.ToArray();
+		    var delta = OrbitVectorMath.Dot3x3Matrix(after, OrbitVectorMath.TransposeMatrix(before));
+		    var rate = OrbitVectorMath.ScaleVector(OrbitalMotion.DCM2PRV(delta), 1 / dt);
+		    if (double.IsFinite(OrbitVectorMath.Magnitude(rate))) parentAngularVelocity = rate;
+		    return;
+	    }
+    }
 
     private void TransformOsculatingOrbitToGroundTrack()
     {
@@ -323,70 +373,13 @@ public class GroundTrackOsculating : MonoBehaviour
 
 	    if (parentBodyRotates)
 	    {
-		    double[] dcmDiff = {1, 0, 0, 0, 1, 0, 0, 0, 1};
-		    double timeDiff = lastSimTimeElapsed;
-		    double[] currentParentDCM =
-			    MessageList.CurrentMessage.CelestialBodies[parentBodyIndex].Rotation.ToArray();
+		    VizMessage current = MessageList.CurrentMessage;
+		    double[] currentParentDCM = current.CelestialBodies[parentBodyIndex].Rotation.ToArray();
 		    double[] currentParentDCMTranspose = OrbitVectorMath.TransposeMatrix(currentParentDCM);
-		    
-		    if ((MessageList.InBufferLoad)||(MessageList.PlaybackPaused)||(lastIndex+1>=MessageList.LastMessageIndexOfPlottedMessages)||(lastIndex+1>=MessageList.TimestepsTotal)) //If we are in between rotation updates, don't recalculate everything
-		    {
-			    dcmDiff = lastDCMdiff;
-			    timeDiff = lastTimeDiff;
-		    }
-		    else
-		    {
-			    bool rotationUpdateFound = false;
-			    int messageIndexToTry = lastIndex + 1;
-			    while (!rotationUpdateFound) //Not all sims update celestial body rotations at every time step
-			    {
-				    VizMessage nextMessage = MessageList.GetMessageAtIndex(messageIndexToTry);
-				    if (nextMessage != null)
-				    {
-					    double[] nextParentDCM = nextMessage.CelestialBodies[parentBodyIndex].Rotation.ToArray();
-					    double nextTime = nextMessage.CurrentTime.SimTimeElapsed;
-					    
-					    for (int i = 0; i < 9; i++)
-					    {
-						    if (Math.Abs(nextParentDCM[i] - currentParentDCM[i]) > OrbitVectorMath.EPS)
-						    {
-							    rotationUpdateFound = true;
-							    break;
-						    }
-					    }
-
-					    if (rotationUpdateFound)
-					    {
-						    timeDiff = nextTime - lastSimTimeElapsed;
-						    dcmDiff = OrbitVectorMath.Dot3x3Matrix(nextParentDCM,
-							    OrbitVectorMath.TransposeMatrix(currentParentDCM));
-						    lastDCMdiff = dcmDiff;
-						    lastTimeDiff = timeDiff;
-						    lastSimTimeElapsed = nextMessage.CurrentTime.SimTimeElapsed;
-					    }
-					    else
-					    {
-						    messageIndexToTry++;
-						    //check we haven't reached end of file or end of buffer
-						    if ((messageIndexToTry>MessageList.LastMessageIndexOfPlottedMessages)||(messageIndexToTry >= MessageList.TimestepsTotal))
-						    { 
-							    rotationUpdateFound = true;
-							    dcmDiff = lastDCMdiff;
-							    timeDiff = lastTimeDiff;
-							    
-						    }
-					    }
-				    }
-			    }
-		    }
-
-		    timeDiff /= 1E9; //time in seconds
-
-		    double[] prvPDiff = OrbitalMotion.DCM2PRV(dcmDiff);
-		    double[] omegaPfix2 = OrbitVectorMath.ScaleVector(prvPDiff, (1 / timeDiff));
+		    UpdateParentAngularVelocity();
 		    for (int i = 0; i < groundTrackPoints.Length; i++)
 		    {
-			    var PRVDiff = OrbitVectorMath.ScaleVector(omegaPfix2, timesOfFlight[i] - currentTimeOfFlight);
+			    var PRVDiff = OrbitVectorMath.ScaleVector(parentAngularVelocity, timesOfFlight[i] - currentTimeOfFlight);
 			    var DCMDiffFuture = OrbitalMotion.PRV2DCM(PRVDiff);
 			    var DCMFuture = OrbitVectorMath.Dot3x3Matrix(DCMDiffFuture, currentParentDCM);
 			    var fixedFramePositionBSK = new double[] {oscOrbitPoints[i].x, oscOrbitPoints[i].y, oscOrbitPoints[i].z};

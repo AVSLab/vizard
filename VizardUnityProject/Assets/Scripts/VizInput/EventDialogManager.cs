@@ -71,10 +71,12 @@ public class EventDialogManager : MonoBehaviour
     {
         if (lastProcessedIndex != MessageList.CurrentIndex)
         {
+            // Broadcast-only simulations send dialogs in SIM_UPDATE without SYNC_SETTINGS.
+            VizBroadcastSyncSettings syncSettings = MessageList.LatestBroadcastSyncSettings;
             if (DataManager.IsLiveSim && DataManager.SocketIsReceiveOnly &&
-                (VizInputUtilities.ForceBroadcastSyncSettings))
+                VizInputUtilities.ForceBroadcastSyncSettings && syncSettings != null)
             {
-                ApplyBroadcastSyncSettings();
+                ApplyBroadcastSyncSettings(syncSettings);
             }
             else
             {
@@ -121,13 +123,13 @@ public class EventDialogManager : MonoBehaviour
         }
     }
 
-    private void ApplyBroadcastSyncSettings()
+    private void ApplyBroadcastSyncSettings(VizBroadcastSyncSettings syncSettings)
     {
-        if ((MessageList.LatestBroadcastSyncSettings.ForceTrainerSettings) || (VizInputUtilities.FirstSync))
+        if (syncSettings.ForceTrainerSettings || VizInputUtilities.FirstSync)
         {
             CurrentEventDialogs = new Dictionary<string, VizEventDialog>();
             //Apply settings for current panels, build missing panels if needed
-            foreach (VizEventDialog vizEventDialogMsg in MessageList.LatestBroadcastSyncSettings.CurrentEventDialogs)
+            foreach (VizEventDialog vizEventDialogMsg in syncSettings.CurrentEventDialogs)
             {
                 CurrentEventDialogs.Add(vizEventDialogMsg.EventHandlerID, vizEventDialogMsg.Clone());
                 if (!existingPanels.ContainsKey(vizEventDialogMsg.EventHandlerID))
@@ -174,7 +176,7 @@ public class EventDialogManager : MonoBehaviour
             VizInputUtilities.FirstSync = false;
 
             List<VizEventReply> currentSyncSettings = new List<VizEventReply>();
-            foreach (VizEventReply reply in MessageList.LatestBroadcastSyncSettings.DialogEvents)
+            foreach (VizEventReply reply in syncSettings.DialogEvents)
             {
                 if (!lastSyncSettings.Contains(reply))
                 {

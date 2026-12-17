@@ -1,0 +1,174 @@
+/*
+ ISC License
+
+ Copyright (c) 2026, Autonomous Vehicle Systems Lab, University of Colorado at Boulder
+
+ Permission to use, copy, modify, and/or distribute this software for any
+ purpose with or without fee is hereby granted, provided that the above
+ copyright notice and this permission notice appear in all copies.
+
+ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+ */
+#if UNITY_INCLUDE_TESTS
+using NUnit.Framework;
+using UnityEngine;
+using VizProtobufferMessage;
+
+/// <summary>Exercise the receive-only dialog manager with SIM_UPDATE and optional SYNC_SETTINGS messages.</summary>
+public class BroadcastEventDialogTests : PlaybackTestFixture
+{
+    private const string DialogId = "Maneuver";
+    private EventDialogManager manager;
+    private EventDialogManager previousManager;
+    private (bool live, bool receiveOnly, bool mostRecent) previousStream;
+    private (bool forceSync, bool firstSync) previousSync;
+
+    [SetUp]
+    public void SetUpBroadcast()
+    {
+        previousStream = (DataManager.IsLiveSim, DataManager.SocketIsReceiveOnly, DataManager.DisplayMostRecentMessage);
+        previousSync = (VizInputUtilities.ForceBroadcastSyncSettings, VizInputUtilities.FirstSync);
+        previousManager = VizInputUtilities.eventDialogManager;
+        DataManager.IsLiveSim = true;
+        DataManager.SocketIsReceiveOnly = true;
+        VizInputUtilities.ResetVizInputUtilities();
+
+        // Awake reads frame zero. Deliver dialogs on subsequent frames through Update.
+        MessageList.AddLiveMessage(Frame());
+        var root = new GameObject("Broadcast dialogs", typeof(RectTransform));
+        manager = root.AddComponent<EventDialogManager>();
+        manager.eventDialogPanels = root;
+        var tray = Resources.Load<GameObject>("Prefabs/GUIPanels/AlertIconTray");
+        manager.alertIconMgr = Object.Instantiate(tray, root.transform).GetComponent<AlertIconManager>();
+    }
+
+    [TearDown]
+    public void TearDownBroadcast()
+    {
+        if (manager != null)
+        {
+            Object.DestroyImmediate(manager.gameObject);
+        }
+        VizInputUtilities.eventDialogManager = previousManager;
+        (VizInputUtilities.ForceBroadcastSyncSettings, VizInputUtilities.FirstSync) = previousSync;
+        (DataManager.IsLiveSim, DataManager.SocketIsReceiveOnly, DataManager.DisplayMostRecentMessage) = previousStream;
+    }
+
+    private static VizMessage Frame()
+    {
+        return new VizMessage
+        {
+            CurrentTime = new VizMessage.Types.TimeStamp { FrameNumber = MessageList.TimestepsTotal + 1 }
+        };
+    }
+
+    private static VizEventDialog Dialog(string text)
+    {
+        return new VizEventDialog { EventHandlerID = DialogId, DisplayString = text, UserOptions = { "Acknowledge" } };
+    }
+
+    private void Advance(string text = null, VizBroadcastSyncSettings sync = null)
+    {
+        var frame = Frame();
+        if (text != null)
+        {
+            frame.VizEventDialogs.Add(Dialog(text));
+        }
+        MessageList.AddLiveMessage(frame);
+        MessageList.LatestBroadcastSyncSettings = sync;
+        MessageList.SetNextIndex(MessageList.TimestepsTotal - 1);
+
+        // Dispatch one Unity update synchronously, without a socket or a running simulation.
+        manager.SendMessage("Update", SendMessageOptions.RequireReceiver);
+    }
+
+    private EventDialogHandler SinglePanel(string text)
+    {
+        var panels = manager.GetComponentsInChildren<EventDialogHandler>(true);
+        Assert.That(panels, Has.Length.EqualTo(1));
+        Assert.AreEqual(DialogId, panels[0].eventHandlerID);
+        Assert.AreEqual(text, panels[0].dialogText.text);
+        Assert.AreEqual(text, manager.CurrentEventDialogs[DialogId].DisplayString);
+        return panels[0];
+    }
+
+    [Test]
+    public void BroadcastWithoutTrainerOpensSimulationDialog()
+    {
+        Advance("Ready");
+        Assert.IsTrue(SinglePanel("Ready").eventDialogPanel.activeInHierarchy);
+    }
+
+    [Test]
+    public void BroadcastUpdatesExistingPanelInPlace()
+    {
+        Advance("Ready");
+        var panel = SinglePanel("Ready");
+        Advance("Executing");
+        Assert.AreSame(panel, SinglePanel("Executing"));
+    }
+
+    [Test]
+    public void MissingSettingsKeepFirstSyncPending()
+    {
+        Advance();
+        Advance();
+        Assert.IsTrue(VizInputUtilities.FirstSync);
+        Assert.IsTrue(VizInputUtilities.ForceBroadcastSyncSettings);
+    }
+
+    [Test]
+    public void LateTrainerSettingsTakePrecedenceOverSimulationDialog()
+    {
+        Advance("Ready");
+        var panel = SinglePanel("Ready");
+        var sync = new VizBroadcastSyncSettings
+        {
+            ForceTrainerSettings = true,
+            CurrentEventDialogs = { Dialog("Trainer command") }
+        };
+        Advance("Simulation command", sync);
+        Assert.AreSame(panel, SinglePanel("Trainer command"));
+        Assert.IsFalse(VizInputUtilities.FirstSync);
+        Assert.IsTrue(manager.alertIconMgr.alertIconTrayButtonBlocker.activeSelf);
+    }
+
+    [Test]
+    public void RepeatedTrainerReplyReopensPanelOnlyOnce()
+    {
+        var sync = new VizBroadcastSyncSettings
+        {
+            ForceTrainerSettings = true,
+            CurrentEventDialogs = { Dialog("Ready") }
+        };
+        Advance(sync: sync);
+        var panel = SinglePanel("Ready");
+        panel.PanelMinimizeButtonWasClicked();
+        Assert.IsFalse(panel.eventDialogPanel.activeSelf);
+
+        var reopen = sync.Clone();
+        reopen.DialogEvents.Add(new VizEventReply { EventHandlerID = DialogId, Reply = "VizBroadcastReopenPanel" });
+        Advance(sync: reopen);
+        Assert.IsTrue(panel.eventDialogPanel.activeSelf);
+
+        // A repeated reply is a separate protobuf instance with the same contents.
+        panel.PanelMinimizeButtonWasClicked();
+        Advance(sync: reopen.Clone());
+        Assert.AreSame(panel, SinglePanel("Ready"));
+        Assert.IsFalse(panel.eventDialogPanel.activeSelf);
+
+        // Once the reply leaves the trainer's list, issuing it again is a new action.
+        Advance(sync: sync);
+        Assert.IsFalse(panel.eventDialogPanel.activeSelf);
+        Advance(sync: reopen.Clone());
+        Assert.IsTrue(panel.eventDialogPanel.activeSelf);
+    }
+}
+#endif

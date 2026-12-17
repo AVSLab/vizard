@@ -55,7 +55,7 @@ public class StartUpScreenManager : MonoBehaviour
     [Header("Streaming")] [Tooltip("Provides the direct comm streaming connection and message handling.")]
     public DirectCommunicationController directCommController;
 
-    private const double FirstFrameTimeoutSeconds = 10.0;
+    private const double FirstFrameTimeoutSeconds = 10.0; // [s]
     private bool waitingForLiveData;
     private Save lastSave; // Vizard Configuration data from last use (used to set up Startup Screen GUI)
 
@@ -280,6 +280,21 @@ public class StartUpScreenManager : MonoBehaviour
         noDisplayToggle.transform.GetComponentInChildren<TextMeshProUGUI>().color = textColor;
     }
 
+    // Keep the startup decisions independent of the clock, socket and scene transition.
+    internal virtual double RealtimeSeconds => Time.realtimeSinceStartupAsDouble;
+
+    internal virtual void RunStartupCoroutine(IEnumerator routine) => StartCoroutine(routine);
+
+    internal virtual bool StartLiveConnection()
+    {
+        directCommController.transform.GetComponent<VizInputAccumulator>().enabled = !DataManager.SocketIsReceiveOnly;
+        return directCommController.StartCommunication(DataManager.SocketAddress);
+    }
+
+    internal virtual void StopLiveConnection() => directCommController.StopSocket();
+
+    internal virtual void LoadMainScene() => SceneManager.LoadScene(DataManager.MainSceneToLoad);
+
     /// <summary>
     /// Configure DirectCommController and DataManager for user settings and trigger transition to VizardMainScene
     /// </summary>
@@ -297,17 +312,14 @@ public class StartUpScreenManager : MonoBehaviour
         if (DataManager.IsLiveSim)
         {
             errorText.text = "Please stand by. Establishing communication...";
-            directCommController.transform.GetComponent<VizInputAccumulator>().enabled =
-                !DataManager.SocketIsReceiveOnly;
-
-            if (!directCommController.StartCommunication(DataManager.SocketAddress))
+            if (!StartLiveConnection())
             {
                 errorText.color = Color.red;
                 errorText.text = "Socket failed. Please check connection address.";
                 return;
             }
 
-            StartCoroutine(WaitForLiveData());
+            RunStartupCoroutine(WaitForLiveData());
             return;
         }
 
@@ -332,7 +344,7 @@ public class StartUpScreenManager : MonoBehaviour
             return;
         }
 
-        SceneManager.LoadScene(DataManager.MainSceneToLoad);
+        LoadMainScene();
     }
 
     private void SetWaitingForLiveData(bool waiting)
@@ -346,18 +358,18 @@ public class StartUpScreenManager : MonoBehaviour
     private IEnumerator WaitForLiveData()
     {
         SetWaitingForLiveData(true);
-        double startTime = Time.realtimeSinceStartupAsDouble;
+        double startTime = RealtimeSeconds;
 
         // A PONG confirms the socket is open, but the scene needs a SIM_UPDATE.
         Debug.Log("Waiting for messages to load.");
         while (MessageList.TimestepsTotal < 1)
         {
-            if (Time.realtimeSinceStartupAsDouble - startTime >= FirstFrameTimeoutSeconds)
+            if (RealtimeSeconds - startTime >= FirstFrameTimeoutSeconds)
             {
                 Debug.Log("Timed out waiting for messages to load.");
                 errorText.color = Color.red;
                 errorText.text = "Timed out waiting for connection. Please check address and try again.";
-                directCommController.StopSocket();
+                StopLiveConnection();
                 SetWaitingForLiveData(false);
                 yield break;
             }
@@ -369,7 +381,7 @@ public class StartUpScreenManager : MonoBehaviour
         {
             while (!MessageList.SettingsMessageReceived)
             {
-                if (Time.realtimeSinceStartupAsDouble - startTime > 0.5)
+                if (RealtimeSeconds - startTime > 0.5)
                 {
                     MessageList.SettingsMessageReceived = true;
                     VizardGUISettings.UpdateErrorMessages(
@@ -382,13 +394,13 @@ public class StartUpScreenManager : MonoBehaviour
             }
         }
 
-        SceneManager.LoadScene(DataManager.MainSceneToLoad);
+        LoadMainScene();
     }
 
     /// <summary>
     /// Save the current user configuration for next use
     /// </summary>
-    public void SaveUserData()
+    public virtual void SaveUserData()
     {
         string savePath = filepathText.text;
         if (savePath == "")

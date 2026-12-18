@@ -365,5 +365,19 @@ public class GroundTrackTruePathTests : PlaybackTestFixture
         Assert.AreEqual(1, segments[1].positionCount);
         Assert.AreEqual(width, segments[1].startWidth);
     }
+
+    [Test]
+    public void SliderMovesMarkerWithoutReplacingBufferedGroundTrack()
+    {
+        DataManager.IsLiveSim = false;
+        LoadRecording("orbitVectorMathTestFile.bin", 10_000); // bytes
+        StartTrack(1);
+        // A full submission would overwrite this sentinel.
+        line.SetPosition(0, Vector3.down);
+        MessageList.SetNextIndex(5, sliderMoved: true);
+        draw();
+        Assert.AreEqual(line.GetPosition(5), track.markerSphere.transform.localPosition);
+        Assert.AreEqual(Vector3.down, line.GetPosition(0));
+    }
 }
 #endif

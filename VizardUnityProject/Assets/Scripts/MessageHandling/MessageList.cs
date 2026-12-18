@@ -145,8 +145,8 @@ public static class MessageList
             else
             {
                 DesiredNextIndex = nextIndex;
-                LoadNextBuffer(nextIndex); //Add some logic to put the desired message in the middle of the buffer
-                SetVisibleHistoryRanges();
+                LoadNextBuffer(nextIndex);
+                SetVisibleHistoryRanges(replaced: true);
             }
         }
 
@@ -184,8 +184,10 @@ public static class MessageList
         SetVisibleHistoryRanges();
     }
 
-    private static void SetVisibleHistoryRanges()
+    private static void SetVisibleHistoryRanges(bool replaced = false)
     {
+        int oldFirst = startMsgIndexToPlot;
+        int oldLast = endMsgIndexToPlot;
         if (messages.Count == timestepsTotal) 
         {
             startMsgIndexToPlot = 0;
@@ -216,7 +218,10 @@ public static class MessageList
                     }
                 }
             }
-            VisibleHistoryUpdateCount += 1; //Because buffer has rolled over
+            // A seek within the same loaded window only moves the marker.
+            // Reloading or crossing the file wrap changes the plotted history.
+            if (replaced || oldFirst != startMsgIndexToPlot || oldLast != endMsgIndexToPlot)
+                VisibleHistoryUpdateCount++;
         }
         
     }
@@ -306,7 +311,7 @@ public static class MessageList
         }
         TimeStepSize = messages[1].CurrentTime.SimTimeElapsed -
                        messages[0].CurrentTime.SimTimeElapsed;
-        SetVisibleHistoryRanges();
+        SetVisibleHistoryRanges(replaced: true);
 
         CurrentIndex = 0;
         return true;

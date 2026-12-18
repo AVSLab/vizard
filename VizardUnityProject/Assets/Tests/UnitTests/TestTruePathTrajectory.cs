@@ -833,5 +833,23 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         Assert.AreEqual(4, line1.GetCount_pointsToDrawOnscreen());
         Assert.AreEqual(frames[3].Spacecraft[1].Position.ToArray(), line1.Sample_rotatingFramePositions(3));
     }
+
+    [Test]
+    public void SliderRetainsChiefHistoryUntilBufferReplacement()
+    {
+        DataManager.IsLiveSim = false;
+        LoadRecording("orbitVectorMathTestFile.bin", 10_000); // bytes
+        SelectChiefFrame();
+        UpdateLines();
+        MessageList.SetNextIndex(5, sliderMoved: true);
+        CheckSharedChiefHistory(line1);
+        var previous = SpacecraftStateUtilities.ChiefPositions;
+        MessageList.SetNextIndex(300, sliderMoved: true);
+        MessageList.SetNextIndex(300, sliderMoved: true);
+        UpdateLines();
+        Assert.AreNotSame(previous, SpacecraftStateUtilities.ChiefPositions);
+        Assert.AreEqual(MessageList.CurrentMessage.Spacecraft[1].Position.ToArray(),
+            line1.Sample_rotatingFramePositions(0));
+    }
 }
 #endif

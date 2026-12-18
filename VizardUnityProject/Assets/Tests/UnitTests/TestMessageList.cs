@@ -79,5 +79,59 @@ public class TestMessageList : PlaybackTestFixture
         Assert.AreEqual(frameNumber, MessageList.CurrentMessage.CurrentTime.FrameNumber);
         Assert.AreEqual(count, MessageList.NumberOfMessagesInBuffer());
     }
+
+    private static void MoveSlider(int index)
+    {
+        // SetArchiveFraction requests the same index twice to finish any pending buffer load.
+        MessageList.SetNextIndex(index, sliderMoved: true);
+        MessageList.SetNextIndex(index, sliderMoved: true);
+        Assert.AreEqual(index, MessageList.CurrentIndex);
+    }
+
+    [TestCase(0)]
+    [TestCase(150)]
+    public void SliderReusesTheSameVisibleWindow(int first)
+    {
+        LoadRecording(BufferRecording);
+        MoveSlider(first);
+        int version = MessageList.VisibleHistoryUpdateCount;
+        MoveSlider(first + 3);
+        MoveSlider(first + 3);
+        MoveSlider(first);
+        Assert.AreEqual(first, MessageList.FirstMessageIndexOfPlottedMessages);
+        Assert.AreEqual(version, MessageList.VisibleHistoryUpdateCount);
+    }
+
+    [Test]
+    public void SliderInvalidatesOnceForNewBufferOfSameSize()
+    {
+        LoadRecording(BufferRecording);
+        MoveSlider(120);
+        int count = MessageList.NumberOfMessagesInBuffer();
+        int version = MessageList.VisibleHistoryUpdateCount;
+        MoveSlider(320);
+        Assert.AreEqual(count, MessageList.NumberOfMessagesInBuffer());
+        Assert.AreEqual(320, MessageList.FirstMessageIndexOfPlottedMessages);
+        Assert.AreEqual(version + 1, MessageList.VisibleHistoryUpdateCount);
+    }
+
+    [Test]
+    public void SliderTracksBothSidesOfWrappedBuffer()
+    {
+        LoadRecording(BufferRecording);
+        int end = MessageList.TimestepsTotal - 1;
+        MoveSlider(end - 2);
+        int version = MessageList.VisibleHistoryUpdateCount;
+        var wrapped = MessageList.GetMessageAtIndex(0);
+        Assert.NotNull(wrapped);
+        MoveSlider(0);
+        Assert.AreSame(wrapped, MessageList.CurrentMessage);
+        Assert.AreEqual(0, MessageList.FirstMessageIndexOfPlottedMessages);
+        Assert.AreEqual(version + 1, MessageList.VisibleHistoryUpdateCount);
+        MoveSlider(end);
+        Assert.AreEqual(end - 2, MessageList.FirstMessageIndexOfPlottedMessages);
+        Assert.AreEqual(end, MessageList.LastMessageIndexOfPlottedMessages);
+        Assert.AreEqual(version + 2, MessageList.VisibleHistoryUpdateCount);
+    }
 }
 #endif

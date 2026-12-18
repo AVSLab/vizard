@@ -20,7 +20,6 @@
 using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEngine;
-using UnityEngine.Profiling;
 
 public class OrbitLineRendererTests
 {
@@ -56,26 +55,6 @@ public class OrbitLineRendererTests
         return plotter;
     }
 
-    private static void AssertNoAllocations(System.Action redraw)
-    {
-        // Record only the warmed renderer call on the main thread, excluding fixture setup and assertions.
-        var recorder = Recorder.Get("GC.Alloc");
-        Assert.IsTrue(recorder.isValid);
-        recorder.enabled = false;
-        recorder.FilterToCurrentThread();
-        try
-        {
-            recorder.enabled = true;
-            redraw();
-        }
-        finally
-        {
-            recorder.enabled = false;
-            recorder.CollectFromAllThreads();
-        }
-        Assert.AreEqual(0, recorder.sampleBlockCount, "Managed allocations during redraw");
-    }
-
     private void CheckRange(LineRenderer line, int start, int count)
     {
         Assert.AreEqual(count, line.positionCount);
@@ -89,7 +68,7 @@ public class OrbitLineRendererTests
         var plotter = ActualLine(groundTrack);
         plotter.PlotPointsTruePathLineRenderers();
         points[4] = Vector3.down;
-        AssertNoAllocations(plotter.PlotPointsTruePathLineRenderers);
+        AllocationAssert.NoManagedAllocations(plotter.PlotPointsTruePathLineRenderers);
         CheckRange(plotter.GetComponentInChildren<LineRenderer>(true), 0, points.Length);
     }
 
@@ -109,7 +88,7 @@ public class OrbitLineRendererTests
         // Move the shared vertex so that the two offset ranges change length.
         plotter.colorChangeIndices[2] = first + 5;
         points[5] = Vector3.up;
-        AssertNoAllocations(plotter.PlotPointsTruePathLineRenderers);
+        AllocationAssert.NoManagedAllocations(plotter.PlotPointsTruePathLineRenderers);
         var lines = plotter.GetComponentsInChildren<LineRenderer>(true);
         Assert.AreEqual(3, lines.Length);
         CheckRange(lines[0], 0, 3);
@@ -141,7 +120,7 @@ public class OrbitLineRendererTests
         plotter.plotWithLineRenderer = true;
         plotter.PlotLine(points, 2);
         points[split] = Vector3.left;
-        AssertNoAllocations(() => plotter.PlotLine(points, split));
+        AllocationAssert.NoManagedAllocations(() => plotter.PlotLine(points, split));
 
         var past = plotter.oscOrbitPastLineRenderer;
         var future = plotter.oscOrbitFutureLineRenderer;
@@ -157,7 +136,7 @@ public class OrbitLineRendererTests
         plotter.plotWithLineRenderer = true;
         plotter.PlotLine(points, 3);
         plotter.plotWithLineRenderer = false;
-        AssertNoAllocations(() => plotter.PlotLine(points, 4));
+        AllocationAssert.NoManagedAllocations(() => plotter.PlotLine(points, 4));
         Assert.AreEqual(0, plotter.oscOrbitPastLineRenderer.positionCount);
         Assert.AreEqual(0, plotter.oscOrbitFutureLineRenderer.positionCount);
     }

@@ -19,6 +19,7 @@
 
 using System;
 using UnityEngine;
+using Unity.Mathematics;
 /// <summary>
 /// Math functions for Vizard including transformations between BSK right-handed z-up frame
 /// to Unity left-handed y-up frame
@@ -68,6 +69,36 @@ public static class OrbitVectorMath
 		double denominator = Magnitude (v1) * Magnitude (v2);
 		double theta = Math.Acos (numerator / denominator);
 		return theta; //Returns in radians
+	}
+
+	// Histories store a row-major inertial-to-frame DCM at each time step.
+	// Read the three rows as columns to apply its transpose during playback.
+	internal static double3x3 FrameToInertial(double[,] rotations, int row)
+	{
+		return new double3x3(
+			new double3(rotations[row, 0], rotations[row, 1], rotations[row, 2]),
+			new double3(rotations[row, 3], rotations[row, 4], rotations[row, 5]),
+			new double3(rotations[row, 6], rotations[row, 7], rotations[row, 8]));
+	}
+
+	// Pass the matrix by reference and avoid intermediate vectors for each vertex.
+	internal static double3 InertialPosition(in double3x3 rotation, double[,] positions, int row)
+	{
+		double x = positions[row, 0];
+		double y = positions[row, 1];
+		double z = positions[row, 2];
+		return new double3(
+			rotation.c0.x * x + rotation.c1.x * y + rotation.c2.x * z,
+			rotation.c0.y * x + rotation.c1.y * y + rotation.c2.y * z,
+			rotation.c0.z * x + rotation.c1.z * y + rotation.c2.z * z);
+	}
+
+	internal static void StoreFramePosition(double[,] rotations, int row, double x, double y, double z,
+		double[,] positions)
+	{
+		positions[row, 0] = rotations[row, 0] * x + rotations[row, 1] * y + rotations[row, 2] * z;
+		positions[row, 1] = rotations[row, 3] * x + rotations[row, 4] * y + rotations[row, 5] * z;
+		positions[row, 2] = rotations[row, 6] * x + rotations[row, 7] * y + rotations[row, 8] * z;
 	}
 
 	public static double[] ApplyTransformationMatrixToVector(double[] m, double[] v){
@@ -216,30 +247,30 @@ public static class OrbitVectorMath
 	
 	public static double[] ConvertRightHandedMRPToRightHandedDCM(double[] MRP)
 	{
-			double[] DCM = {0,0,0, 0,0,0, 0,0,0};
+		var rotation = new double[9];
+		WriteMRPToDCM(MRP[0], MRP[1], MRP[2], rotation);
+		return rotation;
+	}
 
-			double q1 = MRP[0];
-			double q2 = MRP[1];
-			double q3 = MRP[2];
+	internal static void WriteMRPToDCM(double q1, double q2, double q3, Span<double> DCM)
+	{
+		double d1 = q1 * q1 + q2 * q2 + q3 * q3;
+		double S = 1 - d1;
+		double d = (1+d1)*(1+d1);
 
-			double d1 = OrbitVectorMath.Dot(MRP,MRP);
-			double S = 1 - d1;
-			double d = (1+d1)*(1+d1);
+		DCM[0]= 4 * (2 * q1 * q1 - d1) + S * S;
+		DCM[1] = 8 * q1 * q2 + 4 * q3 * S;
+		DCM[2] = 8 * q1 * q3 - 4 * q2 * S;
+		DCM[3] = 8 * q2 * q1 - 4 * q3 * S;
+		DCM[4] = 4 * (2 * q2 * q2 - d1) + S * S;
+		DCM[5] = 8 * q2 * q3 + 4 * q1 * S;
+		DCM[6] = 8 * q3 * q1 + 4 * q2 * S;
+		DCM[7] = 8 * q3 * q2 - 4 * q1 * S;
+		DCM[8] = 4 * (2 * q3 * q3 - d1) + S * S;
 
-			DCM[0]= 4 * (2 * q1 * q1 - d1) + S * S;
-			DCM[1] = 8 * q1 * q2 + 4 * q3 * S;
-			DCM[2] = 8 * q1 * q3 - 4 * q2 * S;
-			DCM[3] = 8 * q2 * q1 - 4 * q3 * S;
-			DCM[4] = 4 * (2 * q2 * q2 - d1) + S * S;
-			DCM[5] = 8 * q2 * q3 + 4 * q1 * S;
-			DCM[6] = 8 * q3 * q1 + 4 * q2 * S;
-			DCM[7] = 8 * q3 * q2 - 4 * q1 * S;
-			DCM[8] = 4 * (2 * q3 * q3 - d1) + S * S;
-
-			for(int i = 0; i <9; i++){
-				DCM[i] *= (1/d);
-			}
-			return DCM;
+		for(int i = 0; i <9; i++){
+			DCM[i] *= (1/d);
+		}
 	}
 	
 	public static double[] CalculateStationOffsetJ2000_UnityCS(int bodyIndex, bool isSpacecraft, double[] stationOriginBSKCS)

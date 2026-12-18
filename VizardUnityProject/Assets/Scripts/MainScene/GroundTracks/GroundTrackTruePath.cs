@@ -1,6 +1,5 @@
 using System;
 using UnityEngine;
-using System.Linq;
 using VizProtobufferMessage;
 /// <summary>
 /// Calculates the fixed frame position history for the
@@ -134,26 +133,13 @@ public class GroundTrackTruePath : MonoBehaviour
         fixedFrameRelativePositions_BSK = MessageList.GetPositionHistoryBSK(false, bodyIndex);
         fixedFrameDCMs = MessageList.GetRotationHistoryDCM_BSK(VizardGUISettings.FixedBodyIsSpacecraft, bodyIndex);
 
-        double[] relativePositionBSK = {0, 0, 0};
-        double[] fixedFrameDCM = new double[9];
-        for (int i = 0; i < Mathf.Min(fixedFrameRelativePositions_BSK.GetLength(0), mySpacecraftPositionHistoryBSK.GetLength(0)); i++)
+        int count = Mathf.Min(fixedFrameRelativePositions_BSK.GetLength(0), mySpacecraftPositionHistoryBSK.GetLength(0));
+        for (int i = 0; i < count; i++)
         {
-            for (int j = 0; j < 9; j++)
-            {
-                fixedFrameDCM[j] = fixedFrameDCMs[i, j];
-            }
-            for (int j = 0; j < 3; j++)
-            {
-                relativePositionBSK[j] =
-                    mySpacecraftPositionHistoryBSK[i, j] - fixedFrameRelativePositions_BSK[i, j];
-            }
-            
-            relativePositionBSK = OrbitVectorMath.ApplyTransformationMatrixToVector(fixedFrameDCM, relativePositionBSK);
-           
-            for (int j = 0; j < 3; j++)
-            {
-                fixedFrameRelativePositions_BSK[i, j] = relativePositionBSK[j];
-            }
+            double x = mySpacecraftPositionHistoryBSK[i, 0] - fixedFrameRelativePositions_BSK[i, 0];
+            double y = mySpacecraftPositionHistoryBSK[i, 1] - fixedFrameRelativePositions_BSK[i, 1];
+            double z = mySpacecraftPositionHistoryBSK[i, 2] - fixedFrameRelativePositions_BSK[i, 2];
+            OrbitVectorMath.StoreFramePosition(fixedFrameDCMs, i, x, y, z, fixedFrameRelativePositions_BSK);
         }
     }
 
@@ -187,22 +173,13 @@ public class GroundTrackTruePath : MonoBehaviour
                     copySpacecraftPositionHistoryBSK[k, i] = newMsg.Spacecraft[scIndex].Position[i];
                 }
                 
-                double[] fixedBodyPosition_inertialBSK = newMsg.CelestialBodies[bodyIndex].Position.ToArray();
-                double[] fixedFrameDCM = newMsg.CelestialBodies[bodyIndex].Rotation.ToArray();
-                double[] relativePositionBSK =
-                    OrbitVectorMath.Subtract(newMsg.Spacecraft[scIndex].Position.ToArray(),
-                        fixedBodyPosition_inertialBSK);
-                double[] relativePositionFixedFrameRighthanded =
-                    OrbitVectorMath.ApplyTransformationMatrixToVector(fixedFrameDCM, relativePositionBSK);
-                for (int j = 0; j < 3; j++)
-                {
-                    copyScRelativeToFixedBodyPositions_fixedBSK[k, j] = relativePositionFixedFrameRighthanded[j];
-                }
-
-                for (int j = 0; j < 9; j++)
-                {
-                    copyFixedFrameDCMs[k, j] = fixedFrameDCM[j];
-                }
+                var body = newMsg.CelestialBodies[bodyIndex];
+                for (int j = 0; j < 9; j++) copyFixedFrameDCMs[k, j] = body.Rotation[j];
+                double x = copySpacecraftPositionHistoryBSK[k, 0] - body.Position[0];
+                double y = copySpacecraftPositionHistoryBSK[k, 1] - body.Position[1];
+                double z = copySpacecraftPositionHistoryBSK[k, 2] - body.Position[2];
+                OrbitVectorMath.StoreFramePosition(copyFixedFrameDCMs, k, x, y, z,
+                    copyScRelativeToFixedBodyPositions_fixedBSK);
             }
         }
         mySpacecraftPositionHistoryBSK = copySpacecraftPositionHistoryBSK;
@@ -219,37 +196,19 @@ public class GroundTrackTruePath : MonoBehaviour
         }
 
         int currentIndex = MessageList.CurrentIndex - MessageList.FirstMessageIndexOfPlottedMessages;
-        double[] DCM_T_CurrentIndex = new double[]{1,0,0,0,1,0,0,0,1};
-        try
-        {
-            for (int i = 0; i < 9; i++)
-            {
-                DCM_T_CurrentIndex[i] = fixedFrameDCMs[currentIndex,i];
-            }
+        var points = truePathLinePlotter.pointsToDrawOnscreen;
+        if (currentIndex < 0 || currentIndex >= points.Length) return;
 
-            DCM_T_CurrentIndex = OrbitVectorMath.TransposeMatrix(DCM_T_CurrentIndex);
-        }
-        catch
+        var toInertial = OrbitVectorMath.FrameToInertial(fixedFrameDCMs, currentIndex);
+        var positions = fixedFrameRelativePositions_BSK;
+        for (int i = 0; i < points.Length; i++)
         {
-            Debug.Log(
-                $"Broken for current Index of {currentIndex} given MessageList.CurrentIndex: {MessageList.CurrentIndex} and FirstIndex of Plotted messages ({MessageList.FirstMessageIndexOfPlottedMessages}");
+            var inertial = OrbitVectorMath.InertialPosition(in toInertial, positions, i);
+            var direction = new Vector3((float)inertial.y, (float)inertial.z, (float)-inertial.x);
+            points[i] = bodyOffsetFactor * direction.normalized;
         }
 
-        double[] fixedPosition = {0, 0, 0};
-        for (int i = 0; i < truePathLinePlotter.pointsToDrawOnscreen.Length; i++)
-        {
-            for (int j = 0; j < 3; j++)
-            {
-                fixedPosition[j] = fixedFrameRelativePositions_BSK[i, j];
-            }
-
-            fixedPosition = OrbitVectorMath.ApplyTransformationMatrixToVector(DCM_T_CurrentIndex, fixedPosition);
-            fixedPosition = OrbitVectorMath.TransformFromBSKCStoUnity(fixedPosition);
-            truePathLinePlotter.pointsToDrawOnscreen[i] = OrbitVectorMath.ReturnVector3(fixedPosition);
-            truePathLinePlotter.pointsToDrawOnscreen[i] = bodyOffsetFactor*truePathLinePlotter.pointsToDrawOnscreen[i].normalized;
-        }
-
-        markerSphere.transform.localPosition = truePathLinePlotter.pointsToDrawOnscreen[currentIndex];
+        markerSphere.transform.localPosition = points[currentIndex];
         truePathLinePlotter.PlotPointsTruePathLineRenderers();
     }
     

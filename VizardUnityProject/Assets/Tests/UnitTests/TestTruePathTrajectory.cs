@@ -591,6 +591,96 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         }
     }
 
+    [TestCase(1, 1, false, false, TestName = "CoordinateRedrawSolar")]
+    [TestCase(1, 1, true, false, TestName = "CoordinateRedrawPlanet")]
+    [TestCase(2, 1, true, false, TestName = "CoordinateRedrawHill")]
+    [TestCase(2, 2, true, false, TestName = "CoordinateRedrawVelocity")]
+    [TestCase(2, 3, true, false, TestName = "CoordinateRedrawChiefInertial")]
+    [TestCase(3, 1, true, false, TestName = "CoordinateRedrawBodyRelative")]
+    [TestCase(4, 1, true, false, TestName = "CoordinateRedrawRotating")]
+    [TestCase(5, 1, true, false, TestName = "CoordinateRedrawBodyFixed")]
+    [TestCase(5, 1, true, true, TestName = "CoordinateRedrawSpacecraftFixed")]
+    public void OrbitRedrawReusesHistory(int mode, int relativeMode, bool local, bool fixedToSpacecraft)
+    {
+        MainCameraUtilities.CameraTarget = SpacecraftStateUtilities.SpacecraftList[1];
+        MainCameraUtilities.CameraTargetIndex = 1;
+        Bodies.ViewIsLocal = local;
+        Bodies.ViewIsSpacecraftLocal = false;
+        Settings.TruePathLineMode = mode;
+        Settings.SpacecraftRelativeOrbitMode = relativeMode;
+        Settings.ChiefSpacecraftIndex = 1;
+        Settings.UseSpacecraftParentBodyForRelativeTraj = true;
+        Settings.FixedBodyIsSpacecraft = fixedToSpacecraft;
+        Settings.FixedBodyIndex = 1;
+        Settings.UseSpacecraftParentBodyForFixedFrameTraj = false;
+        if (mode == 4)
+        {
+            Settings.RotatingFrameBody1Index = 0;
+            Settings.RotatingFrameBody2Index = 1;
+            Bodies.CalculateRotatingFramePositionAndVelocityHistories();
+        }
+
+        // Build histories first, then move the camera target with playback and redraw both lines.
+        MessageList.SetNextIndex(28);
+        UpdateLines();
+        MessageList.SetNextIndex(167);
+        AllocationAssert.NoManagedAllocations(UpdateLines);
+        Assert.AreEqual(951, line1.GetCount_pointsToDrawOnscreen());
+        Assert.AreEqual(mode == 2 || Settings.FixedBodyIsSpacecraft ? 0 : 951, line2.GetCount_pointsToDrawOnscreen());
+        CheckLatestLivePoint();
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void CoordinateRedrawGroundTrackUpdatesMarkerWithoutAllocating(bool live)
+    {
+        var frames = live ? StartLiveTrajectory() : null;
+        var prefab = Resources.Load<GameObject>("Prefabs/OrbitLineTemplate");
+        var orbit = Object.Instantiate(prefab, root.transform).GetComponent<OsculatingOrbitLine>();
+        var track = orbit.groundTrackLineTruePath;
+        Settings.TruePathGroundTrackOn = true;
+        Settings.FixedBodyIsSpacecraft = false;
+        track.InitializeTruePathGroundTrack(0);
+        var draw = (System.Action)System.Delegate.CreateDelegate(typeof(System.Action), track, "FixedUpdate");
+        MessageList.SetNextIndex(1);
+        draw();
+        if (live)
+        {
+            // Append several samples and a nontrivial rotation before measuring the next redraw.
+            var rotation = frames[3].CelestialBodies[1].Rotation;
+            rotation.Clear();
+            rotation.Add(new double[] { 0, 1, 0, -1, 0, 0, 0, 0, 1 });
+            for (int i = 2; i < frames.Length; i++) MessageList.AddLiveMessage(frames[i]);
+            MessageList.SetNextIndex(2);
+            draw();
+        }
+
+        MessageList.SetNextIndex(live ? 3 : 167);
+        AllocationAssert.NoManagedAllocations(draw);
+
+        var plotter = track.GetComponent<TruePathLinePlotter>();
+        var points = plotter.pointsToDrawOnscreen;
+        Assert.AreEqual(MessageList.TimestepsTotal, points.Length);
+        var message = MessageList.CurrentMessage;
+        var offset = OrbitVectorMath.Subtract(message.Spacecraft[0].Position.ToArray(),
+            message.CelestialBodies[1].Position.ToArray());
+        var expected = OrbitVectorMath.ReturnVector3(OrbitVectorMath.TransformFromBSKCStoUnity(offset)).normalized;
+        var current = points[MessageList.CurrentIndex];
+        Assert.Less(Vector3.Distance(expected, current.normalized), 1e-5f);
+        Assert.AreEqual(current, track.markerSphere.transform.localPosition);
+
+        if (live)
+        {
+            var appended = points.ToArray();
+            MessageList.VisibleHistoryUpdateCount++;
+            MessageList.SetNextIndex(2);
+            draw();
+            MessageList.SetNextIndex(3);
+            draw();
+            Assert.AreEqual(appended, plotter.pointsToDrawOnscreen);
+        }
+    }
+
     private void SelectChiefFrame(int mode = 1)
     {
         Bodies.ViewIsLocal = true;

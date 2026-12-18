@@ -556,10 +556,10 @@ public static class MessageList
         if (objectIndex != -1)
         {
             int j = 0;
-            double[] thisRot;
+            Span<double> thisRot = stackalloc double[9];
             for (int i = startIndex; i <= endIndex; i++)
             {
-                thisRot = GetRotationDCM_BSK(isSpacecraft, objectIndex, i);
+                GetRotationDCM_BSK(isSpacecraft, objectIndex, i, thisRot);
                 for (int k = 0; k < 9; k++)
                 {
                     rotations[j, k] = thisRot[k];
@@ -573,29 +573,24 @@ public static class MessageList
 
     public static double[] GetRotationDCM_BSK(bool isSpacecraft, int objectIndex, int desiredIndex)
     {
-        if (isSpacecraft) //Spacecraft rotation has 3 terms
+        var rotation = new double[9];
+        GetRotationDCM_BSK(isSpacecraft, objectIndex, desiredIndex, rotation);
+        return rotation;
+    }
+
+    internal static void GetRotationDCM_BSK(bool isSpacecraft, int objectIndex, int desiredIndex, Span<double> rotation)
+    {
+        var message = messages[desiredIndex];
+        if (isSpacecraft)
         {
-            double[] MRP = 
-            {
-                messages[desiredIndex].Spacecraft[objectIndex].Rotation[0],
-                messages[desiredIndex].Spacecraft[objectIndex].Rotation[1],
-                messages[desiredIndex].Spacecraft[objectIndex].Rotation[2]
-            };
-            return OrbitVectorMath.ConvertRightHandedMRPToRightHandedDCM(MRP);
+            var mrp = message.Spacecraft[objectIndex].Rotation;
+            OrbitVectorMath.WriteMRPToDCM(mrp[0], mrp[1], mrp[2], rotation);
         }
-        //return celestial body rotation
-        return new []
+        else
         {
-            messages[desiredIndex].CelestialBodies[objectIndex].Rotation[0],
-            messages[desiredIndex].CelestialBodies[objectIndex].Rotation[1],
-            messages[desiredIndex].CelestialBodies[objectIndex].Rotation[2],
-            messages[desiredIndex].CelestialBodies[objectIndex].Rotation[3],
-            messages[desiredIndex].CelestialBodies[objectIndex].Rotation[4],
-            messages[desiredIndex].CelestialBodies[objectIndex].Rotation[5],
-            messages[desiredIndex].CelestialBodies[objectIndex].Rotation[6],
-            messages[desiredIndex].CelestialBodies[objectIndex].Rotation[7],
-            messages[desiredIndex].CelestialBodies[objectIndex].Rotation[8]
-        };
+            var bodyRotation = message.CelestialBodies[objectIndex].Rotation;
+            for (int i = 0; i < 9; i++) rotation[i] = bodyRotation[i];
+        }
     }
 
     public static void GetTruePathColorHistory(TruePathLinePlotter truePathLinePlotter, int scIndex, bool isOrbitLine)

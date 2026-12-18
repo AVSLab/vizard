@@ -17,6 +17,7 @@
 
  */
 using UnityEngine;
+using Unity.Mathematics;
 
 /// <summary>Keep orbit geometry at the same apparent depth as its projected parent in spacecraft view.</summary>
 internal static class OrbitLineProjection
@@ -26,7 +27,7 @@ internal static class OrbitLineProjection
         MainCameraUtilities.TrueCameraDistanceToTargetMeters * CelestialBodyStateUtilities.SpacecraftLocalViewScale >
         MainCameraUtilities.DistanceToProjectionWallUnityUnits;
 
-    private static double ParentProjectionRatio(int parentBodyIndex, GameObject body)
+    internal static double ParentProjectionRatio(int parentBodyIndex, GameObject body)
     {
         return parentBodyIndex == CelestialBodyStateUtilities.SunIndex
             ? body.GetComponent<SunBuilder>().GetRatioProjectionToTrueDistanceFromCam()
@@ -65,19 +66,23 @@ internal static class OrbitLineProjection
 
     internal static void ProjectOrigin(int parentBodyIndex, double[] origin, ref double unitsPerDistance)
     {
-        if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal || !CameraBeyondProjectionWall) return;
+        var projected = ProjectOrigin(parentBodyIndex, new double3(origin[0], origin[1], origin[2]), ref unitsPerDistance);
+        origin[0] = projected.x;
+        origin[1] = projected.y;
+        origin[2] = projected.z;
+    }
+
+    internal static double3 ProjectOrigin(int parentBodyIndex, double3 origin, ref double unitsPerDistance)
+    {
+        if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal || !CameraBeyondProjectionWall) return origin;
 
         GameObject body = CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex);
         double ratio = ParentProjectionRatio(parentBodyIndex, body);
         // Project the origin and its offsets together in double precision.
-        // Subtracting the planet's float transform would lose precision near the spacecraft.
-        double[] cameraPosition = MainCameraUtilities.GetAbsoluteMainCameraPositionInMeters();
+        var cameraPosition = MainCameraUtilities.CameraPositionMeters();
         double scale = CelestialBodyStateUtilities.SpacecraftLocalViewScale; // [Unity units/m]
         Vector3 eye = MainCameraUtilities.MainCamera.transform.position;
-        for (int i = 0; i < 3; ++i)
-        {
-            origin[i] = eye[i] + (origin[i] - cameraPosition[i] * scale) * ratio;
-        }
         unitsPerDistance *= ratio;
+        return new double3(eye.x, eye.y, eye.z) + (origin - cameraPosition * scale) * ratio;
     }
 }

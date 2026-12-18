@@ -167,6 +167,7 @@ public class TruePathProjectionTests : PlaybackTestFixture
         camera.gameObject.AddComponent<ZoomController>().PlaceCamera(range);
         planet.UpdateCelestialBody();
         line.CallTruePathUpdate();
+        AllocationAssert.NoManagedAllocations(line.CallTruePathUpdate);
 
         var eye = camera.transform.position;
         var forward = camera.transform.forward;

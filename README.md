@@ -54,6 +54,7 @@ test or suite. No scene setup or running Basilisk process is needed.
 - `TestTruePathTrajectory` covers all five trajectory modes, including the Hill, velocity, and inertial frames.
 - `GroundTrackOsculatingTests` checks live startup and ground tracks on rotating and stationary bodies.
 - `LiveSimulationStartupTests` checks the first-frame timeout, retries, broadcast settings, and file playback.
+- `SubSocketTests` checks for duplicate subscriptions and messages using a NetMQ publisher on a random localhost TCP port.
 - `BroadcastEventDialogTests` checks receive-only dialogs, late trainer settings, and repeated replies.
 - `AtmosphereLoadingTests` uses in-memory materials and real Unity Addressables callbacks to check texture
   selection and atmosphere activation on Earth, Mars and Venus. Use the optional HD bundle for visual checks.

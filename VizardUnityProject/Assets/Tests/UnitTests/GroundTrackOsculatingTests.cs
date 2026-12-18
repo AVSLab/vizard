@@ -130,10 +130,11 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         MessageList.SetNextIndex(MessageList.TimestepsTotal - 1);
     }
 
-    private void Draw()
+    private void Draw(bool trackFirst = false)
     {
+        if (trackFirst) track.SendMessage("FixedUpdate", SendMessageOptions.RequireReceiver);
         orbit.SendMessage("Update", SendMessageOptions.RequireReceiver);
-        track.SendMessage("FixedUpdate", SendMessageOptions.RequireReceiver);
+        if (!trackFirst) track.SendMessage("FixedUpdate", SendMessageOptions.RequireReceiver);
     }
 
     private void CheckTrack()
@@ -273,12 +274,15 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         CheckQuarterOrbit(Math.PI / 4);
     }
 
-    [TestCase(0.0, 2, TestName = "StationaryToRotatingParentUsesNewRotation")]
-    [TestCase(0.125, 1, TestName = "SwitchingRotatingParentsUsesNewRate")]
-    public void ChangeParentDuringLivePlayback(double earthSpinFraction, int marsUpdateInterval)
+    [TestCase(0.0, 2, false, TestName = "StationaryToRotatingParentUsesNewRotation")]
+    [TestCase(0.125, 1, false, TestName = "SwitchingRotatingParentsUsesNewRate")]
+    [TestCase(0.0, 1, true, TestName = "GroundTrackChangesParentWhenPhysicsRunsFirst")]
+    public void ChangeParentDuringLivePlayback(double earthSpinFraction, int marsUpdateInterval, bool trackFirst)
     {
         var mars = new GameObject("Mars");
         mars.transform.SetParent(earth.transform);
+        mars.transform.position = 3 * Vector3.right; // [Unity units]
+        mars.transform.localScale = 2 * Vector3.one;
         Bodies.CelestialBodiesList.Add(mars);
         double marsMu = Bodies.GetMu(mars.name);
         mars.AddComponent<PlanetController>().mu = (float)marsMu;
@@ -302,8 +306,12 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
                 continue;
             }
 
-            Draw();
+            // Establish the initial track before testing the first change of parent.
+            Draw(trackFirst && i > 1);
             Assert.AreEqual(parent, track.parentBodyIndex);
+            var body = Bodies.CelestialBodiesList[parent].transform;
+            Assert.AreEqual(body.position, track.transform.position);
+            Assert.AreEqual(body.localScale, track.transform.localScale);
             CheckTrack();
             double spinFraction = parent == 1 ? 0.25 : earthSpinFraction;
             CheckQuarterOrbit((1 - spinFraction) * Math.PI / 2);
@@ -350,7 +358,7 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         // the track and the marker must follow it without a pause or new data.
         earth.transform.position = new Vector3(offset, -offset, 2 * offset); // [Unity units]
         earth.transform.localScale = Vector3.one * radius; // [Unity units]
-        Draw();
+        track.SendMessage("FixedUpdate", SendMessageOptions.RequireReceiver);
 
         Assert.AreEqual(frame, MessageList.CurrentIndex);
         Assert.IsFalse(MessageList.PlaybackPaused);
@@ -509,6 +517,118 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         Assert.AreEqual(46, line.positionCount);
         CheckHyperbolicVertex(0, 0, 0);
         CheckHyperbolicVertex(45, 90, 0);
+    }
+
+    [TestCase(1, true)]
+    [TestCase(1, false)]
+    [TestCase(4, true)]
+    [TestCase(4, false)]
+    public void LiveGroundTrackUsesCurrentSampleInEitherCallbackOrder(int advance, bool trackFirst)
+    {
+        double step = meanMotion * SampleInterval / 4; // [rad]
+        AddFrame();
+        AddFrame(step);
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        MessageList.PlaybackPaused = false;
+        Draw();
+        for (int i = 1; i <= advance; i++) AddFrame((i + 1) * step);
+
+        Draw(trackFirst);
+        CheckTrack();
+        CheckQuarterOrbit(3 * Math.PI / 8);
+        Draw();
+        CheckTrack();
+    }
+
+    [Test]
+    public void GroundTrackCanRunBeforeTheFirstOrbitUpdate()
+    {
+        AddFrame();
+        AddFrame();
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        Draw(trackFirst: true);
+        CheckTrack();
+        CheckQuarterOrbit(Math.PI / 2);
+    }
+
+    [Test]
+    public void GroundTrackFollowsPlaybackThatAdvancesAfterThePhysicsTick()
+    {
+        AddFrame();
+        AddFrame();
+        AddFrame();
+        DataManager.IsLiveSim = false;
+        MessageList.PlaybackPaused = false;
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        Draw();
+
+        // The playback controller can seek after the track's FixedUpdate but before rendering.
+        track.SendMessage("FixedUpdate", SendMessageOptions.RequireReceiver);
+        MessageList.SetNextIndex(0);
+        orbit.SendMessage("Update", SendMessageOptions.RequireReceiver);
+        CheckTrack();
+        CheckQuarterOrbit(Math.PI / 2);
+    }
+
+    [Test]
+    public void MultiplePhysicsTicksBeforeRenderingUseTheNewestSample()
+    {
+        AddFrame();
+        AddFrame();
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        MessageList.PlaybackPaused = false;
+        Draw();
+        for (int i = 0; i < 3; i++)
+        {
+            AddFrame();
+            track.SendMessage("FixedUpdate", SendMessageOptions.RequireReceiver);
+        }
+        orbit.SendMessage("Update", SendMessageOptions.RequireReceiver);
+        CheckTrack();
+        CheckQuarterOrbit(Math.PI / 2);
+    }
+
+    [Test]
+    public void EnablingTrackBetweenTicksUsesCurrentBodyProjection()
+    {
+        AddFrame();
+        AddFrame();
+        VizardGUISettings.OsculatingGroundTrackOn = false;
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        earth.transform.position = 5 * Vector3.right; // [Unity units]
+        earth.transform.localScale = 7 * Vector3.one;
+        track.SendMessage("FixedUpdate", SendMessageOptions.RequireReceiver);
+
+        VizardGUISettings.OsculatingGroundTrackOn = true;
+        track.ToggleOsculatingGroundTrackLine(true);
+        orbit.SendMessage("Update", SendMessageOptions.RequireReceiver);
+        CheckTrack();
+        Assert.AreEqual(earth.transform.position, track.transform.position);
+        Assert.AreEqual(earth.transform.localScale, track.transform.localScale);
+    }
+
+    [Test]
+    public void GroundTrackFollowsFirstSampleAfterBufferSeek()
+    {
+        DataManager.IsLiveSim = false;
+        LoadRecording(BufferRecording);
+        MessageList.PlaybackPaused = false;
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        Draw();
+        CheckTrack();
+        Vector3 previous = track.markerSphere.transform.localPosition;
+
+        // The first request replaces the buffer while the viewer still shows the old message.
+        const int target = 110;
+        MessageList.SetNextIndex(target);
+        Assert.AreEqual(target, MessageList.DesiredNextIndex);
+        Draw(trackFirst: true);
+        Assert.AreEqual(previous, track.markerSphere.transform.localPosition);
+
+        MessageList.SetNextIndex(target);
+        Assert.AreEqual(target, MessageList.CurrentIndex);
+        Draw(trackFirst: true);
+        CheckTrack();
     }
 }
 #endif

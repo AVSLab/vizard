@@ -95,6 +95,12 @@ public class OsculatingOrbitLine : MonoBehaviour
 		if (VizardGUISettings.OsculatingOrbitLinesVisible || VizardGUISettings.OsculatingGroundTrackOn)
 		{
 			CalculateOrbitalElements();
+			// Playback can advance during FixedUpdate. The parent and orbital elements
+			// are now both current, even when the orbit line itself is hidden.
+			if (isSpacecraft && VizardGUISettings.OsculatingGroundTrackOn)
+			{
+				groundTrackOsculating.RefreshFromOrbit();
+			}
 		}
 		drawThisOrbitLine = false;
 		osculatingOrbitLinePlotter.enabled = false;

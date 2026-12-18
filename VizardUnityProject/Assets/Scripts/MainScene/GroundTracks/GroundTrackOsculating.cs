@@ -82,27 +82,36 @@ public class GroundTrackOsculating : MonoBehaviour
 
     void FixedUpdate()
     {
-	    // A live viewer can enter the scene before the second sample arrives.
-	    if (MessageList.TimestepsTotal < 2) return;
+	    if (!groundTrackLine.enabled) return;
 
-	    if (groundTrackLine.enabled)
+	    // Camera motion can reproject the body even when the simulation sample is unchanged.
+	    MatchParentTransform();
+	    // Keep paused redraws tied to physics ticks even at high render rates.
+	    if (MessageList.PlaybackPaused) forceGroundTrackUpdate = true;
+    }
+
+    private void MatchParentTransform()
+    {
+	    if (parentBody == null) return;
+	    transform.position = parentBody.transform.position;
+	    transform.localScale = parentBody.transform.localScale;
+    }
+
+    internal void RefreshFromOrbit()
+    {
+	    if (!isActiveAndEnabled || oscOrbitLine == null || !groundTrackLine.enabled) return;
+
+	    // Wait for a second sample and for any pending seek to select its actual message.
+	    if (MessageList.TimestepsTotal < 2 || MessageList.InBufferLoad || MessageList.DesiredNextIndex != -1) return;
+
+	    if (segmentsPer360 != PersistentUserSettings.persistentSettingsFromLastSave.OrbitLineSegments)
 	    {
-		    if (segmentsPer360 != PersistentUserSettings.persistentSettingsFromLastSave.OrbitLineSegments)
-		    {
-			    UpdateOrbitLineSegmentCountAndGroundTrackRange();
-			    forceGroundTrackUpdate = true;
-		    }
-		    if ((lastIndex != MessageList.CurrentIndex)||(forceGroundTrackUpdate)||(MessageList.PlaybackPaused))
-		    {
-			    UpdateGroundTrack();
-			    forceGroundTrackUpdate = false;
-		    }
-
-		    // Camera motion can reproject the body between simulation samples.
-		    // Keep the local vertices and marker aligned even when their geometry is unchanged.
-		    transform.position = parentBody.transform.position;
-		    transform.localScale = parentBody.transform.localScale;
+		    UpdateOrbitLineSegmentCountAndGroundTrackRange();
 	    }
+	    if (lastIndex == MessageList.CurrentIndex && !forceGroundTrackUpdate) return;
+
+	    UpdateGroundTrack();
+	    forceGroundTrackUpdate = false;
     }
 
     private void UpdateGroundTrack()
@@ -112,6 +121,7 @@ public class GroundTrackOsculating : MonoBehaviour
 	    {
 		    parentBodyIndex = oscOrbitLine.parentBodyIndex;
 		    SetParentBody();
+		    MatchParentTransform();
 	    }
 
 	    UpdateColor();
@@ -307,8 +317,6 @@ public class GroundTrackOsculating : MonoBehaviour
 
     private void UpdateParentAngularVelocity()
     {
-	    if (MessageList.InBufferLoad) return;
-
 	    int first = MessageList.FirstMessageIndexOfPlottedMessages;
 	    int last = Math.Min(MessageList.LastMessageIndexOfPlottedMessages, MessageList.TimestepsTotal - 1);
 	    if (first >= last || lastIndex < first || lastIndex > last) return;
@@ -444,6 +452,8 @@ public class GroundTrackOsculating : MonoBehaviour
 	{
 		if (isOn)
 		{
+			// The track may have been hidden during the last camera move.
+			MatchParentTransform();
 			UpdateOrbitLineSegmentCountAndGroundTrackRange();
 			UpdateMarkerAndLineRendererLineThickness(SpacecraftStateUtilities.GetCurrentGroundTrackLineWidth());
 		}

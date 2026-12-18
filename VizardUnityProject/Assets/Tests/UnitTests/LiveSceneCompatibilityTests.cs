@@ -1,0 +1,291 @@
+/*
+ ISC License
+
+ Copyright (c) 2026, Autonomous Vehicle Systems Lab, University of Colorado at Boulder
+
+ Permission to use, copy, modify, and/or distribute this software for any
+ purpose with or without fee is hereby granted, provided that the above
+ copyright notice and this permission notice appear in all copies.
+
+ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+ */
+#if UNITY_INCLUDE_TESTS
+using Google.Protobuf;
+using NetMQ;
+using NUnit.Framework;
+using UnityEngine;
+using VizProtobufferMessage;
+using Types = VizProtobufferMessage.VizMessage.Types;
+
+public class LiveSceneCompatibilityTests : PlaybackTestFixture
+{
+    private DirectCommunicationController controller;
+    private bool wasRecent;
+
+    [SetUp]
+    public void SetUpController()
+    {
+        wasRecent = DataManager.DisplayMostRecentMessage;
+        controller = new GameObject("Live scene test").AddComponent<DirectCommunicationController>();
+    }
+
+    [TearDown]
+    public void TearDownController()
+    {
+        Object.DestroyImmediate(controller.gameObject);
+        DataManager.DisplayMostRecentMessage = wasRecent;
+    }
+
+    private static VizMessage Frame(int count = 10)
+    {
+        var frame = new VizMessage
+        {
+            CurrentTime = new Types.TimeStamp { FrameNumber = 1 },
+            Settings = new Types.VizSettingsPb()
+        };
+        for (int i = 0; i < count; ++i)
+            frame.Spacecraft.Add(new Types.Spacecraft { SpacecraftName = $"sat{i}" });
+        return frame;
+    }
+
+    private NetMQMessage Send(VizMessage frame)
+    {
+        var request = new NetMQMessage();
+        request.Append("SIM_UPDATE");
+        request.Append("");
+        request.Append("");
+        request.Append(frame.ToByteArray());
+        return controller.RequestCallback(request);
+    }
+
+    private static void CheckReply(NetMQMessage reply, string detail = null)
+    {
+        Assert.AreEqual(detail == null ? "OK" : "SCENE_MISMATCH", reply[0].ConvertToString());
+        Assert.AreEqual(detail == null ? 1 : 2, reply.FrameCount);
+        if (detail != null) StringAssert.Contains(detail, reply[1].ConvertToString());
+    }
+
+    [TestCase(100)]
+    [TestCase(9)]
+    public void RejectChangedCountWithoutAppendingAndAcceptCompatibleReconnect(int count)
+    {
+        CheckReply(Send(Frame()));
+        var original = MessageList.CurrentMessage;
+        DataManager.DisplayMostRecentMessage = false;
+        CheckReply(Send(Frame(count)), $"Expected 10 spacecraft, received {count}.");
+        Assert.AreEqual(1, MessageList.TimestepsTotal);
+        Assert.AreSame(original, MessageList.CurrentMessage);
+        Assert.IsFalse(DataManager.DisplayMostRecentMessage);
+
+        var ping = new NetMQMessage();
+        ping.Append("PING");
+        Assert.AreEqual("PONG", controller.RequestCallback(ping)[0].ConvertToString());
+        Assert.AreEqual("PONG", controller.RequestCallback(ping)[0].ConvertToString());
+        CheckReply(Send(Frame()));
+        Assert.AreEqual(2, MessageList.TimestepsTotal);
+    }
+
+    [Test]
+    public void CheckNamesOnOrdinaryUpdatesEvenWithoutSettings()
+    {
+        CheckReply(Send(Frame()));
+        var next = Frame();
+        next.Settings = null;
+        next.CurrentTime.FrameNumber = 2;
+        next.Spacecraft[0].SpacecraftName = "sat1";
+        next.Spacecraft[1].SpacecraftName = "sat0";
+        CheckReply(Send(next), "spacecraft");
+        Assert.AreEqual(1, MessageList.TimestepsTotal);
+    }
+
+    [Test]
+    public void AcceptTelemetryAndOmittedInitialFieldsButRejectChangedParentOrDeviceCount()
+    {
+        var frame = Frame(2);
+        frame.Spacecraft[1].ParentSpacecraftName = "sat0";
+        frame.Spacecraft[0].ReactionWheels.Add(new Types.ReactionWheel());
+        CheckReply(Send(frame));
+        var next = frame.Clone();
+        next.Settings = null;
+        next.CurrentTime.FrameNumber = 2;
+        next.Spacecraft[1].ParentSpacecraftName = "";
+        next.Spacecraft[0].Position.Add(42); // [m]
+        next.Spacecraft[0].ReactionWheels[0].WheelSpeed = 6; // [rad/s]
+        CheckReply(Send(next));
+
+        next.Settings = new Types.VizSettingsPb();
+        CheckReply(Send(next), "parent");
+        frame.Spacecraft[0].ReactionWheels.Clear();
+        CheckReply(Send(frame), "reaction wheels");
+        Assert.AreEqual(2, MessageList.TimestepsTotal);
+    }
+
+    [Test]
+    public void RejectCelestialBodyCountAndOrderChanges()
+    {
+        var frame = Frame();
+        frame.CelestialBodies.Add(new Types.CelestialBody { BodyName = "earth" });
+        frame.CelestialBodies.Add(new Types.CelestialBody { BodyName = "moon" });
+        CheckReply(Send(frame));
+        frame.CelestialBodies[0].BodyName = "moon";
+        frame.CelestialBodies[1].BodyName = "earth";
+        CheckReply(Send(frame), "celestial body");
+        frame.CelestialBodies.Clear();
+        CheckReply(Send(frame), "celestial bodies");
+        Assert.AreEqual(1, MessageList.TimestepsTotal);
+    }
+
+    [Test]
+    public void CheckCameraIdentityAndParentWhileAllowingParameterChanges()
+    {
+        var frame = Frame();
+        var camera = new Types.CameraConfig { CameraID = 7, ParentName = "sat0" };
+        frame.Cameras.Add(camera);
+        CheckReply(Send(frame));
+        camera.FieldOfView = 12; // [deg]
+        CheckReply(Send(frame));
+        camera.CameraID = 9;
+        CheckReply(Send(frame), "camera");
+        camera.CameraID = 7;
+        camera.ParentName = "sat1";
+        CheckReply(Send(frame), "parent");
+        frame.Cameras.Clear();
+        CheckReply(Send(frame), "cameras");
+        Assert.AreEqual(2, MessageList.TimestepsTotal);
+    }
+
+    private void Broadcast(VizMessage frame)
+    {
+        var update = new NetMQMessage();
+        update.Append("SIM_UPDATE");
+        update.Append(frame.ToByteArray());
+        controller.ReceiveVizMessageSubSocket(update);
+    }
+
+    [Test]
+    public void BroadcastRejectsForeignFramesAndSettingsThenResumes()
+    {
+        MessageList.SettingsMessageReceived = false;
+        var first = Frame();
+        first.Settings = null;
+        Broadcast(first);
+        Broadcast(Frame(100));
+        Assert.IsFalse(MessageList.SettingsMessageReceived);
+        Assert.IsNull(MessageList.FirstMessage.Settings);
+        var sync = new NetMQMessage();
+        sync.Append("SYNC_SETTINGS");
+        sync.Append(new VizBroadcastSyncSettings().ToByteArray());
+        controller.ReceiveVizMessageSubSocket(sync);
+        Assert.IsNull(MessageList.LatestBroadcastSyncSettings);
+        Broadcast(Frame());
+        controller.ReceiveVizMessageSubSocket(sync);
+        Assert.IsNotNull(MessageList.LatestBroadcastSyncSettings);
+        Assert.IsTrue(MessageList.SettingsMessageReceived);
+        Assert.AreEqual(2, MessageList.TimestepsTotal);
+    }
+
+    [Test]
+    public void BroadcastWaitsForMatchingSettingsAfterRejectingIncompatibleScene()
+    {
+        var original = Frame(2);
+        original.Spacecraft[1].ParentSpacecraftName = "sat0";
+        Broadcast(original);
+        var other = Frame(2);
+        Broadcast(other);
+        // Subsequent frames can omit the field that identified the incompatible sender.
+        other.Settings = null;
+        Broadcast(other);
+        Assert.AreEqual(1, MessageList.TimestepsTotal);
+        Broadcast(original);
+        Assert.AreEqual(2, MessageList.TimestepsTotal);
+    }
+
+    [Test]
+    public void QueueOneConsoleWarningUntilTheSceneIsReady()
+    {
+        var previous = (VizardGUISettings.ConsoleLog, VizardGUISettings.ConsoleMsgText, DataManager.InNoDisplayMode);
+        var panel = new GameObject("Console", typeof(RectTransform));
+        panel.SetActive(false);
+        try
+        {
+            DataManager.InNoDisplayMode = false;
+            VizardGUISettings.ConsoleLog = null;
+            VizardGUISettings.ConsoleMsgText = "";
+            Broadcast(Frame());
+            Broadcast(Frame(100));
+            controller.Update();
+            Assert.IsEmpty(VizardGUISettings.ConsoleMsgText);
+
+            var updater = panel.AddComponent<ConsoleLogUpdater>();
+            updater.consoleLogText = panel.AddComponent<TMPro.TextMeshProUGUI>();
+            VizardGUISettings.ConsoleLog = panel;
+            controller.Update();
+            Assert.IsTrue(panel.activeSelf);
+            StringAssert.Contains("Expected 10 spacecraft, received 100.", updater.consoleLogText.text);
+            StringAssert.Contains("Restart Vizard", updater.consoleLogText.text);
+
+            panel.SetActive(false);
+            Broadcast(Frame(100));
+            controller.Update();
+            Assert.IsFalse(panel.activeSelf, "A continuous rejected broadcast must not reopen the console.");
+        }
+        finally
+        {
+            (VizardGUISettings.ConsoleLog, VizardGUISettings.ConsoleMsgText, DataManager.InNoDisplayMode) = previous;
+            Object.DestroyImmediate(panel);
+        }
+    }
+
+    [Test]
+    public void AcceptReorderedCamerasAndOmittedConfigurationButRejectDuplicateIds()
+    {
+        var frame = Frame();
+        frame.Cameras.Add(new Types.CameraConfig { CameraID = 3, ParentName = "sat0" });
+        frame.Cameras.Add(new Types.CameraConfig { CameraID = 7, ParentName = "sat1" });
+        CheckReply(Send(frame));
+        (frame.Cameras[0], frame.Cameras[1]) = (frame.Cameras[1], frame.Cameras[0]);
+        CheckReply(Send(frame));
+        frame.Cameras[0] = frame.Cameras[1].Clone();
+        CheckReply(Send(frame), "camera");
+        frame.Settings = null;
+        frame.Cameras.Clear();
+        CheckReply(Send(frame));
+    }
+
+    [Test]
+    public void CheckModelKeysWhenSupplied()
+    {
+        var frame = Frame();
+        frame.Spacecraft[0].ModelDictionaryKey = "3USat";
+        frame.CelestialBodies.Add(new Types.CelestialBody { BodyName = "earth" });
+        CheckReply(Send(frame));
+        frame.Settings = null;
+        frame.Spacecraft[0].ModelDictionaryKey = "";
+        CheckReply(Send(frame));
+        frame.Spacecraft[0].ModelDictionaryKey = "6USat";
+        CheckReply(Send(frame), "spacecraft model");
+        frame.Spacecraft[0].ModelDictionaryKey = "";
+        frame.CelestialBodies[0].ModelDictionaryKey = "changed";
+        CheckReply(Send(frame), "celestial body model");
+    }
+
+    [Test]
+    public void MatchingFleetComparisonDoesNotAllocate()
+    {
+        var first = Frame(500);
+        first.Cameras.Add(new Types.CameraConfig { CameraID = 3, ParentName = "sat0" });
+        var scene = new LiveSceneCompatibility(first);
+        var next = first.Clone();
+        next.Settings = null;
+        Assert.IsNull(scene.GetMismatch(next));
+        AllocationAssert.NoManagedAllocations(() => scene.GetMismatch(next));
+    }
+}
+#endif

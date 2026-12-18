@@ -44,6 +44,18 @@ Cloning Vizard
 9. **Test local installation.** Press the Play button at the top center of the Unity Editor and in the Game screen, use the "Select" button to navigate to a Basilisk scenario .bin file to confirm successful installation.
 10. **Optional: Install C# IDE.** A C# IDE is recommended for script editing. Both Visual Studio and JetBrains Rider have optional packages to support Unity Development. 
 
+Reusing a live scene
+---------------------------------
+You can keep Vizard open between Basilisk runs with the same scene. Keep the spacecraft and celestial
+bodies in the same order with the same names, model keys and parent relationships. Preserve the number
+of each device and shape type on each spacecraft, along with the camera IDs and their parents.
+You can change initial conditions, telemetry and camera parameters.
+
+Vizard rejects incompatible updates before adding them to playback history and shows the reason in
+the console. DirectComm also sends the reason to Basilisk. A broadcast viewer waits for a compatible
+update with settings before resuming. Restart Vizard to load a different scene or to clear the history
+between runs.
+
 Running Vizard tests
 ---------------------------------
 Open **Window > General > Test Runner**, select **PlayMode**, and choose **Run All** or select a single
@@ -55,6 +67,7 @@ test or suite. No scene setup or running Basilisk process is needed.
 - `OsculatingOrbitLineTests` checks projected curvature, spacing, and the past and future arcs across views and open orbits.
 - `GroundTrackOsculatingTests` checks live startup and ground tracks on rotating and stationary bodies.
 - `LiveSimulationStartupTests` checks the first-frame timeout, retries, broadcast settings, and file playback.
+- `LiveSceneCompatibilityTests` checks live scene reuse, rejected updates, console warnings and broadcast recovery.
 - `SubSocketTests` checks for duplicate subscriptions and messages using a NetMQ publisher on a random localhost TCP port.
 - `BroadcastEventDialogTests` checks receive-only dialogs, late trainer settings, and repeated replies.
 - `AtmosphereLoadingTests` uses in-memory materials and real Unity Addressables callbacks to check texture

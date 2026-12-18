@@ -19,6 +19,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using NetMQ;
 using UnityEngine;
 using Google.Protobuf;
@@ -32,6 +33,10 @@ public class DirectCommunicationController : MonoBehaviour
     private ResSocket resSocket; //Response socket, used for two-way communication
     private SubSocket subSocket; //Subscribe socket, used for receive only communication
     private VizInputAccumulator vizInputs; //Vizard user inputs to live Basilisk sim to be communicated in next message
+
+    private LiveSceneCompatibility liveScene;
+    private bool rejectedUpdate;
+    private string pendingSceneError;
 
     //Timing data for measuring livestreaming metrics
     private DateTime imageRequestStartTime; //System time image request received from Basilisk sim
@@ -77,6 +82,9 @@ public class DirectCommunicationController : MonoBehaviour
     /// <returns></returns>
     public bool StartCommunication(string address)
     {
+        liveScene = null;
+        rejectedUpdate = false;
+        pendingSceneError = null;
         if (DataManager.SocketIsReceiveOnly) //Set up receive only socket
         {
             //Add only the NetMQ message types that can be handled in receive only
@@ -116,7 +124,7 @@ public class DirectCommunicationController : MonoBehaviour
     /// </summary>
     /// <param name="request">Current Basilisk request message</param>
     /// <returns></returns>
-    private NetMQMessage RequestCallback(NetMQMessage request)
+    internal NetMQMessage RequestCallback(NetMQMessage request)
     {
         NetMQMessage response = new NetMQMessage();
         //Parse the request to pull out the substring of the 
@@ -152,9 +160,17 @@ public class DirectCommunicationController : MonoBehaviour
                 response.Append("PONG");
                 break;
             case "SIM_UPDATE":
-                //Receive a VizMessage containing an update on all the scenario objects in the scene
-                ReceiveVizMessageResSocket(request);
-                response.Append("OK");
+                // DirectComm keeps two empty delimiter frames before the protobuf.
+                string mismatch = AcceptLiveUpdate(VizMessage.Parser.ParseFrom(request[3].ToByteArray()));
+                if (mismatch == null)
+                {
+                    response.Append("OK");
+                }
+                else
+                {
+                    response.Append("SCENE_MISMATCH");
+                    response.Append(mismatch);
+                }
                 break;
             case "REQUEST_INPUT":
                 //Send all listened for user input that occurred since last request
@@ -241,25 +257,42 @@ public class DirectCommunicationController : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// Handles receiving a VizMessage in two-way communication
-    /// </summary>
-    /// <param name="message">NetMQ SIM_UPDATE message</param>
-    private void ReceiveVizMessageResSocket(NetMQMessage message)
+    // Both socket callbacks run on a single listener thread. Validate before changing playback
+    // state, even if the main thread has not yet finished loading the initial scene.
+    private string AcceptLiveUpdate(VizMessage frame)
     {
-        //For backward compatibility, vizInterface is sending two empty frames between the header and the protobuffer message
-        byte[] data = message[3].ToByteArray();
-        //Parse the vizMessage from the third frame
-        VizMessage vizMessage = VizMessage.Parser.ParseFrom(data);
-        //Add it to the message dictionary in MessageList
-        MessageList.AddLiveMessage(vizMessage);
+        string mismatch = liveScene?.GetMismatch(frame);
+        if (mismatch != null)
+        {
+            // A broadcast publisher can send many incompatible frames before the user intervenes.
+            if (!rejectedUpdate)
+                Interlocked.Exchange(ref pendingSceneError, mismatch);
+            rejectedUpdate = true;
+            return mismatch;
+        }
+
+        rejectedUpdate = false;
+        MessageList.AddLiveMessage(frame);
+        liveScene ??= new LiveSceneCompatibility(MessageList.FirstMessage);
+        return null;
+    }
+
+    // Unity UI calls belong on the main thread. Keep early errors until the scene console exists.
+    internal void Update()
+    {
+        if (Volatile.Read(ref pendingSceneError) == null ||
+            (!DataManager.InNoDisplayMode && VizardGUISettings.ConsoleLog == null)) return;
+
+        string reason = Interlocked.Exchange(ref pendingSceneError, null);
+        VizardGUISettings.UpdateErrorMessages(
+            $"Incompatible live scene. {reason} Update rejected. Restart Vizard to load this scene.", true);
     }
 
     /// <summary>
     /// Handles receiving subscribed to messages from Basilisk in receive-only communication
     /// </summary>
     /// <param name="message">NetMQ SIM_UPDATE message</param>
-    private void ReceiveVizMessageSubSocket(NetMQMessage message)
+    internal void ReceiveVizMessageSubSocket(NetMQMessage message)
     {
         string messageTopicReceived = message[0].ConvertToString();
         //If receiving a VizMessage protobuffer message:
@@ -269,8 +302,10 @@ public class DirectCommunicationController : MonoBehaviour
             byte[] data = message[1].ToByteArray();
             //Parse the vizMessage from the frame
             VizMessage vizMessage = VizMessage.Parser.ParseFrom(data);
-            //Add it to the message dictionary in MessageList
-            MessageList.AddLiveMessage(vizMessage);
+            // After a mismatch, wait for the next periodic settings frame. A partial
+            // update may omit the parent or model that made the scene incompatible.
+            if (rejectedUpdate && vizMessage.Settings == null) return;
+            if (AcceptLiveUpdate(vizMessage) != null) return;
             //If the settings message has not been received yet and this message includes VizMessage.Settings
             if ((!MessageList.SettingsMessageReceived) && (vizMessage.Settings != null))
             {
@@ -280,7 +315,7 @@ public class DirectCommunicationController : MonoBehaviour
         }
         //If receiving settings that should be applied to keep broadcast viewers in-sync with the
         //current Vizard view settings of the instructor
-        else if (messageTopicReceived == "SYNC_SETTINGS")
+        else if (messageTopicReceived == "SYNC_SETTINGS" && !rejectedUpdate)
         {
             byte[] data = message[1].ToByteArray();
             //Parse the sync settings from the frame

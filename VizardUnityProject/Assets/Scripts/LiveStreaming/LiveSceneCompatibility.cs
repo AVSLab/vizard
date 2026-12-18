@@ -1,0 +1,101 @@
+/*
+ ISC License
+
+ Copyright (c) 2026, Autonomous Vehicle Systems Lab, University of Colorado at Boulder
+
+ Permission to use, copy, modify, and/or distribute this software for any
+ purpose with or without fee is hereby granted, provided that the above
+ copyright notice and this permission notice appear in all copies.
+
+ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+ */
+using System.Collections.Generic;
+using VizProtobufferMessage;
+
+/// <summary>Compare the layout used to build the scene with each live frame on the socket thread.</summary>
+internal sealed class LiveSceneCompatibility
+{
+    private readonly VizMessage first;
+    private readonly Dictionary<long, string> cameraParents = new Dictionary<long, string>();
+    private readonly HashSet<long> seenCameras = new HashSet<long>();
+
+    internal LiveSceneCompatibility(VizMessage firstMessage)
+    {
+        first = firstMessage;
+        foreach (var camera in first.Cameras)
+            cameraParents[camera.CameraID] = camera.ParentName;
+    }
+
+    // Return a short ASCII diagnostic suitable for both the console and the SIM_UPDATE reply.
+    // Compare the ordered arrays directly to avoid allocating a second snapshot on each frame.
+    internal string GetMismatch(VizMessage frame)
+    {
+        if (first.Spacecraft.Count != frame.Spacecraft.Count)
+            return $"Expected {first.Spacecraft.Count} spacecraft, received {frame.Spacecraft.Count}.";
+        if (first.CelestialBodies.Count != frame.CelestialBodies.Count)
+            return $"Expected {first.CelestialBodies.Count} celestial bodies, received {frame.CelestialBodies.Count}.";
+
+        // Basilisk includes settings on the first update of each run. Later updates may omit
+        // first-frame fields such as the parent of an articulated panel or a model key.
+        bool initial = frame.Settings != null;
+        for (int i = 0; i < first.Spacecraft.Count; i++)
+        {
+            var expected = first.Spacecraft[i];
+            var actual = frame.Spacecraft[i];
+            if (expected.SpacecraftName != actual.SpacecraftName)
+                return $"The spacecraft name at index {i} changed.";
+            if ((initial || actual.ParentSpacecraftName.Length != 0) &&
+                expected.ParentSpacecraftName != actual.ParentSpacecraftName)
+                return $"The parent of spacecraft at index {i} changed.";
+            if ((initial || actual.ModelDictionaryKey.Length != 0) &&
+                expected.ModelDictionaryKey != actual.ModelDictionaryKey)
+                return $"The spacecraft model at index {i} changed.";
+
+            // HUD components retain indices into these arrays while their telemetry changes.
+            if (expected.ReactionWheels.Count != actual.ReactionWheels.Count)
+                return $"The number of reaction wheels on spacecraft at index {i} changed.";
+            if (expected.Thrusters.Count != actual.Thrusters.Count)
+                return $"The number of thrusters on spacecraft at index {i} changed.";
+            if (expected.CSS.Count != actual.CSS.Count || expected.GenericSensors.Count != actual.GenericSensors.Count)
+                return $"The sensor counts on spacecraft at index {i} changed.";
+            if (expected.Transceivers.Count != actual.Transceivers.Count ||
+                expected.StorageDevices.Count != actual.StorageDevices.Count || expected.Lights.Count != actual.Lights.Count)
+                return $"The transceiver, storage or light counts on spacecraft at index {i} changed.";
+            if (expected.MultiShapes.Count != actual.MultiShapes.Count || expected.Ellipsoids.Count != actual.Ellipsoids.Count)
+                return $"The shape counts on spacecraft at index {i} changed.";
+        }
+
+        for (int i = 0; i < first.CelestialBodies.Count; i++)
+        {
+            var expected = first.CelestialBodies[i];
+            var actual = frame.CelestialBodies[i];
+            if (expected.BodyName != actual.BodyName)
+                return $"The celestial body name at index {i} changed.";
+            if ((initial || actual.ModelDictionaryKey.Length != 0) &&
+                expected.ModelDictionaryKey != actual.ModelDictionaryKey)
+                return $"The celestial body model at index {i} changed.";
+        }
+
+        // CameraMessageUtilities looks up cameras by ID and can reuse first-frame configuration.
+        if (initial && first.Cameras.Count != frame.Cameras.Count)
+            return $"Expected {first.Cameras.Count} cameras, received {frame.Cameras.Count}.";
+        seenCameras.Clear();
+        for (int i = 0; i < frame.Cameras.Count; i++)
+        {
+            var camera = frame.Cameras[i];
+            if (!cameraParents.TryGetValue(camera.CameraID, out string parent) || !seenCameras.Add(camera.CameraID))
+                return $"Unexpected or repeated camera ID {camera.CameraID}.";
+            if (parent != camera.ParentName)
+                return $"The parent of camera {camera.CameraID} changed.";
+        }
+
+        return null;
+    }
+}

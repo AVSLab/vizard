@@ -144,13 +144,6 @@ public static class SpacecraftStateUtilities{
         return completeBounds;
     }
 
-    public static void ResetOrbitLines(){
-        //Use this to reset the list of position points when messages get compressed
-        foreach (GameObject sc in ParentSpacecraftList){
-            sc.GetComponent<SpacecraftController>().orbitLine.GetComponent<OsculatingOrbitLine>().truePathOrbitLine.InitializeTruePathLine(sc, sc.GetComponent<SpacecraftController>().spacecraftIndex );
-        }
-    }
-	
     public static void UpdateChiefSpacecraft(int newChiefIndex)
     {
         VizardGUISettings.ChiefSpacecraftIndex = newChiefIndex;

@@ -851,5 +851,239 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         Assert.AreEqual(MessageList.CurrentMessage.Spacecraft[1].Position.ToArray(),
             line1.Sample_rotatingFramePositions(0));
     }
+
+    private OsculatingOrbitLine CreateLiveOrbit()
+    {
+        DataManager.IsLiveSim = true;
+        Bodies.ViewIsLocal = true;
+        Bodies.ViewIsSpacecraftLocal = false;
+        Settings.TruePathLineMode = 1;
+        Settings.TruePathGroundTrackOn = true;
+        MessageList.SetNextIndex(MessageList.TimestepsTotal - 1);
+        var craft = SpacecraftStateUtilities.SpacecraftList[0];
+        var prefab = Resources.Load<GameObject>("Prefabs/OrbitLineTemplate");
+        var orbit = Object.Instantiate(prefab, root.transform).GetComponent<OsculatingOrbitLine>();
+        craft.GetComponent<SpacecraftController>().orbitLine = orbit.gameObject;
+        SpacecraftStateUtilities.ParentSpacecraftList.Add(craft);
+        orbit.truePathOrbitLine.InitializeTruePathLine(craft, 0);
+        orbit.truePathOrbitLine.truePathLinePlotter.ToggleLinePlotters(false, true);
+        orbit.groundTrackLineTruePath.InitializeTruePathGroundTrack(0);
+        orbit.groundTrackLineTruePath.ToggleTruePathGroundTrackLine(true);
+        orbit.groundTrackLineTruePath.UpdateMarkerAndLineRendererLineThickness(1);
+        return orbit;
+    }
+
+    private CompressMessagesPanelMethods CreateCompressionPanel()
+    {
+        var host = new GameObject("Compression", typeof(RectTransform));
+        host.transform.SetParent(root.transform);
+        void Control<T>(out T control) where T : Component
+        {
+            var child = new GameObject(typeof(T).Name, typeof(RectTransform));
+            child.transform.SetParent(host.transform);
+            control = child.AddComponent<T>();
+        }
+
+        var panel = host.AddComponent<CompressMessagesPanelMethods>();
+        Control(out panel.numerator);
+        Control(out panel.denominator);
+        Control(out panel.ApplyButton);
+        Control(out panel.CancelButton);
+        Control(out panel.errorText);
+        panel.SendMessage("Start", SendMessageOptions.RequireReceiver);
+        return panel;
+    }
+
+    private void ApplyCompression()
+    {
+        var panel = CreateCompressionPanel();
+        panel.ApplyButton.onClick.Invoke();
+        Assert.IsFalse(panel.gameObject.activeSelf);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void LiveCompressionRedrawsRetainedSamplesAndNextAppend(bool ground)
+    {
+        var orbit = CreateLiveOrbit();
+        var track = orbit.groundTrackLineTruePath;
+        var path = orbit.truePathOrbitLine;
+        var draw = ground
+            ? (System.Action)System.Delegate.CreateDelegate(typeof(System.Action), track, "FixedUpdate")
+            : path.CallTruePathUpdate;
+        var line = ground ? track.GetComponentInChildren<LineRenderer>(true)
+                          : path.GetComponentInChildren<LineRenderer>(true);
+        draw();
+        Assert.AreEqual(951, line.positionCount);
+        var original = new Vector3[line.positionCount];
+        line.GetPositions(original);
+        var next = MessageList.CurrentMessage.Clone();
+        next.CurrentTime.FrameNumber++;
+        next.CurrentTime.SimTimeElapsed += 1e9; // [ns]
+        next.Spacecraft[0].Position[1] += 1000; // [m]
+
+        ApplyCompression();
+        Assert.AreEqual(476, MessageList.TimestepsTotal);
+        draw();
+        Assert.AreEqual(476, line.positionCount);
+        for (int i = 0; i < line.positionCount; i++)
+            Assert.AreEqual(original[2 * i], line.GetPosition(i), $"Retained vertex {i}");
+
+        MessageList.AddLiveMessage(next);
+        MessageList.SetNextIndex(476);
+        draw();
+        Assert.AreEqual(477, line.positionCount);
+        if (ground) Assert.AreEqual(track.markerSphere.transform.localPosition, line.GetPosition(476));
+        else Assert.AreEqual(next.Spacecraft[0].Position.ToArray(), path.Sample_mySpacecraftPositionHistoryBSK(476, 1)[0]);
+    }
+
+    [Test]
+    public void LiveCompressionRebuildsColorsAndChiefFrameWhenLengthAndIndexStayTheSame()
+    {
+        var frames = StartLiveTrajectory();
+        for (int i = 2; i < frames.Length; i++) MessageList.AddLiveMessage(frames[i]);
+        for (int i = 0; i < frames.Length; i++)
+        {
+            var craft = frames[i].Spacecraft[0];
+            var color = i == 4 ? new[] { 0, 0, 255 } :
+                i % 2 == 0 ? new[] { 255, 0, 0 } : new[] { 0, 255, 0 };
+            craft.TrueTrajectoryLineColor.Clear();
+            craft.GroundTrackLineColor.Clear();
+            craft.TrueTrajectoryLineColor.Add(color);
+            craft.GroundTrackLineColor.Add(color);
+        }
+        var orbit = CreateLiveOrbit();
+        var path = orbit.truePathOrbitLine;
+        var track = orbit.groundTrackLineTruePath;
+        SelectChiefFrame();
+        MessageList.SetNextIndex(0);
+        void Draw()
+        {
+            path.CallTruePathUpdate();
+            track.SendMessage("FixedUpdate", SendMessageOptions.RequireReceiver);
+        }
+        Draw();
+        ApplyCompression();
+        MessageList.AddLiveMessage(frames[0]);
+        MessageList.AddLiveMessage(frames[2]);
+        Assert.AreEqual(0, MessageList.CurrentIndex);
+        Assert.AreEqual(5, MessageList.TimestepsTotal);
+        Draw();
+
+        var expected = new[] { frames[0], frames[2], frames[4], frames[0], frames[2] };
+        var positions = path.Sample_mySpacecraftPositionHistoryBSK(0, expected.Length);
+        for (int i = 0; i < expected.Length; i++)
+        {
+            Assert.AreEqual(expected[i].Spacecraft[0].Position.ToArray(), positions[i]);
+            Assert.AreEqual(expected[i].Spacecraft[1].Position.ToArray(), path.Sample_rotatingFramePositions(i));
+        }
+        foreach (var plot in new[] { path.truePathLinePlotter, track.GetComponent<TruePathLinePlotter>() })
+        {
+            Assert.AreEqual(new[] { 0, 2, 3 }, plot.colorChangeIndices);
+            Assert.AreEqual(new[] { Color.red, Color.blue, Color.red }, plot.lineColors);
+            var pieces = plot.GetComponentsInChildren<LineRenderer>(true);
+            Assert.AreEqual(new[] { 3, 2, 2, 0, 0 }, pieces.Select(piece => piece.positionCount).ToArray());
+        }
+    }
+
+    [TestCase(4, 2)]
+    [TestCase(3, 1)]
+    [TestCase(5, 2)]
+    public void LiveCompressionKeepsSelectedOrPrecedingSample(int selected, int expected)
+    {
+        var frames = StartLiveTrajectory();
+        for (int i = 2; i < frames.Length; i++) MessageList.AddLiveMessage(frames[i]);
+        MessageList.AddLiveMessage(frames[0].Clone());
+        MessageList.SetNextIndex(selected);
+        DataManager.DisplayMostRecentMessage = false;
+        MessageList.PlaybackPaused = true;
+        int version = MessageList.VisibleHistoryUpdateCount;
+        MessageList.CompressLiveMessages(1, 2);
+        Assert.AreEqual(expected, MessageList.CurrentIndex);
+        Assert.AreSame(frames[2 * expected], MessageList.CurrentMessage);
+        Assert.AreEqual(version + 1, MessageList.VisibleHistoryUpdateCount);
+        Assert.IsTrue(MessageList.PlaybackPaused);
+        Assert.IsFalse(DataManager.DisplayMostRecentMessage);
+    }
+
+#if UNITY_EDITOR
+    [TestCase("VizardMainScene")]
+    [TestCase("VizardVR_MainScene")]
+    public void LiveCompressionPanelShowsAndAppliesTheRetainedFraction(string sceneName)
+    {
+        // Check serialized controls without starting the rest of the simulation.
+        var scene = UnityEditor.SceneManagement.EditorSceneManager.OpenPreviewScene($"Assets/Scenes/{sceneName}.unity");
+        CompressMessagesPanelMethods panel;
+        try
+        {
+            var source = scene.GetRootGameObjects()
+                .SelectMany(item => item.GetComponentsInChildren<CompressMessagesPanelMethods>(true)).Single();
+            panel = Object.Instantiate(source, root.transform);
+        }
+        finally
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(scene);
+        }
+
+        DataManager.IsLiveSim = true;
+        Assert.IsNotNull(panel.errorText);
+        Assert.IsNotNull(panel.numerator.textComponent);
+        Assert.IsNotNull(panel.denominator.textComponent);
+        panel.gameObject.SetActive(true);
+        panel.SendMessage("Start", SendMessageOptions.RequireReceiver);
+        Assert.AreEqual("1", panel.numerator.text);
+        Assert.AreEqual("2", panel.denominator.text);
+        panel.numerator.text = "0";
+        Assert.IsFalse(panel.ApplyButton.interactable);
+        panel.ApplyButton.onClick.Invoke();
+        Assert.AreEqual(951, MessageList.TimestepsTotal);
+
+        panel.numerator.text = "1";
+        panel.denominator.text = "4";
+        Assert.IsTrue(panel.ApplyButton.interactable);
+        StringAssert.StartsWith("4", panel.denominator.textComponent.text);
+        StringAssert.Contains("25", panel.errorText.text);
+        StringAssert.Contains("retained", panel.errorText.text);
+        panel.ApplyButton.onClick.Invoke();
+        Assert.AreEqual(238, MessageList.TimestepsTotal);
+    }
+#endif
+
+    [Test]
+    public void LiveCompressionKeepsTheRequestedRowsAcrossSuccessivePasses()
+    {
+        DataManager.IsLiveSim = true;
+        var original = Enumerable.Range(0, 951).Select(MessageList.GetMessageAtIndex).ToArray();
+        MessageList.SetNextIndex(950);
+        MessageList.CompressLiveMessages(2, 3);
+        Assert.AreEqual(634, MessageList.TimestepsTotal);
+        Assert.AreSame(original[949], MessageList.CurrentMessage);
+        for (int i = 0; i < 634; i++)
+            Assert.AreSame(original[i / 2 * 3 + i % 2], MessageList.GetMessageAtIndex(i));
+
+        MessageList.CompressLiveMessages(1, 2);
+        Assert.AreEqual(317, MessageList.LoadedMessagesCount);
+        Assert.AreSame(original[948], MessageList.CurrentMessage);
+        for (int i = 0; i < 317; i++)
+            Assert.AreSame(original[3 * i], MessageList.GetMessageAtIndex(i));
+    }
+
+    [TestCase(0, 2)]
+    [TestCase(-1, 2)]
+    [TestCase(1, 0)]
+    [TestCase(2, 2)]
+    [TestCase(3, 2)]
+    public void LiveCompressionRejectsInvalidFractionWithoutChangingHistory(int keep, int total)
+    {
+        DataManager.IsLiveSim = true;
+        MessageList.SetNextIndex(400);
+        var selected = MessageList.CurrentMessage;
+        int version = MessageList.VisibleHistoryUpdateCount;
+        MessageList.CompressLiveMessages(keep, total);
+        Assert.AreEqual(951, MessageList.TimestepsTotal);
+        Assert.AreEqual(version, MessageList.VisibleHistoryUpdateCount);
+        Assert.AreEqual(400, MessageList.CurrentIndex);
+        Assert.AreSame(selected, MessageList.CurrentMessage);
+    }
 }
 #endif

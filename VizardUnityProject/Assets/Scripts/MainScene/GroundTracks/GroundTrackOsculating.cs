@@ -60,6 +60,7 @@ public class GroundTrackOsculating : MonoBehaviour
     private int firstHeldIndex;
     private int lastHeldIndex;
     private int lastIndex;
+    private int visibleHistoryUpdateCount = -1;
     private const double Deg2Rad = Math.PI / 180.0;
 
     private bool forceGroundTrackUpdate;
@@ -101,8 +102,17 @@ public class GroundTrackOsculating : MonoBehaviour
     {
 	    if (!isActiveAndEnabled || oscOrbitLine == null || !groundTrackLine.enabled) return;
 
-	    // Wait for a second sample and for any pending seek to select its actual message.
-	    if (MessageList.TimestepsTotal < 2 || MessageList.InBufferLoad || MessageList.DesiredNextIndex != -1) return;
+	    if (MessageList.InBufferLoad || MessageList.DesiredNextIndex != -1) return;
+
+	    // Compression can replace attitude samples without changing the selected index.
+	    if (visibleHistoryUpdateCount != MessageList.VisibleHistoryUpdateCount)
+	    {
+		    visibleHistoryUpdateCount = MessageList.VisibleHistoryUpdateCount;
+		    ResetRotationHistory();
+		    forceGroundTrackUpdate = true;
+		    if (MessageList.TimestepsTotal < 2) ClearTrack();
+	    }
+	    if (MessageList.TimestepsTotal < 2) return;
 
 	    if (segmentsPer360 != PersistentUserSettings.persistentSettingsFromLastSave.OrbitLineSegments)
 	    {
@@ -131,18 +141,28 @@ public class GroundTrackOsculating : MonoBehaviour
 	    if (!TrySampleOrbit(out int currentTAIndex))
 	    {
 		    // The requested arc lies entirely beyond the open orbit's display limits.
-		    groundTrackLine.positionCount = 0;
-		    markerSphere.transform.localPosition = Vector3.zero;
+		    ClearTrack();
 		    return;
 	    }
 	    TransformOsculatingOrbitToGroundTrack();
 	    PlotGroundTrack(currentTAIndex);
     }
     
+    private void ClearTrack()
+    {
+	    groundTrackLine.positionCount = 0;
+	    markerSphere.transform.localPosition = Vector3.zero;
+    }
+
     private void SetParentBody()
     {
 	    parentBody = CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex);
 	    parentBodyMu = CelestialBodyStateUtilities.GetMu(parentBody.name);
+	    ResetRotationHistory();
+    }
+
+    private void ResetRotationHistory()
+    {
 	    parentAngularVelocity = null;
 	    rateEndIndex = -1;
 	    firstHeldIndex = lastHeldIndex = -1;

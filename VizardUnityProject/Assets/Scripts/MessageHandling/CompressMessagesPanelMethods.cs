@@ -27,58 +27,50 @@ using TMPro;
 /// </summary>
 public class CompressMessagesPanelMethods : MonoBehaviour
 {
-	[Header("Panel GUI")]
-	public InputField numerator;
-	public InputField denominator;
-	public Button ApplyButton;
-	public Button CancelButton;
-	public TextMeshProUGUI errorText;
-	private float percentDiscard = 0.5f;
-	private bool correctInput = true;
+    [Header("Panel GUI")]
+    public TMP_InputField numerator;
+    public TMP_InputField denominator;
+    public Button ApplyButton;
+    public Button CancelButton;
+    public TextMeshProUGUI errorText;
 
-    // Start is called before the first frame update
-    void Start()
+    private void Start()
     {
-		ApplyButton.onClick.AddListener(ApplyCompression);
-		CancelButton.onClick.AddListener(CancelCompression);
-		numerator.text = "1";
-		denominator.text = "2";
-		numerator.onValueChanged.AddListener(UpdateWarningText);
-		denominator.onValueChanged.AddListener(UpdateWarningText);
-
+        ApplyButton.onClick.AddListener(ApplyCompression);
+        CancelButton.onClick.AddListener(CancelCompression);
+        numerator.text = "1";
+        denominator.text = "2";
+        numerator.onValueChanged.AddListener(UpdateWarningText);
+        denominator.onValueChanged.AddListener(UpdateWarningText);
+        UpdateWarningText("");
     }
-	
-	private void ApplyCompression(){
-		if ((percentDiscard<1)&&(correctInput)){
-			MessageList.CompressLiveMessages(int.Parse(numerator.text), int.Parse(denominator.text));
-			SpacecraftStateUtilities.ResetOrbitLines();
-			transform.gameObject.SetActive(false);
-		}else
-		{
-			errorText.text = !correctInput ? 
-				"Please provide integer values in the input fields." : 
-				"Discard percentage must be less than 100%.";
-		}
-	}
 
-	private void CancelCompression(){
-		transform.gameObject.SetActive(false);
-	}
+    private bool TryReadFraction(out int keep, out int total)
+    {
+        bool validKeep = int.TryParse(numerator.text, out keep);
+        bool validTotal = int.TryParse(denominator.text, out total);
+        return validKeep && validTotal && keep > 0 && keep < total;
+    }
 
-	private void UpdateWarningText(string newValue){
-		try{
-			percentDiscard = float.Parse(numerator.text)/float.Parse(denominator.text);
-			correctInput = true;
-		} catch{
-			errorText.text = "Please provide integer values in the input fields.";
-			correctInput = false;
-		}
-		if (correctInput)
-		{
-			errorText.text = percentDiscard<1 ?
-				$"{100 * percentDiscard:0.0}% of messages will be discarded." :
-				"Discard percentage must be less than 100%.";
-		}
-	}
+    private void ApplyCompression()
+    {
+        if (!TryReadFraction(out int keep, out int total)) return;
 
+        // Both actual lines rebuild from the new history version on their next draw.
+        MessageList.CompressLiveMessages(keep, total);
+        gameObject.SetActive(false);
+    }
+
+    private void CancelCompression()
+    {
+        gameObject.SetActive(false);
+    }
+
+    private void UpdateWarningText(string unused)
+    {
+        ApplyButton.interactable = TryReadFraction(out int keep, out int total);
+        errorText.text = ApplyButton.interactable
+            ? $"First {keep} of {total} retained ({100.0 * keep / total:0.0}%)."
+            : "Enter a fraction between 0 and 1 using whole numbers.";
+    }
 }

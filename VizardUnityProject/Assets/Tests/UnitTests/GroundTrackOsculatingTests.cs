@@ -630,5 +630,43 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         Draw(trackFirst: true);
         CheckTrack();
     }
+
+    [Test]
+    public void LiveCompressionReestimatesRotationAtUnchangedIndex()
+    {
+        double step = meanMotion * SampleInterval / 4; // [rad]
+        AddFrame();
+        AddFrame(step);
+        AddFrame(4 * step);
+        MessageList.SetNextIndex(0);
+        MessageList.PlaybackPaused = false;
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        Draw();
+        CheckQuarterOrbit(3 * Math.PI / 8);
+
+        // The first two retained attitudes span twice the time and four times the angle.
+        MessageList.CompressLiveMessages(1, 2);
+        Draw();
+        CheckTrack();
+        CheckQuarterOrbit(Math.PI / 4);
+    }
+
+    [Test]
+    public void LiveCompressionToOneFrameClearsTrackUntilNextSample()
+    {
+        AddFrame();
+        AddFrame(meanMotion * SampleInterval / 4);
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        Draw();
+        CheckTrack();
+        MessageList.CompressLiveMessages(1, 2);
+        Draw();
+        Assert.Zero(line.positionCount);
+        Assert.AreEqual(Vector3.zero, track.markerSphere.transform.localPosition);
+        AddFrame();
+        Draw();
+        CheckTrack();
+        CheckQuarterOrbit(Math.PI / 2);
+    }
 }
 #endif

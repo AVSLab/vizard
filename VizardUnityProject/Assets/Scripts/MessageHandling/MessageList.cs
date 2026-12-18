@@ -41,6 +41,8 @@ public static class MessageList
     private static long bufferLimit = DefaultBufferLimit;
     private static int countToNextMessagePositionIndex = DefaultIndexSpacing;
 
+    // The socket listener appends on a worker thread while the UI can compact the same indices.
+    private static readonly object liveHistoryLock = new object();
     private static ConcurrentDictionary<int, VizMessage> messages = new ConcurrentDictionary<int, VizMessage>();
 
     // One snapshot per selected body, shared by all actual ground tracks in this buffer.
@@ -182,10 +184,13 @@ public static class MessageList
 
     public static void AddLiveMessage(VizMessage message)
     {
-        AddMessage(timestepsTotal, message);
-        DataManager.DisplayMostRecentMessage = true;
-        timestepsTotal++;
-        SetVisibleHistoryRanges();
+        lock (liveHistoryLock)
+        {
+            AddMessage(timestepsTotal, message);
+            DataManager.DisplayMostRecentMessage = true;
+            timestepsTotal++;
+            SetVisibleHistoryRanges();
+        }
     }
 
     private static void SetVisibleHistoryRanges(bool replaced = false)
@@ -718,44 +723,37 @@ public static class MessageList
 
     public static void CompressLiveMessages(int numerator, int denominator)
     {
-        if (DataManager.IsLiveSim)
+        if (!DataManager.IsLiveSim || numerator <= 0 || numerator >= denominator) return;
+
+        int count;
+        int retained = 0;
+        lock (liveHistoryLock)
         {
-            Debug.LogFormat("Compression of {0} messages by {1}/{2} begins.", messages.Count, numerator, denominator);
-            int saveCtr = 0;
-            int newIndex = 0;
-            for (int i=0; i < timestepsTotal; i++){
-			
-                VizMessage msg;
-                //Remove the message
-                messages.TryRemove(i, out msg );
-                //Reset CurrentIndex to stay in the same part of playback after compression
-                if (CurrentIndex == i){
-                    CurrentIndex = newIndex;
-                }
-                //Now decide if it needs to be reassigned to a new index or discarded completely
-                if (saveCtr<numerator){
-                    messages.TryAdd(newIndex,msg);
-                    saveCtr++;
-                    newIndex++;
-                }else{
-                    //Remove message completely
-                    saveCtr++;
-                }
-                if (saveCtr == denominator){
-                    saveCtr = 0;
-                }
-            }
-            Debug.LogFormat("There were {0} messages and now there are {1} messages", timestepsTotal, messages.Count);
-            // Compression replaces existing rows even if new live samples restore the old count before drawing.
-            if (newIndex < timestepsTotal)
+            count = timestepsTotal;
+            // A rolling no-display buffer does not contain the entire indexed history.
+            if (count <= numerator || messages.Count != count) return;
+
+            // Keep the requested prefix of each block, including a short final block.
+            // Compact toward the front so no unread sample is overwritten.
+            int selected = 0;
+            for (int i = 0; i < count; i++)
             {
-                groundTrackHistories.Clear();
-                VisibleHistoryUpdateCount++;
+                if (i % denominator >= numerator) continue;
+                if (i <= CurrentIndex) selected = retained;
+                if (retained != i) messages[retained] = messages[i];
+                retained++;
             }
-            timestepsTotal = newIndex;
+            for (int i = retained; i < count; i++) messages.TryRemove(i, out _);
+
+            // Stay on the selected sample, or the preceding retained sample if it was removed.
+            CurrentIndex = selected;
+            timestepsTotal = retained;
+            // The next draw can see the original length again if new messages arrive first.
+            groundTrackHistories.Clear();
+            VisibleHistoryUpdateCount++;
             SetVisibleHistoryRanges();
-            SetNextIndex(timestepsTotal);
         }
+        Debug.LogFormat("Compressed live history from {0} to {1} messages.", count, retained);
     }
 
 #if UNITY_INCLUDE_TESTS

@@ -186,14 +186,7 @@ public class TruePathLinePlotter : MonoBehaviour
     {
         currentLine.startColor = currentColor;
         currentLine.endColor = currentColor;
-        currentLine.positionCount = count;
-
-        Vector3[] linePositionsForCurrentLine = new Vector3[count];
-        for (int i = 0; i < count; i++)
-        {
-            linePositionsForCurrentLine[i] = pointsToDrawOnscreen[i + startIndex];
-        }
-        currentLine.SetPositions(linePositionsForCurrentLine);
+        currentLine.SetPositionRange(pointsToDrawOnscreen, startIndex, count);
     }
 
     private void DisableExcessLineRenderers(int lastUsedIndex)

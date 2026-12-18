@@ -17,7 +17,6 @@
 
  */
 
-using System;
 using UnityEngine;
 /// <summary>
 /// Draws the osculating orbit line with OpenGL and/or Unity LineRenderers
@@ -75,29 +74,21 @@ public class OsculatingOrbitLinePlotter : MonoBehaviour
             midColor = startColor;
         }
 
-        Vector3[] futureSegment = new Vector3[futureLength];
-        Vector3[] pastSegment = new Vector3[indexOfCurrentTimestepPoint + 1];
-
-        Array.Copy(pointsToPlot, indexOfCurrentTimestepPoint, futureSegment, 0, futureLength);
-        Array.Copy(pointsToPlot, 0, pastSegment, 0, pastLength);
-
-        SetPointsAndColor(futureSegment, oscOrbitFutureLineRenderer, startColor, midColor);
-        SetPointsAndColor(pastSegment, oscOrbitPastLineRenderer, midColor, endColor);
-
+        SetPointsAndColor(oscOrbitFutureLineRenderer, pointsToPlot, indexOfCurrentTimestepPoint, futureLength,
+            startColor, midColor);
+        SetPointsAndColor(oscOrbitPastLineRenderer, pointsToPlot, 0, pastLength, midColor, endColor);
         lineVertices = pointsToPlot;
-
     }
 
-    private void SetPointsAndColor(Vector3[] pointsToDraw, LineRenderer lineRendererToUse, Color colorToUseStart,
-        Color colorToUseEnd) //, bool connectEndsInLoop)
+    private void SetPointsAndColor(LineRenderer lineRendererToUse, Vector3[] points, int start, int count,
+        Color colorToUseStart, Color colorToUseEnd)
     {
         if (plotWithLineRenderer)
         {
             lineRendererToUse.enabled = true;
             lineRendererToUse.startColor = colorToUseStart;
             lineRendererToUse.endColor = colorToUseEnd;
-            lineRendererToUse.positionCount = pointsToDraw.Length;
-            lineRendererToUse.SetPositions(pointsToDraw);
+            lineRendererToUse.SetPositionRange(points, start, count);
         }
         else
         {

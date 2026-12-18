@@ -92,6 +92,8 @@ public class TruePathOrbitLine : MonoBehaviour
         int referenceBody = GetReferenceBodyIndex();
         bool changeFrame = referenceBody != indexOfRelativeBody ||
                            lastFrameTruePathLineMode != VizardGUISettings.TruePathLineMode ||
+                           (VizardGUISettings.TruePathLineMode == 2 &&
+                            indexOfRelativeSpacecraft != VizardGUISettings.ChiefSpacecraftIndex) ||
                            relativeTruePathChangeCount != VizardGUISettings.RelativeTruePathChangeCount ||
                            lastFrameSpacecraftRelMode != VizardGUISettings.SpacecraftRelativeOrbitMode;
 
@@ -105,13 +107,6 @@ public class TruePathOrbitLine : MonoBehaviour
         if (rebuild || append || changeFrame)
         {
             indexOfRelativeSpacecraft = VizardGUISettings.ChiefSpacecraftIndex;
-            if ((rebuild || changeFrame) && VizardGUISettings.TruePathLineMode == 2 &&
-                VizardGUISettings.SpacecraftRelativeOrbitMode != 3)
-            {
-                SpacecraftStateUtilities.UpdateChiefSpacecraft(indexOfRelativeSpacecraft,
-                    referenceBody != indexOfRelativeBody || count < previousCount);
-            }
-
             indexOfRelativeBody = referenceBody;
             // Reuse transformed samples only while the reference frame stays the same.
             BuildRelativePositionHistory(firstMessage, rebuild || changeFrame ? 0 : previousCount);
@@ -178,7 +173,8 @@ public class TruePathOrbitLine : MonoBehaviour
                 }
                 else
                 {
-                    if (DataManager.IsLiveSim) SpacecraftStateUtilities.AppendChiefSpacecraftData(count);
+                    SpacecraftStateUtilities.EnsureChiefHistory(indexOfRelativeSpacecraft, indexOfRelativeBody,
+                        firstMessage, count);
                     BuildRotationFrameData(SpacecraftStateUtilities.ChiefPositions,
                         SpacecraftStateUtilities.ChiefDCMs, firstRow);
                 }

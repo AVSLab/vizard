@@ -719,6 +719,8 @@ public static class MessageList
                 }
             }
             Debug.LogFormat("There were {0} messages and now there are {1} messages", timestepsTotal, messages.Count);
+            // Compression replaces existing rows even if new live samples restore the old count before drawing.
+            if (newIndex < timestepsTotal) VisibleHistoryUpdateCount++;
             timestepsTotal = newIndex;
             SetVisibleHistoryRanges();
             SetNextIndex(timestepsTotal);

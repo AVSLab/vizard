@@ -513,5 +513,156 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         Assert.AreEqual(3, line1.GetCount_pointsToDrawOnscreen());
         CheckLatestLivePoint();
     }
+
+    private void SelectChiefFrame(int mode = 1)
+    {
+        Bodies.ViewIsLocal = true;
+        Bodies.ViewIsSpacecraftLocal = false;
+        Settings.TruePathLineMode = 2;
+        Settings.SpacecraftRelativeOrbitMode = mode;
+        SpacecraftStateUtilities.UpdateChiefSpacecraft(1);
+    }
+
+    private static void CheckSharedChiefHistory(TruePathOrbitLine line)
+    {
+        // Each rebuild replaces both arrays. Reference identity catches redundant work without timing the test.
+        var positions = SpacecraftStateUtilities.ChiefPositions;
+        var rotations = SpacecraftStateUtilities.ChiefDCMs;
+        line.CallTruePathUpdate();
+        Assert.AreSame(positions, SpacecraftStateUtilities.ChiefPositions);
+        Assert.AreSame(rotations, SpacecraftStateUtilities.ChiefDCMs);
+    }
+
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    public void ChiefHistoryIsReusedWhenReturningFromInertialView(int mode)
+    {
+        // The recording has a constant inertial separation. Center the view on the chief.
+        MainCameraUtilities.CameraTarget = SpacecraftStateUtilities.SpacecraftList[1];
+        MainCameraUtilities.CameraTargetIndex = 1;
+        Bodies.ViewIsLocal = true;
+        Bodies.ViewIsSpacecraftLocal = false;
+        Settings.TruePathLineMode = 1;
+        UpdateLines();
+
+        var initialRotations = SpacecraftStateUtilities.ChiefDCMs;
+        SelectChiefFrame(mode);
+        if (mode == 3) Assert.AreSame(initialRotations, SpacecraftStateUtilities.ChiefDCMs);
+        CheckSharedChiefHistory(line1);
+        CheckSharedChiefHistory(line2);
+        var rotations = SpacecraftStateUtilities.ChiefDCMs;
+        var point = line1.Sample_pointToDrawOnscreen(5);
+        Assert.AreNotEqual(Vector3.zero, point);
+
+        Settings.TruePathLineMode = 1;
+        UpdateLines();
+        // A menu notification alone does not change the chief or its axes.
+        Settings.RelativeTruePathChangeCount++;
+        SelectChiefFrame(mode);
+        Assert.AreSame(rotations, SpacecraftStateUtilities.ChiefDCMs);
+        CheckSharedChiefHistory(line2);
+        CheckSharedChiefHistory(line1);
+        Assert.AreEqual(point, line1.Sample_pointToDrawOnscreen(5));
+    }
+
+    [Test]
+    public void ChiefHistoryRefreshesOnceWhenParentChanges()
+    {
+        SelectChiefFrame();
+        UpdateLines();
+        var previous = line1.Sample_rotatingFrameDCMs(16);
+        var chief = SpacecraftStateUtilities.SpacecraftList[1].GetComponent<SpacecraftController>();
+        Assert.AreEqual(1, chief.spacecraftParentBodyIndex);
+        chief.spacecraftParentBodyIndex = 0;
+        line1.CallTruePathUpdate();
+        Assert.AreNotEqual(previous, line1.Sample_rotatingFrameDCMs(16));
+        CheckSharedChiefHistory(line2);
+        Assert.AreEqual(line1.Sample_rotatingFrameDCMs(16), line2.Sample_rotatingFrameDCMs(16));
+    }
+
+    [Test]
+    public void ChiefHistoryFollowsBroadcastChiefChangeWithSameParent()
+    {
+        SelectChiefFrame();
+        UpdateLines();
+        // Broadcast synchronization sets the chief directly without changing the GUI counter.
+        Settings.ChiefSpacecraftIndex = 0;
+        line2.CallTruePathUpdate();
+        Assert.AreEqual(0, line2.GetIndexOfRelativeSpacecraft());
+        Assert.AreEqual(MessageList.GetMessageAtIndex(16).Spacecraft[0].Position.ToArray(),
+            line2.Sample_rotatingFramePositions(16));
+        CheckSharedChiefHistory(line1);
+        Assert.AreEqual(0, line1.GetCount_pointsToDrawOnscreen());
+        Assert.AreEqual(MessageList.TimestepsTotal, line2.GetCount_pointsToDrawOnscreen());
+    }
+
+    [Test]
+    public void ChiefHistoryUsesNewAxesWhenSwitchingFromHillToVelocity()
+    {
+        SelectChiefFrame();
+        UpdateLines();
+        Settings.SpacecraftRelativeOrbitMode = 2;
+        line1.CallTruePathUpdate();
+        var frame = MessageList.GetMessageAtIndex(16);
+        var chief = frame.Spacecraft[1];
+        var parent = frame.CelestialBodies[1];
+        var expected = OrbitVectorMath.CalculateVelocityFrame(
+            OrbitVectorMath.Subtract(chief.Position.ToArray(), parent.Position.ToArray()),
+            OrbitVectorMath.Subtract(chief.Velocity.ToArray(), parent.Velocity.ToArray()));
+        Assert.AreEqual(expected, line1.Sample_rotatingFrameDCMs(16));
+        CheckSharedChiefHistory(line2);
+    }
+
+    [Test]
+    public void ChiefHistoryRefreshesOnceForSameLengthBufferReplacement()
+    {
+        SelectChiefFrame();
+        UpdateLines();
+        var position = MessageList.GetMessageAtIndex(16).Spacecraft[1].Position;
+        position[0] += 1000; // [m]
+        MessageList.VisibleHistoryUpdateCount++;
+        line2.CallTruePathUpdate();
+        CheckSharedChiefHistory(line1);
+        Assert.AreEqual(position.ToArray(), line1.Sample_rotatingFramePositions(16));
+    }
+
+    [TestCase(0)]
+    [TestCase(2)]
+    public void ChiefHistoryRefreshesOnceAfterLiveCompression(int queuedMessages)
+    {
+        var frames = StartLiveTrajectory();
+        for (int i = 2; i < frames.Length; i++) MessageList.AddLiveMessage(frames[i]);
+        SelectChiefFrame();
+        UpdateLines();
+
+        MessageList.CompressLiveMessages(1, 2);
+        // The live stream can return to its old length before the next orbit update.
+        for (int i = 0; i < queuedMessages; i++) MessageList.AddLiveMessage(frames[i]);
+        MessageList.SetNextIndex(2 + queuedMessages);
+        line1.CallTruePathUpdate();
+        Assert.AreEqual(3 + queuedMessages, SpacecraftStateUtilities.ChiefPositions.GetLength(0));
+        Assert.AreEqual(frames[2].Spacecraft[1].Position.ToArray(), line1.Sample_rotatingFramePositions(1));
+        CheckSharedChiefHistory(line2);
+    }
+
+    [Test]
+    public void ChiefHistoryIncludesMessagesReceivedWhileInertialViewWasActive()
+    {
+        var frames = StartLiveTrajectory();
+        SelectChiefFrame();
+        UpdateLines();
+        Settings.TruePathLineMode = 1;
+        UpdateLines();
+        MessageList.AddLiveMessage(frames[2]);
+        MessageList.AddLiveMessage(frames[3]);
+        MessageList.SetNextIndex(3);
+
+        SelectChiefFrame();
+        line2.CallTruePathUpdate();
+        CheckSharedChiefHistory(line1);
+        Assert.AreEqual(4, line1.GetCount_pointsToDrawOnscreen());
+        Assert.AreEqual(frames[3].Spacecraft[1].Position.ToArray(), line1.Sample_rotatingFramePositions(3));
+    }
 }
 #endif

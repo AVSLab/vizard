@@ -191,5 +191,97 @@ public class TruePathProjectionTests : PlaybackTestFixture
         Assert.Greater(far.magnitude, center.magnitude + bodyRadius, "The far arc must lie behind the surface.");
         Assert.That(Vector3.Distance(far, farRay * ratio), Is.LessThan(0.05f), "Projected position along the camera ray");
     }
+
+    private void PlaceMovingChief(float separation)
+    {
+        // Give both spacecraft the same drift. It must cancel in the relative history.
+        for (int i = 0; i < 3; i++)
+        {
+            var craft = MessageList.GetMessageAtIndex(i).Spacecraft;
+            double drift = (i - 2) * 12.5; // [m]
+            craft[0].Position[1] += drift;
+            craft[1].Position[0] = Center + Radius;
+            craft[1].Position[1] = separation + drift;
+            craft[1].Rotation.Add(new double[] { 0, 0, 0 });
+        }
+
+        // Let the spacecraft controller place the chief, including its own wall projection.
+        var template = Resources.Load<GameObject>("Prefabs/basiliskSpacecraftTemplate");
+        var chief = Object.Instantiate(template, root.transform).GetComponent<SpacecraftController>();
+        Craft.SpacecraftList[1] = chief.gameObject;
+        Cameras.MainCamera.enabled = true;
+        chief.InitializeSpacecraft(1, inTestMode: true);
+        chief.UpdateSpacecraft();
+        Assert.AreEqual(separation > Wall, chief.GetRatioProjectionToTrueDistanceFromCam() > 1);
+    }
+
+    [TestCase(2, 20f, 30f, 1f, TestName = "SmallBodyOccludesFarArcWithNearChief")]
+    [TestCase(2, 2000f, 30f, 1f, TestName = "ProjectedChiefDoesNotRescaleOrbit")]
+    [TestCase(2, 20f, 900f, 2.5f, TestName = "SmallSpacecraftPreservesChiefRelativeDepth")]
+    [TestCase(2, 2000f, 1001f, 2.5f, TestName = "ClampedCameraProjectsChiefRelativeOrbitOnce")]
+    [TestCase(3, 0f, 30f, 1f, TestName = "ProjectedBodyPreservesNearbyOrbitDepth")]
+    public void RelativeOrbitUsesParentDepth(int mode, float separation, float range, float scale)
+    {
+        Settings.TruePathLineMode = mode;
+        Settings.SpacecraftRelativeOrbitMode = 3;
+        Bodies.SpacecraftLocalViewScale = scale;
+        Cameras.DistanceToProjectionWallUnityUnits = Wall * scale;
+        var camera = Cameras.MainCamera;
+        camera.transform.rotation = Quaternion.Euler(-10, 0, 0); // [deg]
+        camera.gameObject.AddComponent<ZoomController>().PlaceCamera(range);
+        planet.UpdateCelestialBody();
+        if (mode == 2) PlaceMovingChief(separation);
+
+        line.CallTruePathUpdate();
+        var points = line.truePathLinePlotter.pointsToDrawOnscreen;
+        var eye = camera.transform.position;
+        var center = planet.transform.position - eye;
+        float ratio = (float)planet.GetRatioProjectionToTrueDistanceFromCam();
+        Assert.Greater(ratio, 1);
+        var toTarget = range * scale * camera.transform.forward;
+        var far = points[0] - eye;
+        float bodyRadius = planet.planetRadius * scale * ratio;
+        Assert.Less(Vector3.Cross(far.normalized, center).magnitude, bodyRadius, "The ray must cross the body.");
+        Assert.Greater(far.magnitude, center.magnitude + bodyRadius, "The far arc must be behind the body.");
+        var expectedFar = (toTarget + 2 * Radius * scale * Vector3.forward) * ratio;
+        Assert.Less(Vector3.Distance(expectedFar, far), 0.05f, "Apply the parent projection once.");
+        var nearby = 30 * scale * Vector3.right; // [Unity units]
+        if (range > Wall) nearby = eye + (toTarget + nearby) * ratio;
+        Assert.Less(Vector3.Distance(nearby, points[1]), 0.02f, "Nearby sample depth");
+        Assert.AreEqual(Craft.SpacecraftList[0].transform.position, points[2]);
+        AllocationAssert.NoManagedAllocations(line.CallTruePathUpdate);
+        Assert.AreSame(points, line.truePathLinePlotter.pointsToDrawOnscreen);
+    }
+
+    [Test]
+    public void ChiefAsCameraTargetKeepsDeputyAtItsOwnPosition()
+    {
+        const float separation = 20; // [m]
+        const float range = 30; // [m]
+        Settings.TruePathLineMode = 2;
+        Settings.SpacecraftRelativeOrbitMode = 3;
+        Bodies.SpacecraftLocalViewScale = 1; // [Unity units/m]
+        Cameras.DistanceToProjectionWallUnityUnits = Wall;
+        Cameras.MainCamera.gameObject.AddComponent<ZoomController>().PlaceCamera(range);
+        PlaceMovingChief(separation);
+
+        // Move the origin to the chief. The current point belongs to the deputy.
+        Cameras.CameraTargetIndex = 1;
+        Cameras.CameraTarget = Craft.SpacecraftList[1];
+        Cameras.CameraTargetName = Cameras.CameraTarget.name;
+        Cameras.CameraTarget.transform.position = Vector3.zero;
+        Vector3 deputy = separation * Vector3.left;
+        Craft.SpacecraftList[0].transform.position = deputy;
+        planet.UpdateCelestialBody();
+        line.CallTruePathUpdate();
+        var points = line.truePathLinePlotter.pointsToDrawOnscreen;
+        Assert.AreEqual(deputy, points[2]);
+        Assert.AreEqual(deputy + 30 * Vector3.right, points[1]); // [Unity units]
+        Vector3 eye = Cameras.MainCamera.transform.position;
+        Vector3 far = deputy + 2 * Radius * Vector3.forward - eye;
+        float ratio = (float)planet.GetRatioProjectionToTrueDistanceFromCam();
+        Assert.Greater(ratio, 1);
+        Assert.Less(Vector3.Distance(far * ratio, points[0] - eye), 0.05f);
+    }
 }
 #endif

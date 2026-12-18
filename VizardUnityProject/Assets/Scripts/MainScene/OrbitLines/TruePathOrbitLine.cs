@@ -371,16 +371,25 @@ public class TruePathOrbitLine : MonoBehaviour
         double scale = CelestialBodyStateUtilities.GetCurrentScale();
         if (CelestialBodyStateUtilities.ViewIsLocal && !CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
         {
-            // Keep the origin and offset in double precision until the large terms cancel.
-            var origin = MainCameraUtilities.ScaledObjectOffset(index, spacecraft);
-            double unitsPerMeter = 1 / scale;
-            for (int i = 0; i < points.Length; i++)
-            {
-                points[i] = new Vector3((float)(origin.x + offsets[i, 0] * unitsPerMeter),
-                    (float)(origin.y + offsets[i, 1] * unitsPerMeter),
-                    (float)(origin.z + offsets[i, 2] * unitsPerMeter));
-            }
+            WriteRelativePoints(MainCameraUtilities.ScaledObjectOffset(index, spacecraft), 1 / scale);
             return;
+        }
+
+        if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
+        {
+            int parentIndex = SpacecraftObject.GetComponent<SpacecraftController>().spacecraftParentBodyIndex;
+            var parent = CelestialBodyStateUtilities.GetCelestialBodyObject(parentIndex);
+            if (OrbitLineProjection.ParentProjectionRatio(parentIndex, parent) > 1)
+            {
+                // A nearby chief and a distant arc can lie on opposite sides of the wall.
+                // Reconstruct the line from the physical reference before projecting it once.
+                var origin = MainCameraUtilities.ScaledObjectOffset(index, spacecraft);
+                origin = OrbitLineProjection.ProjectOrigin(parentIndex, origin, ref scale);
+                WriteRelativePoints(origin, scale);
+                OrbitLineProjection.ProjectDistantVertices(parentIndex, points);
+                points[row] = SpacecraftObject.transform.position;
+                return;
+            }
         }
 
         var body = spacecraft
@@ -408,6 +417,19 @@ public class TruePathOrbitLine : MonoBehaviour
                 points[i] = center + new Vector3((float)(offsets[i, 0] * unitsPerMeter),
                     (float)(offsets[i, 1] * unitsPerMeter), (float)(offsets[i, 2] * unitsPerMeter));
             }
+        }
+    }
+
+    private void WriteRelativePoints(double3 origin, double unitsPerMeter)
+    {
+        // Keep the origin and offset in double precision until the large terms cancel.
+        var points = truePathLinePlotter.pointsToDrawOnscreen;
+        var offsets = relativeToBodyPositionsUnity;
+        for (int i = 0; i < points.Length; i++)
+        {
+            points[i] = new Vector3((float)(origin.x + offsets[i, 0] * unitsPerMeter),
+                (float)(origin.y + offsets[i, 1] * unitsPerMeter),
+                (float)(origin.z + offsets[i, 2] * unitsPerMeter));
         }
     }
 

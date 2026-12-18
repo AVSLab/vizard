@@ -53,14 +53,28 @@ internal static class OrbitLineProjection
         // sightlines, interpolating depth from the wall to the projected body center.
         for (int i = 0; i < points.Length; ++i)
         {
-            Vector3 ray = points[i] - eye;
+            // Preserve Vector3 rounding between operations without copying vectors through
+            // the subtraction, scaling and addition operators for every vertex.
+            ref var point = ref points[i];
+            Vector3 ray;
+            ray.x = point.x - eye.x;
+            ray.y = point.y - eye.y;
+            ray.z = point.z - eye.z;
             double distance = ray.magnitude;
             if (distance <= wall) continue;
 
-            double depth = distance >= trueDistance
-                ? distance * ratio
-                : wall + (distance - wall) * (projectedDistance - wall) / (trueDistance - wall);
-            points[i] = eye + ray * (float)(depth / distance);
+            float factor = (float)ratio;
+            if (distance < trueDistance)
+            {
+                double depth = wall + (distance - wall) * (projectedDistance - wall) / (trueDistance - wall);
+                factor = (float)(depth / distance);
+            }
+            ray.x *= factor;
+            ray.y *= factor;
+            ray.z *= factor;
+            point.x = eye.x + ray.x;
+            point.y = eye.y + ray.y;
+            point.z = eye.z + ray.z;
         }
     }
 

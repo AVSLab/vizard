@@ -52,6 +52,7 @@ test or suite. No scene setup or running Basilisk process is needed.
 - `TestMessageList` checks buffering, frame traversal, and seeking.
 - `TestOrbitVectorMath` covers coordinate transformations, orbital calculations, and osculating orbit sampling.
 - `TestTruePathTrajectory` covers all five trajectory modes, including the Hill, velocity, and inertial frames.
+- `OsculatingOrbitLineTests` checks projected curvature, spacing, and the past and future arcs across views and open orbits.
 - `GroundTrackOsculatingTests` checks live startup and ground tracks on rotating and stationary bodies.
 - `LiveSimulationStartupTests` checks the first-frame timeout, retries, broadcast settings, and file playback.
 - `SubSocketTests` checks for duplicate subscriptions and messages using a NetMQ publisher on a random localhost TCP port.

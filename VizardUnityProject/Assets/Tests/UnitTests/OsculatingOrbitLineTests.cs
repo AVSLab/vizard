@@ -1,0 +1,303 @@
+/*
+ ISC License
+
+ Copyright (c) 2026, Autonomous Vehicle Systems Lab, University of Colorado at Boulder
+
+ Permission to use, copy, modify, and/or distribute this software for any
+ purpose with or without fee is hereby granted, provided that the above
+ copyright notice and this permission notice appear in all copies.
+
+ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+ */
+#if UNITY_INCLUDE_TESTS
+using System;
+using System.Collections.Generic;
+using NUnit.Framework;
+using UnityEngine;
+using VizProtobufferMessage;
+using Bodies = CelestialBodyStateUtilities;
+using Cameras = MainCameraUtilities;
+using Object = UnityEngine.Object;
+using Random = UnityEngine.Random;
+using Settings = VizardGUISettings;
+
+/// <summary>Check the two arcs drawn by the orbit prefab from spacecraft position and velocity.</summary>
+public class OsculatingOrbitLineTests : PlaybackTestFixture
+{
+    private enum View { Spacecraft, Planet, SolarSystem }
+
+    private const int Segments = 180;
+    private const double Step = 2 * Math.PI / Segments; // [rad]
+    private const double Periapsis = 7000; // [km]
+    private const double EarthX = 1.5e11; // [m]
+    private const double CameraRange = 29.3; // [m]
+    private GameObject earth;
+    private Camera camera;
+    private RenderTexture viewport;
+    private OsculatingOrbitLine orbit;
+    private LineRenderer past;
+    private LineRenderer future;
+
+    private List<GameObject> previousBodies;
+    private int previousSun;
+    private (bool local, bool spacecraft) previousView;
+    private (double spacecraft, double planet, double solar) previousScales;
+    private (Camera camera, bool test, double range) previousCamera;
+    private (GameObject target, int index, bool spacecraft) previousTarget;
+    private VizMessage.Types.VizSettingsPb previousSettings;
+    private (bool visible, bool relative) previousLines;
+    private (bool live, bool mostRecent) previousStream;
+    private Random.State previousRandom;
+
+    [SetUp]
+    public void SetUpOrbit()
+    {
+        previousBodies = Bodies.CelestialBodiesList;
+        previousSun = Bodies.SunIndex;
+        previousView = (Bodies.ViewIsLocal, Bodies.ViewIsSpacecraftLocal);
+        previousScales = (Bodies.SpacecraftLocalViewScale, Bodies.LocalPlanetViewScale, Bodies.HelioCenteredViewScale);
+        previousCamera = (Cameras.MainCamera, Cameras.CameraInUnitTestMode, Cameras.TrueCameraDistanceToTargetMeters);
+        previousTarget = (Cameras.CameraTarget, Cameras.CameraTargetIndex, Cameras.CameraTargetIsSpacecraftOrEffector);
+        previousSettings = PersistentUserSettings.persistentSettingsFromLastSave;
+        previousLines = (Settings.OsculatingOrbitLinesVisible, Settings.SpacecraftRelativeOsculatingOrbits);
+        previousStream = (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage);
+        previousRandom = Random.state;
+
+        earth = new GameObject("Earth");
+        Bodies.CelestialBodiesList = new List<GameObject> { earth };
+        Bodies.SunIndex = -1;
+        earth.AddComponent<PlanetController>().mu = (float)Bodies.GetMu(earth.name);
+        Bodies.SpacecraftLocalViewScale = 1; // [Unity units/m]
+        Bodies.LocalPlanetViewScale = 1e5; // [m/Unity unit]
+        Bodies.HelioCenteredViewScale = 1e9; // [m/Unity unit]
+        DataManager.IsLiveSim = true;
+        Settings.OsculatingOrbitLinesVisible = true;
+        Settings.SpacecraftRelativeOsculatingOrbits = false;
+        PersistentUserSettings.persistentSettingsFromLastSave = new VizMessage.Types.VizSettingsPb
+        {
+            OrbitLineSegments = Segments,
+            OsculatingOrbitLineRange = { -180, 180 } // [deg]
+        };
+
+        camera = new GameObject("Orbit test camera").AddComponent<Camera>();
+        camera.transform.SetParent(earth.transform);
+        camera.enabled = false;
+        viewport = new RenderTexture(2366, 1472, 0);
+        camera.targetTexture = viewport;
+        camera.aspect = (float)viewport.width / viewport.height;
+        camera.fieldOfView = 60; // [deg]
+        camera.farClipPlane = 2e7f; // [m]
+        Cameras.MainCamera = camera;
+        Cameras.CameraInUnitTestMode = false;
+        Cameras.CameraTargetIndex = 0;
+        Cameras.TrueCameraDistanceToTargetMeters = CameraRange;
+
+        var template = Resources.Load<GameObject>("Prefabs/OrbitLineTemplate");
+        orbit = Object.Instantiate(template, earth.transform).GetComponent<OsculatingOrbitLine>();
+        orbit.isSpacecraft = true;
+        orbit.UpdateOrbitLineSegmentCountAndOrbitRange();
+        past = orbit.osculatingOrbitLinePlotter.oscOrbitPastLineRenderer;
+        future = orbit.osculatingOrbitLinePlotter.oscOrbitFutureLineRenderer;
+    }
+
+    [TearDown]
+    public void TearDownOrbit()
+    {
+        if (camera != null) camera.targetTexture = null;
+        Object.DestroyImmediate(viewport);
+        Object.DestroyImmediate(earth);
+        Bodies.CelestialBodiesList = previousBodies;
+        Bodies.SunIndex = previousSun;
+        (Bodies.ViewIsLocal, Bodies.ViewIsSpacecraftLocal) = previousView;
+        (Bodies.SpacecraftLocalViewScale, Bodies.LocalPlanetViewScale, Bodies.HelioCenteredViewScale) = previousScales;
+        (Cameras.MainCamera, Cameras.CameraInUnitTestMode, Cameras.TrueCameraDistanceToTargetMeters) = previousCamera;
+        (Cameras.CameraTarget, Cameras.CameraTargetIndex, Cameras.CameraTargetIsSpacecraftOrEffector) = previousTarget;
+        PersistentUserSettings.persistentSettingsFromLastSave = previousSettings;
+        (Settings.OsculatingOrbitLinesVisible, Settings.SpacecraftRelativeOsculatingOrbits) = previousLines;
+        (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage) = previousStream;
+        Random.state = previousRandom;
+    }
+
+    // Equatorial orbit with periapsis on Basilisk's +X axis. In Unity, (X,Y,Z) becomes (Y,Z,-X).
+    private void AddFrame(double eccentricity = 0, double anomaly = 0, double earthX = 0)
+    {
+        double p = Periapsis * (1 + eccentricity); // [km]
+        double c = Math.Cos(anomaly);
+        double s = Math.Sin(anomaly);
+        double r = 1000 * p / (1 + eccentricity * c); // [m]
+        double speedScale = 1000 * Math.Sqrt(Bodies.GetMu(earth.name) / p); // [m/s]
+        var body = new VizMessage.Types.CelestialBody
+        {
+            BodyName = earth.name,
+            Position = { earthX, 0, 0 }, // [m]
+            Velocity = { 0, 0, 0 }
+        };
+        var craft = new VizMessage.Types.Spacecraft
+        {
+            Position = { earthX + r * c, r * s, 0 }, // [m]
+            Velocity = { -speedScale * s, speedScale * (eccentricity + c), 0 } // [m/s]
+        };
+        MessageList.AddLiveMessage(new VizMessage
+        {
+            CurrentTime = new VizMessage.Types.TimeStamp { FrameNumber = MessageList.TimestepsTotal + 1 },
+            CelestialBodies = { body },
+            Spacecraft = { craft }
+        });
+        MessageList.SetNextIndex(MessageList.TimestepsTotal - 1);
+    }
+
+    private void Draw(View view)
+    {
+        Bodies.ViewIsLocal = view != View.SolarSystem;
+        Bodies.ViewIsSpacecraftLocal = view == View.Spacecraft;
+        Cameras.CameraTargetIsSpacecraftOrEffector = view == View.Spacecraft;
+        Cameras.CameraTarget = view == View.Spacecraft ? orbit.gameObject : earth;
+        orbit.SendMessage("Update", SendMessageOptions.RequireReceiver);
+        Assert.IsTrue(past.enabled && past.gameObject.activeInHierarchy);
+        Assert.IsTrue(future.enabled && future.gameObject.activeInHierarchy);
+        Assert.Greater(past.positionCount, 1);
+        Assert.Greater(future.positionCount, 1);
+        Assert.AreEqual(past.GetPosition(past.positionCount - 1), future.GetPosition(0));
+    }
+
+    private void LookAlongOrbit(float direction)
+    {
+        camera.nearClipPlane = 10; // [m]
+        camera.transform.forward = new Vector3(direction * 0.768f, 0.335f, 0.546f);
+        camera.transform.position = -(float)CameraRange * camera.transform.forward; // [m]
+    }
+
+    [Test]
+    public void SpacecraftViewFollowsProjectedCircleThroughFirstTwoDegrees()
+    {
+        AddFrame();
+        LookAlongOrbit(1);
+        Draw(View.Spacecraft);
+
+        // Compare points on the exact circle to the corresponding projected chord.
+        // X increases monotonically over this arc, even where the image turns back.
+        const int samples = 128;
+        double radius = Periapsis * 1000; // [m]
+        float worstError = 0; // [pixels]
+        int right = 1;
+        for (int i = 1; i < samples; ++i)
+        {
+            double angle = Step * i / samples; // [rad]
+            var point = new Vector3((float)(radius * Math.Sin(angle)), 0, (float)(radius * (1 - Math.Cos(angle))));
+            while (right < future.positionCount - 1 && future.GetPosition(right).x < point.x) ++right;
+            Assert.GreaterOrEqual(future.GetPosition(right).x, point.x);
+            Vector2 expected = VisiblePixel(point);
+            Vector2 a = VisiblePixel(future.GetPosition(right - 1));
+            Vector2 b = VisiblePixel(future.GetPosition(right));
+            Vector2 chord = b - a;
+            float t = chord.sqrMagnitude > 0 ? Mathf.Clamp01(Vector2.Dot(expected - a, chord) / chord.sqrMagnitude) : 0;
+            worstError = Mathf.Max(worstError, Vector2.Distance(expected, a + t * chord));
+        }
+        Assert.Less(worstError, 0.5f, "Maximum projected error in pixels");
+        Assert.Greater(future.positionCount, Segments / 2 + 1);
+        Assert.Less(future.GetPosition(0).magnitude, 1e-4f); // [m]
+    }
+
+    private Vector2 VisiblePixel(Vector3 point)
+    {
+        Vector3 pixel = camera.WorldToScreenPoint(point);
+        Assert.That(pixel.z, Is.InRange(camera.nearClipPlane, camera.farClipPlane));
+        Assert.IsTrue(camera.pixelRect.Contains((Vector2)pixel), $"Off-screen projection {pixel}");
+        return pixel;
+    }
+
+    private void DrawAndCheckUniformCircle(View view)
+    {
+        double metersPerUnit = view == View.Planet ? Bodies.LocalPlanetViewScale : Bodies.HelioCenteredViewScale;
+        float centerZ = view == View.Planet ? 0 : (float)(-EarthX / metersPerUnit);
+        float radius = (float)(Periapsis * 1000 / metersPerUnit);
+
+        // Choose a visible, oblique arc that would trigger refinement if the camera were passed to the sampler.
+        camera.transform.position = new Vector3(0, radius, centerZ - radius);
+        camera.transform.forward = new Vector3(0, -1, 1);
+        camera.nearClipPlane = radius / 4; // [Unity units]
+        Draw(view);
+        CheckUniformArc(past, -Segments / 2, centerZ, radius);
+        CheckUniformArc(future, 0, centerZ, radius);
+    }
+
+    private static void CheckUniformArc(LineRenderer line, int firstStep, float centerZ, float radius)
+    {
+        Assert.AreEqual(Segments / 2 + 1, line.positionCount);
+        for (int i = 0; i < line.positionCount; ++i)
+        {
+            double angle = (firstStep + i) * Step; // [rad]
+            var expected = new Vector3((float)(radius * Math.Sin(angle)), 0, centerZ - (float)(radius * Math.Cos(angle)));
+            Assert.Less(Vector3.Distance(expected, line.GetPosition(i)), 2e-5f, $"Vertex {i} at {angle} rad");
+        }
+    }
+
+    [Test]
+    public void PlanetViewUsesUniformAnglesAroundEarth()
+    {
+        AddFrame(earthX: EarthX);
+        DrawAndCheckUniformCircle(View.Planet);
+    }
+
+    [Test]
+    public void SolarSystemViewUsesUniformAnglesAroundScaledEarthPosition()
+    {
+        AddFrame(earthX: EarthX);
+        DrawAndCheckUniformCircle(View.SolarSystem);
+    }
+
+    [Test]
+    public void SwitchingViewsRebuildsBothArcsAndKeepsSplitAtSpacecraft()
+    {
+        AddFrame();
+        DrawAndCheckUniformCircle(View.Planet);
+        LookAlongOrbit(-1);
+        Draw(View.Spacecraft);
+        Assert.Greater(past.positionCount, Segments / 2 + 1);
+        Assert.Less(future.GetPosition(0).magnitude, 1e-4f); // [m]
+        DrawAndCheckUniformCircle(View.Planet);
+    }
+
+    [Test]
+    public void InboundOpenOrbitsStayOnPhysicalBranchAndSplitAtSpacecraft()
+    {
+        var range = PersistentUserSettings.persistentSettingsFromLastSave.OsculatingOrbitLineRange;
+        range[0] = -360; // [deg]
+        range[1] = 360; // [deg]
+        orbit.UpdateOrbitLineSegmentCountAndOrbitRange();
+        const double inbound = -Math.PI / 3; // [rad]
+        foreach (double e in new[] { 1.5, 1.0 })
+        {
+            AddFrame(e, inbound);
+            Draw(View.Planet);
+            double limit = 0.99 * Math.Acos(-1 / e); // [rad]
+            double p = Periapsis * 1000 * (1 + e) / Bodies.LocalPlanetViewScale; // [Unity units]
+            Assert.AreEqual(-limit, Anomaly(past.GetPosition(0)), 1e-6, $"Past limit for e={e}");
+            Assert.AreEqual(inbound, Anomaly(future.GetPosition(0)), 1e-6, $"Split for e={e}");
+            Assert.AreEqual(limit, Anomaly(future.GetPosition(future.positionCount - 1)), 1e-6, $"Future limit for e={e}");
+            foreach (var line in new[] { past, future })
+            {
+                double previous = -Math.PI; // [rad]
+                for (int i = 0; i < line.positionCount; ++i)
+                {
+                    Vector3 point = line.GetPosition(i);
+                    double angle = Anomaly(point); // [rad]
+                    Assert.Greater(angle, previous, $"Vertex {i} for e={e}");
+                    double radius = p / (1 + e * Math.Cos(angle)); // [Unity units]
+                    Assert.AreEqual(radius, point.magnitude, 2e-6 * radius, $"Radius at vertex {i} for e={e}");
+                    previous = angle;
+                }
+            }
+        }
+    }
+
+    private static double Anomaly(Vector3 point) => Math.Atan2(point.x, -point.z);
+}
+#endif

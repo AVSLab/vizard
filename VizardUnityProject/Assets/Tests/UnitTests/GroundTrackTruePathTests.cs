@@ -461,5 +461,184 @@ public class GroundTrackTruePathTests : PlaybackTestFixture
         Assert.AreEqual(Color.cyan, plotter.lineColors[0]);
         Assert.AreEqual(Color.magenta, plotter.lineColors[1]);
     }
+
+    private GroundTrackTruePath[] CreateFleet(int count)
+    {
+        var template = Resources.Load<GameObject>("Prefabs/OrbitLineTemplate");
+        var tracks = new GroundTrackTruePath[count];
+        for (int i = 0; i < count; i++)
+        {
+            if (i > 0)
+            {
+                var craft = new GameObject("Spacecraft " + i);
+                craft.transform.SetParent(root.transform);
+                craft.AddComponent<SpacecraftController>().spacecraftParentBodyIndex = 1;
+                SpacecraftStateUtilities.SpacecraftList.Add(craft);
+            }
+            var controller = SpacecraftStateUtilities.SpacecraftList[i].GetComponent<SpacecraftController>();
+            controller.spacecraftIndex = i;
+            var orbit = i == 0 ? track.GetComponentInParent<OsculatingOrbitLine>() :
+                Object.Instantiate(template, root.transform).GetComponent<OsculatingOrbitLine>();
+            controller.orbitLine = orbit.gameObject;
+            tracks[i] = orbit.groundTrackLineTruePath;
+            tracks[i].InitializeTruePathGroundTrack(i);
+            FirstSegment(tracks[i]).positionCount = 0;
+        }
+        return tracks;
+    }
+
+    private static LineRenderer FirstSegment(GroundTrackTruePath target)
+    {
+        return target.GetComponentInChildren<LineRenderer>(true);
+    }
+
+    private static Action DrawTrack(GroundTrackTruePath target)
+    {
+        return (Action)Delegate.CreateDelegate(typeof(Action), target, "FixedUpdate");
+    }
+
+    private static VizMessage AddFleetFrame(int count)
+    {
+        var sample = Frame();
+        for (int i = 1; i < count; i++)
+        {
+            var craft = sample.Spacecraft[0].Clone();
+            craft.Position[1] = i; // [m]
+            sample.Spacecraft.Add(craft);
+        }
+        MessageList.AddLiveMessage(sample);
+        return sample;
+    }
+
+    [Test]
+    public void GroundTrackGroupRebuildsOnceRegardlessOfCallbackOrder()
+    {
+        var tracks = CreateFleet(18);
+        AddFleetFrame(tracks.Length);
+        AddFleetFrame(tracks.Length);
+        MessageList.SetNextIndex(1);
+
+        DrawTrack(tracks[15])();
+        for (int i = 0; i < 16; i++)
+        {
+            var segment = FirstSegment(tracks[i]);
+            Assert.AreEqual(2, segment.positionCount);
+            Assert.AreEqual(Radius * new Vector3(i, 0, -10).normalized, segment.GetPosition(0));
+        }
+        Assert.AreEqual(0, FirstSegment(tracks[16]).positionCount);
+        DrawTrack(tracks[17])();
+        Assert.AreEqual(2, FirstSegment(tracks[16]).positionCount);
+
+        // A later callback must still move its marker, without resubmitting the history.
+        line.SetPosition(0, Vector3.down);
+        draw();
+        Assert.AreEqual(Vector3.down, line.GetPosition(0));
+        Assert.AreEqual(line.GetPosition(1), track.markerSphere.transform.localPosition);
+    }
+
+    [Test]
+    public void GroundTrackGroupSkipsOtherBodiesHiddenTracksAndMissingLines()
+    {
+        var tracks = CreateFleet(6);
+        var frame = AddFleetFrame(tracks.Length);
+        frame.Spacecraft[1].GroundTrackBodyName = "Earth";
+        tracks[2].ToggleTruePathGroundTrackLine(false);
+        tracks[3].enabled = false;
+        SpacecraftStateUtilities.SpacecraftList[4].GetComponent<SpacecraftController>().orbitLine = null;
+        draw();
+        for (int i = 1; i < 5; i++) Assert.AreEqual(0, FirstSegment(tracks[i]).positionCount);
+        Assert.AreEqual(1, FirstSegment(tracks[5]).positionCount);
+
+        DrawTrack(tracks[1])();
+        CheckPoint(FirstSegment(tracks[1]), 0, Radius * Vector3.right);
+        line.SetPosition(0, Vector3.down);
+        tracks[2].ToggleTruePathGroundTrackLine(true);
+        DrawTrack(tracks[2])();
+        Assert.AreEqual(1, FirstSegment(tracks[2]).positionCount);
+        Assert.AreEqual(Vector3.down, line.GetPosition(0));
+    }
+
+    [Test]
+    public void GroundTrackGroupKeepsColorsAndRefreshesPausedMarkers()
+    {
+        var tracks = CreateFleet(2);
+        var second = DrawTrack(tracks[1]);
+        AddFleetFrame(2);
+        var current = AddFleetFrame(2);
+        current.Spacecraft[1].GroundTrackLineColor.Add(new[] { 255, 0, 0 });
+        MessageList.SetNextIndex(1);
+        draw();
+        var segments = tracks[1].GetComponentsInChildren<LineRenderer>(true);
+        Assert.AreEqual(2, segments.Length);
+        Assert.AreEqual(1, track.GetComponentsInChildren<LineRenderer>(true).Length);
+        Assert.AreEqual(Color.red, segments[1].startColor);
+        Assert.AreEqual(segments[0].GetPosition(1), segments[1].GetPosition(0));
+        second();
+
+        current.Spacecraft[1].Position[0] = 0; // [m]
+        MessageList.VisibleHistoryUpdateCount++;
+        draw();
+        Assert.AreEqual(Radius * Vector3.right, segments[1].GetPosition(0));
+        second();
+        Assert.AreEqual(Radius * Vector3.right, tracks[1].markerSphere.transform.localPosition);
+        Assert.AreEqual(Radius * Vector3.back, track.markerSphere.transform.localPosition);
+    }
+
+    [Test]
+    public void GroundTrackGroupReusesStorageAndPreservesLiveAppends()
+    {
+        var tracks = CreateFleet(16);
+        AddFleetFrame(tracks.Length);
+        AddFleetFrame(tracks.Length);
+        draw();
+        MessageList.VisibleHistoryUpdateCount++;
+        AllocationAssert.NoManagedAllocations(draw);
+        var last = FirstSegment(tracks[15]);
+        Assert.AreEqual(2, last.positionCount);
+        last.SetPosition(0, Vector3.down);
+        AddFleetFrame(tracks.Length);
+        AddFleetFrame(tracks.Length);
+        MessageList.SetNextIndex(3);
+        draw();
+        Assert.AreEqual(2, last.positionCount);
+        DrawTrack(tracks[15])();
+        Assert.AreEqual(4, last.positionCount);
+        Assert.AreEqual(Vector3.down, last.GetPosition(0));
+        Assert.AreEqual(last.GetPosition(3), tracks[15].markerSphere.transform.localPosition);
+    }
+
+    [Test]
+    public void GroundTrackGroupLeavesCompletedTrackAloneIfItsControllerChangesParent()
+    {
+        var tracks = CreateFleet(2);
+        var sample = AddFleetFrame(2);
+        sample.Spacecraft[1].GroundTrackBodyName = "Earth";
+        draw();
+        CheckPoint(line, 0, Radius * Vector3.back);
+
+        // A controller may update its parent after its track has already run this tick.
+        SpacecraftStateUtilities.SpacecraftList[0].GetComponent<SpacecraftController>().spacecraftParentBodyIndex = 0;
+        DrawTrack(tracks[1])();
+        CheckPoint(line, 0, Radius * Vector3.back);
+        Assert.AreEqual(line.GetPosition(0), track.markerSphere.transform.localPosition);
+
+        draw();
+        CheckPoint(line, 0, Radius * Vector3.right);
+        Assert.AreEqual(line.GetPosition(0), track.markerSphere.transform.localPosition);
+    }
+
+    [Test]
+    public void GroundTrackGroupShrinksForLongHistories()
+    {
+        var tracks = CreateFleet(4);
+        const int count = 16_385; // Only three histories fit in the 65,536-vertex budget.
+        var sample = AddFleetFrame(tracks.Length);
+        for (int i = 1; i < count; i++) MessageList.AddLiveMessage(sample);
+        draw();
+        Assert.AreEqual(count, FirstSegment(tracks[2]).positionCount);
+        Assert.AreEqual(0, FirstSegment(tracks[3]).positionCount);
+        DrawTrack(tracks[3])();
+        Assert.AreEqual(count, FirstSegment(tracks[3]).positionCount);
+    }
 }
 #endif

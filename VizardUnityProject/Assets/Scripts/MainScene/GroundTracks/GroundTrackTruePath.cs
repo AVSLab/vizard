@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 using VizProtobufferMessage;
 
@@ -17,6 +18,8 @@ public class GroundTrackTruePath : MonoBehaviour
     private int lastPlottedIndex = -1;
     private int markerIndex = -1;
 
+    private const int MaxGroupSize = 16;
+    private const int GroupVertexBudget = 65_536;
     private const float HelioMarkerScale = 0.02f;
     private const float PlanetMarkerScale = 0.01f;
     private const float SpacecraftMarkerScale = 0.005f;
@@ -52,12 +55,9 @@ public class GroundTrackTruePath : MonoBehaviour
         transform.localScale = parentBody.localScale;
 
         int version = MessageList.VisibleHistoryUpdateCount;
-        if (version != visibleHistoryUpdateCount || first != firstIndex || last < lastPlottedIndex)
+        if (NeedsRebuild(first, last, version))
         {
-            RebuildTrack(first, last, version);
-            visibleHistoryUpdateCount = version;
-            firstIndex = first;
-            lastPlottedIndex = last;
+            RebuildTracks(message, first, last, version);
         }
         else
         {
@@ -66,15 +66,18 @@ public class GroundTrackTruePath : MonoBehaviour
             {
                 int index = lastPlottedIndex + 1;
                 var sample = MessageList.GetMessageAtIndex(index);
-                truePathLinePlotter.AppendGroundTrackPoint(index, BodyFixedPoint(sample), sample.Spacecraft[scIndex]);
+                var sampleFrame = new GroundTrackFrame(sample, bodyIndex);
+                var craft = sampleFrame.Spacecraft[scIndex];
+                truePathLinePlotter.AppendGroundTrackPoint(index, sampleFrame.BodyFixedPoint(craft), craft);
                 lastPlottedIndex = index;
             }
             if (markerIndex == current) return;
         }
 
         // Derive the marker directly from its message so seeks need no second copy of the rendered history.
-        transform.localRotation = BodyRotation(message.CelestialBodies[bodyIndex]);
-        markerSphere.transform.localPosition = BodyFixedPoint(message);
+        var frame = new GroundTrackFrame(message, bodyIndex);
+        transform.localRotation = frame.BodyRotation();
+        markerSphere.transform.localPosition = frame.BodyFixedPoint(frame.Spacecraft[scIndex]);
         markerIndex = current;
     }
 
@@ -95,44 +98,93 @@ public class GroundTrackTruePath : MonoBehaviour
         visibleHistoryUpdateCount = -1;
     }
 
-    private void RebuildTrack(int first, int last, int version)
+    private bool NeedsRebuild(int first, int last, int version)
     {
-        // Capture colors and positions together over the same range, even if another message arrives.
+        return version != visibleHistoryUpdateCount || first != firstIndex || last < lastPlottedIndex;
+    }
+
+    private struct PendingTrack
+    {
+        internal GroundTrackTruePath Track;
+        internal Vector3[] Points;
+    }
+
+    private int CollectTracks(PendingTrack[] group, VizMessage message, int first, int last, int version)
+    {
+        // Partition by spacecraft index so callback order cannot change group boundaries.
+        // Shrink the group for long histories, down to a single track if needed.
+        int width = Mathf.Clamp(GroupVertexBudget / (last - first + 1), 1, MaxGroupSize);
+        int start = scIndex / width * width;
+        var spacecraft = SpacecraftStateUtilities.SpacecraftList;
+        int end = Mathf.Min(start + width, spacecraft.Count);
+        group[0].Track = this;
+        int size = 1;
+        for (int index = start; index < end; index++)
+        {
+            // Effectors have no orbit line. Only include initialized, visible tracks on this body.
+            if (index == scIndex || index >= message.Spacecraft.Count || !spacecraft[index] ||
+                !spacecraft[index].TryGetComponent<SpacecraftController>(out var controller) ||
+                !controller.orbitLine || !controller.orbitLine.TryGetComponent<OsculatingOrbitLine>(out var orbit))
+                continue;
+            var peer = orbit.groundTrackLineTruePath;
+            if (!peer || !peer.isActiveAndEnabled || peer.sc != controller || peer.scIndex != index ||
+                !peer.truePathLinePlotter.plotWithLineRenderers) continue;
+
+            // A controller can change parent after its track ran. Leave completed tracks and
+            // isolated parent changes to their own callback so the line and marker move together.
+            if (!peer.NeedsRebuild(first, last, version)) continue;
+            peer.UpdateParentBody(message.Spacecraft[index].GroundTrackBodyName);
+            if (peer.bodyIndex == bodyIndex) group[size++].Track = peer;
+        }
+        return size;
+    }
+
+    private void RebuildTracks(VizMessage message, int first, int last, int version)
+    {
         var frames = MessageList.GetGroundTrackFrames(bodyIndex, first, last, version);
-        int count = frames.Length;
-        var points = ArrayPool<Vector3>.Shared.Rent(count);
+        var group = ArrayPool<PendingTrack>.Shared.Rent(MaxGroupSize);
+        int rented = 0;
         try
         {
-            truePathLinePlotter.lineColors.Clear();
-            truePathLinePlotter.colorChangeIndices.Clear();
-            for (int i = 0; i < count; i++)
+            int size = CollectTracks(group, message, first, last, version);
+            for (int j = 0; j < size; j++)
+            {
+                group[j].Points = ArrayPool<Vector3>.Shared.Rent(frames.Length);
+                rented++;
+                var plotter = group[j].Track.truePathLinePlotter;
+                plotter.lineColors.Clear();
+                plotter.colorChangeIndices.Clear();
+            }
+
+            // Messages store all spacecraft for one time step together. Visit each row once per group.
+            for (int i = 0; i < frames.Length; i++)
             {
                 ref readonly var frame = ref frames[i];
-                var craft = frame.Spacecraft[scIndex];
-                points[i] = frame.BodyFixedPoint(craft);
-                truePathLinePlotter.RecordGroundTrackColor(first + i, craft);
+                for (int j = 0; j < size; j++)
+                {
+                    var track = group[j].Track;
+                    var craft = frame.Spacecraft[track.scIndex];
+                    group[j].Points[i] = frame.BodyFixedPoint(craft);
+                    track.truePathLinePlotter.RecordGroundTrackColor(first + i, craft);
+                }
             }
-            truePathLinePlotter.PlotPointsTruePathLineRenderers(points, first, count);
+
+            for (int j = 0; j < size; j++)
+            {
+                var track = group[j].Track;
+                track.truePathLinePlotter.PlotPointsTruePathLineRenderers(group[j].Points, first, frames.Length);
+                track.visibleHistoryUpdateCount = version;
+                track.firstIndex = first;
+                track.lastPlottedIndex = last;
+                // Each track updates its own transform and marker, even if playback is paused.
+                track.markerIndex = -1;
+            }
         }
         finally
         {
-            ArrayPool<Vector3>.Shared.Return(points);
+            for (int j = 0; j < rented; j++) ArrayPool<Vector3>.Shared.Return(group[j].Points);
+            ArrayPool<PendingTrack>.Shared.Return(group, clearArray: true);
         }
-    }
-
-    private Vector3 BodyFixedPoint(VizMessage message)
-    {
-        var frame = new GroundTrackFrame(message, bodyIndex);
-        return frame.BodyFixedPoint(frame.Spacecraft[scIndex]);
-    }
-
-    private static Quaternion BodyRotation(VizMessage.Types.CelestialBody body)
-    {
-        // The DCM rows are body axes in inertial coordinates. Unity forward is -X and up is +Z in Basilisk.
-        var r = body.Rotation;
-        var forward = new Vector3((float)-r[1], (float)-r[2], (float)r[0]);
-        var up = new Vector3((float)r[7], (float)r[8], (float)-r[6]);
-        return forward == Vector3.zero ? Quaternion.identity : Quaternion.LookRotation(forward, up);
     }
 
     public void ToggleTruePathGroundTrackLine(bool isOn)
@@ -163,6 +215,7 @@ internal readonly struct GroundTrackFrame
     private readonly double originX, originY, originZ;
     private readonly double r00, r01, r02, r10, r11, r12, r20, r21, r22;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal GroundTrackFrame(VizMessage message, int bodyIndex)
     {
         Spacecraft = message.Spacecraft;
@@ -183,6 +236,16 @@ internal readonly struct GroundTrackFrame
         r22 = r[8];
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal Quaternion BodyRotation()
+    {
+        // The DCM rows are body axes in inertial coordinates. Unity forward is -X and up is +Z in Basilisk.
+        var forward = new Vector3((float)-r01, (float)-r02, (float)r00);
+        var up = new Vector3((float)r21, (float)r22, (float)-r20);
+        return forward == Vector3.zero ? Quaternion.identity : Quaternion.LookRotation(forward, up);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal Vector3 BodyFixedPoint(VizMessage.Types.Spacecraft craft)
     {
         // Keep the inertial subtraction and rotation in double precision before mapping (x, y, z) to (y, z, -x).

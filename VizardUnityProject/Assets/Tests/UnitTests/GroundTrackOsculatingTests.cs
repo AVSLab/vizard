@@ -383,5 +383,132 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         Draw();
         CheckTrack();
     }
+
+    private const double HyperbolicEccentricity = 1.5;
+    private const double Spin = 0.0001; // [rad/s]
+    private const double RadiansPerDegree = Math.PI / 180;
+
+    private void StartHyperbolicTrack(double anomalyDegrees, int startDegrees, int endDegrees, double spin = Spin)
+    {
+        AddFrame();
+        AddFrame(spin * SampleInterval);
+        // Equatorial flyby with periapsis on +X. Use the same periapsis radius as the circular fixture.
+        double f = anomalyDegrees * RadiansPerDegree;
+        double p = Radius * (1 + HyperbolicEccentricity); // [km]
+        double r = 1000 * p / (1 + HyperbolicEccentricity * Math.Cos(f)); // [m]
+        double speed = 1000 * Math.Sqrt(Bodies.GetMu(earth.name) / p); // [m/s]
+        var craft = MessageList.CurrentMessage.Spacecraft[0];
+        craft.Position[0] = r * Math.Cos(f);
+        craft.Position[1] = r * Math.Sin(f);
+        craft.Velocity[0] = -speed * Math.Sin(f);
+        craft.Velocity[1] = speed * (HyperbolicEccentricity + Math.Cos(f));
+
+        var range = PersistentUserSettings.persistentSettingsFromLastSave.OsculatingGroundTrackRange;
+        range[0] = startDegrees;
+        range[1] = endDegrees;
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        Draw();
+        Assert.AreEqual(HyperbolicEccentricity, orbit.GetOrbitalElements()[1], 1e-10);
+    }
+
+    private void ChangeGroundTrackRange(int startDegrees, int endDegrees)
+    {
+        var range = PersistentUserSettings.persistentSettingsFromLastSave.OsculatingGroundTrackRange;
+        range[0] = startDegrees;
+        range[1] = endDegrees;
+        track.UpdateOrbitLineSegmentCountAndGroundTrackRange();
+        Draw();
+    }
+
+    private double SecondsFromPeriapsis(double f)
+    {
+        // Independent check of the rotation epoch using sinh(H) from the true anomaly.
+        const double e = HyperbolicEccentricity;
+        double sinhH = Math.Sqrt(e * e - 1) * Math.Sin(f) / (1 + e * Math.Cos(f));
+        double h = Math.Log(sinhH + Math.Sqrt(1 + sinhH * sinhH));
+        double a = Radius / (e - 1); // [km] magnitude of the semimajor axis
+        return Math.Sqrt(a * a * a / Bodies.GetMu(earth.name)) * (e * sinhH - h);
+    }
+
+    private void CheckHyperbolicVertex(int index, double anomalyDegrees, double currentDegrees)
+    {
+        double f = anomalyDegrees * RadiansPerDegree;
+        double elapsed = SecondsFromPeriapsis(f) - SecondsFromPeriapsis(currentDegrees * RadiansPerDegree);
+        double angle = f - Spin * elapsed;
+        var expected = new Vector3((float)Math.Sin(angle), 0, -(float)Math.Cos(angle)) * SurfaceRadius;
+        Assert.Less(Vector3.Distance(expected, line.GetPosition(index)), 1e-5f, $"Vertex {index}");
+    }
+
+    [Test]
+    public void HyperbolicPastTrackEndsAtCurrentSubpoint()
+    {
+        StartHyperbolicTrack(0, -90, 0, spin: 0);
+        Assert.AreEqual(46, line.positionCount);
+        Assert.Less(Vector3.Distance(CurrentSubpoint(), track.markerSphere.transform.localPosition), 1e-5f);
+        Assert.AreEqual(line.GetPosition(45), track.markerSphere.transform.localPosition);
+        Assert.Less(Vector3.Distance(SurfaceRadius * Vector3.left, line.GetPosition(0)), 1e-5f);
+    }
+
+    [TestCase(-10, 0, 30)]
+    [TestCase(0, 10, -30)]
+    public void HyperbolicTrackResizesAroundCurrentEpoch(int startDegrees, int endDegrees, int currentDegrees)
+    {
+        StartHyperbolicTrack(currentDegrees, -180, 180);
+        CheckTrack();
+        ChangeGroundTrackRange(startDegrees, endDegrees);
+        Assert.AreEqual(6, line.positionCount);
+        Assert.Less(Vector3.Distance(CurrentSubpoint(), track.markerSphere.transform.localPosition), 1e-5f);
+        Assert.AreEqual(line.GetPosition(startDegrees == 0 ? 0 : 5), track.markerSphere.transform.localPosition);
+        for (int i = 0; i < line.positionCount; i++)
+            CheckHyperbolicVertex(i, currentDegrees + startDegrees + 2 * i, currentDegrees);
+
+        ChangeGroundTrackRange(-180, 180);
+        CheckTrack();
+    }
+
+    [Test]
+    public void HyperbolicTrackResetsRotationEpochEvenWhenPreviousIndexStillFits()
+    {
+        StartHyperbolicTrack(0, -10, 10);
+        ChangeGroundTrackRange(-90, 0);
+        CheckHyperbolicVertex(0, -90, 0);
+        CheckHyperbolicVertex(45, 0, 0);
+        ChangeGroundTrackRange(0, 90);
+        CheckHyperbolicVertex(0, 0, 0);
+        CheckHyperbolicVertex(45, 90, 0);
+    }
+
+    [Test]
+    public void HyperbolicTrackKeepsBothEndpointsAfterAsymmetricClipping()
+    {
+        StartHyperbolicTrack(-40, -180, 13);
+        double limit = 0.99 * Math.Acos(-1 / HyperbolicEccentricity) / RadiansPerDegree; // [deg]
+        CheckHyperbolicVertex(0, -limit, -40);
+        CheckHyperbolicVertex(line.positionCount - 1, -27, -40);
+        Assert.Less(Vector3.Distance(CurrentSubpoint(), track.markerSphere.transform.localPosition), 1e-5f);
+    }
+
+    [Test]
+    public void HyperbolicTrackUsesActualEpochWhenClippingExcludesTheSpacecraft()
+    {
+        // 131 degrees is physically valid but beyond the display limit of about 130.5 degrees.
+        StartHyperbolicTrack(131, -10, 0);
+        Assert.AreEqual(Vector3.zero, track.markerSphere.transform.localPosition);
+        CheckHyperbolicVertex(0, 121, 131);
+    }
+
+    [TestCase(-180, -170)]
+    [TestCase(170, 180)]
+    public void HyperbolicTrackClearsAndRecoversWhenEntireRangeIsClipped(int startDegrees, int endDegrees)
+    {
+        StartHyperbolicTrack(0, -180, 180);
+        ChangeGroundTrackRange(startDegrees, endDegrees);
+        Assert.Zero(line.positionCount);
+        Assert.AreEqual(Vector3.zero, track.markerSphere.transform.localPosition);
+        ChangeGroundTrackRange(0, 90);
+        Assert.AreEqual(46, line.positionCount);
+        CheckHyperbolicVertex(0, 0, 0);
+        CheckHyperbolicVertex(45, 90, 0);
+    }
 }
 #endif

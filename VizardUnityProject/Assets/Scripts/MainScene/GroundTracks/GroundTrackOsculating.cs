@@ -45,7 +45,6 @@ public class GroundTrackOsculating : MonoBehaviour
     private Vector3[] oscOrbitPoints = new Vector3[1];
     private double[] timesOfFlight = new double[1];
     private double currentTimeOfFlight;
-    private bool currentTAWithinDegreeRange;
 
     //public double currentHAtoRemember;
 
@@ -63,8 +62,6 @@ public class GroundTrackOsculating : MonoBehaviour
     private int lastIndex;
     private const double Deg2Rad = Math.PI / 180.0;
 
-    private Vector3 currentTAPos;
-    private int currentTAIndex;
     private bool forceGroundTrackUpdate;
     
 
@@ -121,9 +118,15 @@ public class GroundTrackOsculating : MonoBehaviour
 
 	    OE = oscOrbitLine.GetOrbitalElements();
 	    UpdateParentAngularVelocity();
-	    CalculateOsculatingOrbitPointsAndTimesOfFlight();
+	    if (!TrySampleOrbit(out int currentTAIndex))
+	    {
+		    // The requested arc lies entirely beyond the open orbit's display limits.
+		    groundTrackLine.positionCount = 0;
+		    markerSphere.transform.localPosition = Vector3.zero;
+		    return;
+	    }
 	    TransformOsculatingOrbitToGroundTrack();
-	    PlotGroundTrack();
+	    PlotGroundTrack(currentTAIndex);
     }
     
     private void SetParentBody()
@@ -144,7 +147,8 @@ public class GroundTrackOsculating : MonoBehaviour
     }
 
 
-    private void CalculateOsculatingOrbitPointsAndTimesOfFlight()
+    // A clipped arc can be drawable without containing the current sample (index -1).
+    private bool TrySampleOrbit(out int currentTAIndex)
     {
 	    if (oscOrbitPoints.Length != segmentCount + 1)
 	    {
@@ -161,12 +165,12 @@ public class GroundTrackOsculating : MonoBehaviour
 	    double endTA = currentTA + futureOrbitDegreeRange * Deg2Rad;
 	    double eccentricity = OE[1];
 	    double a = OE[0];
-	    currentTAWithinDegreeRange = (currentTA >= startTA) && (currentTA <= endTA);
-	    //Debug.Log($"pastOrbitDegreeRange: {pastOrbitDegreeRange},futureOrbitDegreeRange: {futureOrbitDegreeRange} deg2rad: {deg2rad}, currentTA: {currentTA}, startTA: {startTA}, endTA: {endTA}");
+	    currentTAIndex = -1;
 
 	    if ((1 / a) > 0.0)
 	    {
 		    //Closed orbit
+		    bool currentTAWithinDegreeRange = currentTA >= startTA && currentTA <= endTA;
 		    double aCubedOverMuSqrtd = Math.Sqrt(a * a * a / parentBodyMu);
 		    double eccentricAnomalyT0 = OrbitalMotion.CalculateEccentricAnomaly(currentTA, eccentricity);
 		    double meanAnomalyT0 = eccentricAnomalyT0 - eccentricity * Math.Sin(eccentricAnomalyT0);
@@ -201,48 +205,27 @@ public class GroundTrackOsculating : MonoBehaviour
 		    }
 		    if (parentAngularVelocity != null)
 		    {
-			    currentTimeOfFlight = currentTAWithinDegreeRange
+			    currentTimeOfFlight = currentTAIndex >= 0
 				    ? timesOfFlight[currentTAIndex]
 				    : CalculateTimeOfFlightClosedOrbit(currentTA, eccentricity, aCubedOverMuSqrtd, meanAnomalyT0, totalPeriod);
 		    }
 	    }
 	    else
 	    {
-		    //Orbit is parabolic or hyperbolic and true anomaly range is limited
+		    // Stay inside the asymptotes. Only the clipped interval can contain the marker.
+		    double limit = 0.99 * (Math.PI - Math.Acos(1.0 / eccentricity)); // [rad]
+		    startTA = Math.Max(startTA, -limit);
+		    endTA = Math.Min(endTA, limit);
+		    if (startTA > endTA) return false;
+
 		    double aCubedOverMuSqrtd = Math.Sqrt(-a * a * a / parentBodyMu);
-		    double minTALimit = 0.99 * (-Math.PI + Math.Acos((1.0 / eccentricity))); //radians
-		    double maxTALimit = 0.99 * (Math.PI - Math.Acos(1.0 / eccentricity));
-		    if (minTALimit > startTA)
-		    {
-			    startTA = minTALimit;
-		    }
-			//Calculate segmentCount
-			bool endTAGreaterThanTALimit = false;
-		    if (maxTALimit < endTA)
-		    {
-			    endTA = maxTALimit;
-			    endTAGreaterThanTALimit = true;
-		    }
-
-		    
-		    double totalRange = endTA - startTA;
-		    double hyperTAInc = totalRange / segmentCount;
-		    bool currentTAInsideRange = ((startTA < currentTA) && (endTA > currentTA));
-
-		    double cta = startTA;
-		    bool setCurrentTAIndex = true;
+		    double step = (endTA - startTA) / segmentCount; // [rad]
+		    currentTAIndex = OpenOrbitCurrentIndex(startTA, currentTA, endTA);
 		    for (int i = 0; i <= segmentCount; i++)
 		    {
-			    if ((setCurrentTAIndex)&& (currentTAInsideRange)&&(cta>=currentTA))
-			    {
-				    currentTAIndex = i;
-				    cta = currentTA;
-				    setCurrentTAIndex = false;
-			    }
-			    if ((endTAGreaterThanTALimit) && (i == segmentCount))
-			    {
-				    cta = endTA;
-			    }
+			    // Snapping the current sample must not shift the rest of the arc.
+			    double cta = i == segmentCount ? endTA : startTA + i * step;
+			    if (i == currentTAIndex) cta = currentTA;
 			    double[] positionForCurrentTABSK = OrbitVectorMath.ScaleVector(OrbitalMotion.elem2pos(cta, OE), 1000);
 			    oscOrbitPoints[i] = new Vector3((float) positionForCurrentTABSK[0],
 				    (float) positionForCurrentTABSK[1], (float) positionForCurrentTABSK[2]);
@@ -250,15 +233,26 @@ public class GroundTrackOsculating : MonoBehaviour
 			    {
 				    timesOfFlight[i]=CalculateTimeOfFlightOpenOrbit(cta, eccentricity, aCubedOverMuSqrtd);
 			    }
-			    cta += hyperTAInc;
 		    }
 		    if (parentAngularVelocity != null)
 		    {
-			    currentTimeOfFlight = currentTAWithinDegreeRange
+			    currentTimeOfFlight = currentTAIndex >= 0
 				    ? timesOfFlight[currentTAIndex]
 				    : CalculateTimeOfFlightOpenOrbit(currentTA, eccentricity, aCubedOverMuSqrtd);
 		    }
 	    }
+	    return true;
+    }
+
+    private int OpenOrbitCurrentIndex(double startTA, double currentTA, double endTA)
+    {
+	    if (currentTA < startTA || currentTA > endTA) return -1;
+	    if (currentTA == startTA) return 0;
+	    if (currentTA == endTA) return segmentCount;
+
+	    // A range spanning the current anomaly has at least one segment on each side.
+	    double fraction = (currentTA - startTA) / (endTA - startTA);
+	    return Mathf.Clamp((int)Math.Round(fraction * segmentCount), 1, segmentCount - 1);
     }
 
     private double CalculateTimeOfFlightOpenOrbit(double cta, double eccentricity, double aCubedOverMuSqrtd)
@@ -398,21 +392,15 @@ public class GroundTrackOsculating : MonoBehaviour
 			    groundTrackPoints[i] = OrbitVectorMath.TransformFromBSKCStoUnity(oscOrbitPoints[i]);
 		    }
 	    }
-
-	    currentTAPos = currentTAWithinDegreeRange ? groundTrackPoints[currentTAIndex] : Vector3.zero;
-
     }
-    
 
-    private void PlotGroundTrack()
+    private void PlotGroundTrack(int currentTAIndex)
     {
-	    currentTAPos = currentTAPos.normalized * bodyOffsetFactor;
-	    markerSphere.transform.localPosition = currentTAPos;
-	    
         for (int i = 0; i < groundTrackPoints.Length; i++)
         {
-            groundTrackPoints[i] = bodyOffsetFactor*groundTrackPoints[i].normalized;
+            groundTrackPoints[i] = bodyOffsetFactor * groundTrackPoints[i].normalized;
         }
+        markerSphere.transform.localPosition = currentTAIndex >= 0 ? groundTrackPoints[currentTAIndex] : Vector3.zero;
 		groundTrackLine.positionCount = groundTrackPoints.Length;
 		groundTrackLine.SetPositions(groundTrackPoints);
     }
@@ -437,7 +425,6 @@ public class GroundTrackOsculating : MonoBehaviour
 		    fullRange = futureOrbitDegreeRange - pastOrbitDegreeRange;
 		    segmentCount = Mathf.CeilToInt(fullRange / 360.0f * segmentsPer360);
 		    TAincrementRad = fullRange * Deg2Rad / segmentCount;
-		    Debug.Log($"Hey! {fullRange}, {segmentCount}, {TAincrementRad}");
 	    }
 	    else
 	    {

@@ -514,6 +514,83 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         CheckLatestLivePoint();
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void PlanetSolarZoomRoundTripPreservesBufferedOrbits(bool targetMoon)
+    {
+        Settings.TruePathLineMode = 1;
+        MessageList.SetNextIndex(167);
+        if (targetMoon)
+        {
+            MainCameraUtilities.CameraTarget = Bodies.GetCelestialBodyObject(1);
+            MainCameraUtilities.CameraTargetIndex = 1;
+            MainCameraUtilities.CameraTargetIsSpacecraftOrEffector = false;
+        }
+
+        // Initialize in planet view and zoom without advancing playback or changing the target.
+        MainCameraUtilities.LocalViewRequested();
+        UpdateLines();
+        var first = line1.truePathLinePlotter.pointsToDrawOnscreen;
+        var second = line2.truePathLinePlotter.pointsToDrawOnscreen;
+        var localFirst = first.ToArray();
+        var localSecond = second.ToArray();
+
+        MainCameraUtilities.SolarSystemViewRequested();
+        UpdateLines();
+        CheckSolarOrbit(line1, 0);
+        CheckSolarOrbit(line2, 1);
+        Assert.AreNotEqual(localFirst[99], first[99]);
+
+        MainCameraUtilities.LocalViewRequested();
+        UpdateLines();
+        // Zooming only changes the projection. Reuse each line's vertex buffer.
+        Assert.AreSame(first, line1.truePathLinePlotter.pointsToDrawOnscreen);
+        Assert.AreSame(second, line2.truePathLinePlotter.pointsToDrawOnscreen);
+        Assert.AreEqual(localFirst, first);
+        Assert.AreEqual(localSecond, second);
+    }
+
+    [Test]
+    public void PlanetSolarZoomPlotsLiveSamplesReceivedInBothViews()
+    {
+        var frames = StartLiveTrajectory();
+        Settings.TruePathLineMode = 1;
+        MainCameraUtilities.SolarSystemViewRequested();
+        UpdateLines();
+
+        // The live history grows beyond the number of points drawn on the first solar visit.
+        MainCameraUtilities.LocalViewRequested();
+        MessageList.AddLiveMessage(frames[2]);
+        MessageList.SetNextIndex(2);
+        UpdateLines();
+        MainCameraUtilities.SolarSystemViewRequested();
+        UpdateLines();
+        CheckSolarOrbit(line1, 0);
+        CheckSolarOrbit(line2, 1);
+
+        MessageList.AddLiveMessage(frames[3]);
+        MessageList.AddLiveMessage(frames[4]);
+        MessageList.SetNextIndex(4);
+        UpdateLines();
+        CheckSolarOrbit(line1, 0);
+        CheckSolarOrbit(line2, 1);
+    }
+
+    private static void CheckSolarOrbit(TruePathOrbitLine line, int spacecraft)
+    {
+        // Inspect the last update directly. The sampling helpers can trigger another projection.
+        var points = line.truePathLinePlotter.pointsToDrawOnscreen;
+        Assert.AreEqual(MessageList.TimestepsTotal, points.Length);
+        double unitsPerMeter = 1 / Bodies.HelioCenteredViewScale;
+        for (int i = 0; i < points.Length; i++)
+        {
+            var position = MessageList.GetMessageAtIndex(i).Spacecraft[spacecraft].Position;
+            var expected = new Vector3((float)(position[1] * unitsPerMeter), (float)(position[2] * unitsPerMeter),
+                (float)(-position[0] * unitsPerMeter));
+            Assert.AreEqual(expected, points[i], $"Spacecraft {spacecraft}, solar sample {i}");
+        }
+    }
+
     private void SelectChiefFrame(int mode = 1)
     {
         Bodies.ViewIsLocal = true;

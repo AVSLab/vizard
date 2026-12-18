@@ -100,6 +100,11 @@ public class GroundTrackOsculating : MonoBehaviour
 			    UpdateGroundTrack();
 			    forceGroundTrackUpdate = false;
 		    }
+
+		    // Camera motion can reproject the body between simulation samples.
+		    // Keep the local vertices and marker aligned even when their geometry is unchanged.
+		    transform.position = parentBody.transform.position;
+		    transform.localScale = parentBody.transform.localScale;
 	    }
     }
 
@@ -111,8 +116,6 @@ public class GroundTrackOsculating : MonoBehaviour
 		    parentBodyIndex = oscOrbitLine.parentBodyIndex;
 		    SetParentBody();
 	    }
-	    transform.position = parentBody.transform.position;
-	    transform.localScale = parentBody.transform.localScale;
 
 	    UpdateColor();
 

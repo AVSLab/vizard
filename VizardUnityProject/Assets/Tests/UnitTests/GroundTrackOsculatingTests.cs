@@ -68,7 +68,8 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         meanMotion = Math.Sqrt(mu / (Radius * Radius * Radius)); // [rad/s]
 
         var template = Resources.Load<GameObject>("Prefabs/OrbitLineTemplate");
-        orbit = Object.Instantiate(template, earth.transform).GetComponent<OsculatingOrbitLine>();
+        // The orbit prefab and the projected body move independently in the scene.
+        orbit = Object.Instantiate(template).GetComponent<OsculatingOrbitLine>();
         orbit.isSpacecraft = true;
         track = orbit.groundTrackOsculating;
         line = track.GetComponent<LineRenderer>();
@@ -77,6 +78,7 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
     [TearDown]
     public void TearDownGroundTrack()
     {
+        if (orbit != null) Object.DestroyImmediate(orbit.gameObject);
         Object.DestroyImmediate(earth);
         Bodies.CelestialBodiesList = previousBodies;
         PersistentUserSettings.persistentSettingsFromLastSave = previousSettings;
@@ -318,6 +320,52 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         Assert.AreEqual(angleAhead * 180 / Math.PI, actual * 180 / Math.PI, 0.0005, // [deg]
             $"Ground-track advance at frame {MessageList.CurrentIndex + 1}");
         Assert.Less(Vector3.Distance(expected * SurfaceRadius, point), 1e-5f);
+    }
+
+    [TestCase(false, 250f, 1f, TestName = "PlaybackTrackFollowsBodyTranslationBetweenFrames")]
+    [TestCase(false, 0f, 4000f, TestName = "PlaybackTrackFollowsBodyScaleBetweenFrames")]
+    [TestCase(true, 250f, 4000f, TestName = "LiveTrackFollowsBodyProjectionBetweenFrames")]
+    public void TrackFollowsProjectionBetweenFrames(bool live, float offset, float radius)
+    {
+        if (live)
+        {
+            AddFrame();
+            AddFrame(meanMotion * SampleInterval / 4);
+        }
+        else
+        {
+            DataManager.IsLiveSim = false;
+            LoadRecording(BufferRecording);
+        }
+        MessageList.PlaybackPaused = false;
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        Draw();
+        CheckTrack();
+        Assert.IsFalse(line.useWorldSpace);
+        var points = new Vector3[line.positionCount];
+        line.GetPositions(points);
+        int frame = MessageList.CurrentIndex;
+
+        // A zoom changes the displayed body between simulation samples. Both
+        // the track and the marker must follow it without a pause or new data.
+        earth.transform.position = new Vector3(offset, -offset, 2 * offset); // [Unity units]
+        earth.transform.localScale = Vector3.one * radius; // [Unity units]
+        Draw();
+
+        Assert.AreEqual(frame, MessageList.CurrentIndex);
+        Assert.IsFalse(MessageList.PlaybackPaused);
+        Vector3 center = earth.transform.position;
+        Vector3 expectedMarker = center + radius * CurrentSubpoint();
+        Assert.Less(Vector3.Distance(expectedMarker, track.markerSphere.transform.position), 0.01f,
+            "The marker must follow the displayed body.");
+        Assert.AreEqual(points.Length, line.positionCount);
+        for (int i = 0; i < points.Length; i++)
+        {
+            Assert.AreEqual(points[i], line.GetPosition(i), $"Local vertex {i} changed during zoom");
+            Vector3 expected = center + radius * points[i];
+            Vector3 actual = line.transform.TransformPoint(line.GetPosition(i));
+            Assert.Less(Vector3.Distance(expected, actual), 0.01f, $"World vertex {i}");
+        }
     }
 
     [Test]

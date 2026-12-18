@@ -85,26 +85,35 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         Random.state = previousRandom;
     }
 
-    private void AddFrame(double parentAngle = 0)
+    private static VizMessage.Types.CelestialBody Body(string name, double angle, double originX = 0)
     {
-        DataManager.IsLiveSim = true;
-        double time = MessageList.TimestepsTotal * SampleInterval; // [s]
-        double phase = time * meanMotion; // [rad]
-        double c = Math.Cos(parentAngle);
-        double s = Math.Sin(parentAngle);
-        double x = Radius * 1000 * Math.Cos(phase); // [m]
-        double y = Radius * 1000 * Math.Sin(phase); // [m]
-        var body = new VizMessage.Types.CelestialBody
+        double c = Math.Cos(angle);
+        double s = Math.Sin(angle);
+        return new VizMessage.Types.CelestialBody
         {
-            BodyName = earth.name,
-            Position = { 0, 0, 0 },
+            BodyName = name,
+            Position = { originX, 0, 0 }, // [m]
             Velocity = { 0, 0, 0 },
             Rotation = { c, s, 0, -s, c, 0, 0, 0, 1 }
         };
+    }
+
+    private void AddFrame(double parentAngle = 0)
+    {
+        AddCircularFrame(meanMotion, 0, Body(earth.name, parentAngle));
+    }
+
+    private static void AddCircularFrame(double orbitalRate, int parentIndex, params VizMessage.Types.CelestialBody[] bodies)
+    {
+        DataManager.IsLiveSim = true;
+        double time = MessageList.TimestepsTotal * SampleInterval; // [s]
+        double phase = time * orbitalRate; // [rad]
+        double x = Radius * 1000 * Math.Cos(phase); // [m]
+        double y = Radius * 1000 * Math.Sin(phase); // [m]
         var craft = new VizMessage.Types.Spacecraft
         {
-            Position = { x, y, 0 },
-            Velocity = { -meanMotion * y, meanMotion * x, 0 }
+            Position = { bodies[parentIndex].Position[0] + x, y, 0 }, // [m]
+            Velocity = { -orbitalRate * y, orbitalRate * x, 0 } // [m/s]
         };
         MessageList.AddLiveMessage(new VizMessage
         {
@@ -113,7 +122,7 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
                 FrameNumber = MessageList.TimestepsTotal + 1,
                 SimTimeElapsed = time * 1e9 // [ns]
             },
-            CelestialBodies = { body },
+            CelestialBodies = { bodies },
             Spacecraft = { craft }
         });
         MessageList.SetNextIndex(MessageList.TimestepsTotal - 1);
@@ -134,9 +143,15 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         {
             Assert.AreEqual(SurfaceRadius, line.GetPosition(i).magnitude, 1e-5f, $"Vertex {i}");
         }
+        Assert.Less(Vector3.Distance(CurrentSubpoint(), track.markerSphere.transform.localPosition), 1e-5f);
+    }
+
+    private Vector3 CurrentSubpoint()
+    {
         var position = MessageList.CurrentMessage.Spacecraft[0].Position;
-        var expected = new Vector3((float)position[1], (float)position[2], -(float)position[0]).normalized * SurfaceRadius;
-        Assert.Less(Vector3.Distance(expected, track.markerSphere.transform.localPosition), 1e-5f);
+        var parent = MessageList.CurrentMessage.CelestialBodies[track.parentBodyIndex].Position;
+        return new Vector3((float)(position[1] - parent[1]), (float)(position[2] - parent[2]),
+            (float)(parent[0] - position[0])).normalized * SurfaceRadius;
     }
 
     [Test]
@@ -202,11 +217,74 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         CheckQuarterOrbit(Math.PI / 2);
     }
 
+    [TestCase(true, TestName = "FirstRotationUpdateOnThirdFrameCorrectsTheTrack")]
+    [TestCase(false, TestName = "ContinuousRotationKeepsTheTrackAligned")]
+    public void LiveRotationUpdates(bool holdSecondAttitude)
+    {
+        double step = meanMotion * SampleInterval / 4; // [rad]
+        AddFrame();
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        AddFrame(holdSecondAttitude ? 0 : step);
+        Draw();
+        CheckQuarterOrbit(holdSecondAttitude ? Math.PI / 2 : 3 * Math.PI / 8);
+
+        // The third frame supplies the same cumulative rotation in both streams.
+        for (int i = 2; i <= 3; i++)
+        {
+            AddFrame(i * step);
+            Draw();
+            CheckTrack();
+            CheckQuarterOrbit(3 * Math.PI / 8);
+        }
+    }
+
+    [TestCase(0.0, 2, TestName = "StationaryToRotatingParentUsesNewRotation")]
+    [TestCase(0.125, 1, TestName = "SwitchingRotatingParentsUsesNewRate")]
+    public void ChangeParentDuringLivePlayback(double earthSpinFraction, int marsUpdateInterval)
+    {
+        var mars = new GameObject("Mars");
+        mars.transform.SetParent(earth.transform);
+        Bodies.CelestialBodiesList.Add(mars);
+        double marsMu = Bodies.GetMu(mars.name);
+        mars.AddComponent<PlanetController>().mu = (float)marsMu;
+        double marsMotion = Math.Sqrt(marsMu / (Radius * Radius * Radius)); // [rad/s]
+        const double separation = 8e10; // [m]
+
+        // Supply circular states near each planet and let Vizard choose the parent.
+        // With updates every other frame, the last switch to Mars falls between attitude updates.
+        int[] parents = { 0, 0, 1, 1, 0, 1 };
+        for (int i = 0; i < parents.Length; i++)
+        {
+            double time = i * SampleInterval; // [s]
+            double marsTime = (i - i % marsUpdateInterval) * SampleInterval; // [s]
+            int parent = parents[i];
+            AddCircularFrame(parent == 1 ? marsMotion : meanMotion, parent,
+                Body(earth.name, time * meanMotion * earthSpinFraction),
+                Body(mars.name, marsTime * marsMotion / 4, separation));
+            if (i == 0)
+            {
+                track.InitializeGroundTrackLine(0, 0, orbit);
+                continue;
+            }
+
+            Draw();
+            Assert.AreEqual(parent, track.parentBodyIndex);
+            CheckTrack();
+            double spinFraction = parent == 1 ? 0.25 : earthSpinFraction;
+            CheckQuarterOrbit((1 - spinFraction) * Math.PI / 2);
+        }
+    }
+
     private void CheckQuarterOrbit(double angleAhead)
     {
-        double angle = MessageList.CurrentIndex * SampleInterval * meanMotion + angleAhead; // [rad]
-        var expected = new Vector3((float)Math.Sin(angle), 0, -(float)Math.Cos(angle)) * SurfaceRadius;
-        Assert.Less(Vector3.Distance(expected, line.GetPosition(3 * Segments / 4)), 1e-5f);
+        Vector3 current = CurrentSubpoint();
+        double phase = Math.Atan2(current.x, -current.z); // [rad]
+        Vector3 point = line.GetPosition(3 * Segments / 4);
+        double actual = Math.IEEERemainder(Math.Atan2(point.x, -point.z) - phase, 2 * Math.PI); // [rad]
+        var expected = new Vector3((float)Math.Sin(phase + angleAhead), 0, -(float)Math.Cos(phase + angleAhead));
+        Assert.AreEqual(angleAhead * 180 / Math.PI, actual * 180 / Math.PI, 0.0005, // [deg]
+            $"Ground-track advance at frame {MessageList.CurrentIndex + 1}");
+        Assert.Less(Vector3.Distance(expected * SurfaceRadius, point), 1e-5f);
     }
 
     [Test]

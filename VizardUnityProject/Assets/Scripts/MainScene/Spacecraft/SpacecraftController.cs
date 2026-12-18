@@ -1279,6 +1279,11 @@ public class SpacecraftController : MonoBehaviour {
 
     private void UpdateHillFrame()
     {
+        if (SpacecraftStateUtilities.SpacecraftMsgOnly)
+        {
+            hillFrameCoordinateAxes.SetActive(false);
+            return;
+        }
 #if VIZARD_OPENXR
 		bool frameShouldBeOn = VizardGUISettings.ShowHillFrame;
 #else
@@ -1293,6 +1298,11 @@ public class SpacecraftController : MonoBehaviour {
 
     private void UpdateVelocityFrame()
     {
+        if (SpacecraftStateUtilities.SpacecraftMsgOnly)
+        {
+            velocityFrameCoordinateAxes.SetActive(false);
+            return;
+        }
 #if VIZARD_OPENXR
 		bool frameShouldBeOn = VizardGUISettings.ShowVelocityFrame;
 #else

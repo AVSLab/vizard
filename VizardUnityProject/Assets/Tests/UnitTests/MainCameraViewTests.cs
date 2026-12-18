@@ -25,7 +25,7 @@ using Bodies = CelestialBodyStateUtilities;
 using Cameras = MainCameraUtilities;
 using Craft = SpacecraftStateUtilities;
 
-/// <summary>Check the camera rig before and after returning from planet view.</summary>
+/// <summary>Check main camera targeting, view transitions and tracking with and without a primary body.</summary>
 public class MainCameraViewTests : PlaybackTestFixture
 {
     private GameObject root;
@@ -33,6 +33,10 @@ public class MainCameraViewTests : PlaybackTestFixture
     private MainCameraViewManager view;
     private Transform rig;
 
+    private Camera previousMainCamera;
+    private List<GameObject> previousParents;
+    private (bool planets, bool target, bool chief, int paths) previousDisplay;
+    private (SettingsPanelMethods panel, ItsAboutTime playback) previousUI;
     private List<GameObject> previousBodies;
     private List<GameObject> previousCraft;
     private (bool local, bool spacecraft, bool spacecraftOnly, bool mostRecent) previousMode;
@@ -42,6 +46,11 @@ public class MainCameraViewTests : PlaybackTestFixture
     [SetUp]
     public void SetUpCamera()
     {
+        previousMainCamera = Cameras.MainCamera;
+        previousParents = Craft.ParentSpacecraftList;
+        previousDisplay = (VizardGUISettings.AllPlanetCSOn, VizardGUISettings.CameraTargetCSOn,
+            VizardGUISettings.SetChiefToCamTgt, VizardGUISettings.RelativeTruePathChangeCount);
+        previousUI = (VizardGUISettings.SettingsPanel, VizardGUISettings.PlaybackManager);
         previousBodies = Bodies.CelestialBodiesList;
         previousCraft = Craft.SpacecraftList;
         previousMode = (Bodies.ViewIsLocal, Bodies.ViewIsSpacecraftLocal, Craft.SpacecraftMsgOnly,
@@ -88,6 +97,11 @@ public class MainCameraViewTests : PlaybackTestFixture
     public void TearDownCamera()
     {
         Object.DestroyImmediate(root);
+        Cameras.MainCamera = previousMainCamera;
+        Craft.ParentSpacecraftList = previousParents;
+        (VizardGUISettings.AllPlanetCSOn, VizardGUISettings.CameraTargetCSOn,
+            VizardGUISettings.SetChiefToCamTgt, VizardGUISettings.RelativeTruePathChangeCount) = previousDisplay;
+        (VizardGUISettings.SettingsPanel, VizardGUISettings.PlaybackManager) = previousUI;
         Bodies.CelestialBodiesList = previousBodies;
         Craft.SpacecraftList = previousCraft;
         (Bodies.ViewIsLocal, Bodies.ViewIsSpacecraftLocal, Craft.SpacecraftMsgOnly,
@@ -197,6 +211,256 @@ public class MainCameraViewTests : PlaybackTestFixture
         view.FixedUpdate();
         Assert.AreSame(other, Cameras.CameraTarget);
         CheckPose(Quaternion.LookRotation(forward, Vector3.up), range);
+    }
+
+    private sealed class ClickController : MainCameraMovementController
+    {
+        public void Pick() => CheckForChangeTarget();
+    }
+
+    private GameObject UseSpacecraftOnlyScene(float halfSize = 1f)
+    {
+        Craft.SpacecraftMsgOnly = true;
+        Bodies.CelestialBodiesList.Clear();
+        MessageList.CurrentMessage.CelestialBodies.Clear();
+        var controller = spacecraft.GetComponent<SpacecraftController>();
+        controller.spacecraftParentBodyIndex = -1;
+        controller.meshDimension = halfSize;
+        spacecraft.name = "hub";
+        Cameras.MainCamera = rig.gameObject.AddComponent<Camera>();
+        Cameras.MainCamera.nearClipPlane = 10f; // [Unity units] Main scene default
+        Cameras.MainCamera.farClipPlane = 1e8f; // [Unity units]
+        Cameras.DistanceToProjectionWallUnityUnits = 1000; // [Unity units]
+        Cameras.FindAllReflectionProbes();
+
+        // The selectable origin is a scene object, never a celestial body in the message.
+        var origin = new GameObject("OriginCameraTarget") { tag = "OriginTarget" };
+        origin.transform.SetParent(root.transform);
+        foreach (string child in new[] { "ClickableCollider", "Dummy", "Axes" })
+            new GameObject(child).transform.SetParent(origin.transform);
+        Bodies.CelestialBodiesList.Add(origin);
+        return origin;
+    }
+
+    private GameObject AddAsteroid()
+    {
+        var asteroid = AddSpacecraft("asteroid");
+        var controller = asteroid.GetComponent<SpacecraftController>();
+        controller.spacecraftParentBodyIndex = -1;
+        controller.meshDimension = 280.835f; // [m] Itokawa model half extent
+        MessageList.CurrentMessage.Spacecraft.Add(new VizMessage.Types.Spacecraft
+        {
+            Position = { 0, 0, -150 }, // [m]
+            Velocity = { 0, 0, 0 }
+        });
+        return asteroid;
+    }
+
+    private void SetUpTargetSelection()
+    {
+        // A target change also refreshes the camera settings and line widths.
+        var panel = rig.gameObject.AddComponent<SettingsPanelMethods>();
+        panel.pointingVectorPanel = rig.gameObject.AddComponent<AddPointingVectorPanelMethods>();
+        var label = new GameObject("Scale", typeof(RectTransform));
+        label.transform.SetParent(rig);
+        panel.currentSCPlanetScaleText = panel.currentSCHelioScaleText = panel.currentCBHelioScaleText =
+            label.AddComponent<TMPro.TextMeshProUGUI>();
+        VizardGUISettings.SettingsPanel = panel;
+        VizardGUISettings.PlaybackManager = rig.gameObject.AddComponent<ItsAboutTime>();
+        rig.gameObject.AddComponent<DrawTargetLines>();
+        VizardGUISettings.SetChiefToCamTgt = false;
+        Craft.ParentSpacecraftList = new List<GameObject>();
+    }
+
+    [Test]
+    public void SelectSpacecraftAndAsteroidThenReturnToOrigin()
+    {
+        var origin = UseSpacecraftOnlyScene();
+        var asteroid = AddAsteroid();
+        SetUpTargetSelection();
+        view.SetupChangeOfMainCameraTarget(origin);
+        view.SetupChangeOfMainCameraTarget(spacecraft);
+        Assert.AreSame(spacecraft, Cameras.CameraTarget);
+        Assert.AreEqual(0, Cameras.CameraTargetIndex);
+        view.SetupChangeOfMainCameraTarget(asteroid);
+        Assert.AreSame(asteroid, Cameras.CameraTarget);
+        Assert.AreEqual(1, Cameras.CameraTargetIndex);
+        CollectionAssert.AreEqual(new double[] { 0, -150, 0 }, Cameras.GetCameraTargetAbsolutePositionUnityCS());
+        view.SetupChangeOfMainCameraTarget(origin);
+        Assert.AreSame(origin, Cameras.CameraTarget);
+        Assert.IsFalse(Cameras.CameraTargetIsSpacecraftOrEffector);
+        Assert.AreEqual(-1, Cameras.CameraTargetIndex);
+        CollectionAssert.AreEqual(new double[3], Cameras.GetCameraTargetAbsolutePositionUnityCS());
+    }
+
+    [Test]
+    public void NamedStartupTargetWorksWithoutPlanetsOrOrigin()
+    {
+        UseSpacecraftOnlyScene();
+        Bodies.CelestialBodiesList.Clear();
+        SetUpTargetSelection();
+        view.ApplyVizMessageCameraTarget("hub");
+        view.FixedUpdate();
+        Assert.AreSame(spacecraft, Cameras.CameraTarget);
+        Assert.IsFalse(view.mainCameraMovementController.waitUntilCamTransitionComplete);
+    }
+
+    [Test]
+    public void FirstCameraUpdateNeedsNoParentPlanetForViewScale()
+    {
+        UseSpacecraftOnlyScene();
+        view.ApplyMainCameraTargetChange(spacecraft, true);
+        view.FixedUpdate();
+        Assert.IsTrue(Bodies.ViewIsSpacecraftLocal);
+        Assert.AreEqual(-1, Cameras.CameraTargetParentBodyIndex);
+    }
+
+    [Test]
+    public void MovingTargetWithoutParentKeepsInertialPanAndRoll()
+    {
+        var origin = UseSpacecraftOnlyScene();
+        view.ApplyMainCameraTargetChange(origin, false);
+        view.FixedUpdate();
+        view.ApplyMainCameraTargetChange(spacecraft, true);
+        var rotation = Quaternion.Euler(-24, 37, 10); // [deg]
+        Aim(rotation);
+        double range = Cameras.TrueCameraDistanceToTargetMeters;
+        MessageList.CurrentMessage.Spacecraft[0].Position[1] += 20; // [m]
+        view.FixedUpdate();
+        CheckPose(rotation, range);
+        Assert.IsFalse(view.mainCameraMovementController.waitUntilCamTransitionComplete);
+    }
+
+    [Test]
+    public void InertialAxesStayAtTheSceneOriginWhileTracking()
+    {
+        var origin = UseSpacecraftOnlyScene();
+        spacecraft.GetComponent<SpacecraftController>().minDimension = 0.1f; // [m]
+        view.ApplyMainCameraTargetChange(origin, false);
+        view.FixedUpdate();
+        var position = MessageList.CurrentMessage.Spacecraft[0].Position;
+        position[0] = 1; // [m]
+        position[1] = 2; // [m]
+        position[2] = 3; // [m]
+        view.ApplyMainCameraTargetChange(spacecraft, true);
+        view.FixedUpdate();
+        Assert.Less(Vector3.Distance(new Vector3(-40, -60, 20), origin.transform.position), 1e-4f,
+            "Inertial origin in Unity units at 20 units per meter");
+        position[2] += 1; // [m]
+        view.FixedUpdate();
+        Assert.AreEqual(-80, origin.transform.position.y, 1e-4f);
+        view.ApplyMainCameraTargetChange(origin, false);
+        view.FixedUpdate();
+        Assert.AreEqual(Vector3.zero, origin.transform.position);
+    }
+
+    [Test]
+    public void SwitchingFromOriginUsesTargetSizeAndCurrentOrientation()
+    {
+        var origin = UseSpacecraftOnlyScene();
+        view.ApplyMainCameraTargetChange(origin, false);
+        double range = Cameras.TrueCameraDistanceToTargetMeters;
+        var rotation = Quaternion.Euler(15, -35, 42); // [deg]
+        Aim(rotation);
+        // This is the position in the old frame, before the spacecraft is recentered.
+        spacecraft.transform.position = new Vector3(0, -150, 0); // [Unity units]
+        view.ApplyMainCameraTargetChange(spacecraft, true);
+        CheckPose(rotation, range);
+    }
+
+    [Test]
+    public void AsteroidFocusCapsProjectedOffsetButKeepsPhysicalRange()
+    {
+        var origin = UseSpacecraftOnlyScene();
+        spacecraft.GetComponent<SpacecraftController>().minDimension = 0.1f; // [m]
+        var asteroid = AddAsteroid();
+        view.ApplyMainCameraTargetChange(origin, false);
+        double range = Cameras.TrueCameraDistanceToTargetMeters * asteroid.GetComponent<SpacecraftController>().meshDimension;
+        asteroid.transform.position = new Vector3(0, -3000, 0); // [Unity units]
+        view.ApplyMainCameraTargetChange(asteroid, true);
+        Assert.AreEqual(range, Cameras.TrueCameraDistanceToTargetMeters, 1e-3, "Physical range in meters");
+        Assert.AreEqual(Cameras.DistanceToProjectionWallUnityUnits, rig.position.magnitude, 0.01, "Projected range");
+        Assert.Less(Vector3.Angle(rig.forward, -rig.position), 0.01f);
+    }
+
+    [Test]
+    public void DockingSceneKeepsSmallTargetsOutsideTheNearClipPlane()
+    {
+        var origin = UseSpacecraftOnlyScene(0.5f);
+        view.ApplyMainCameraTargetChange(origin, false);
+        Assert.Less(Cameras.MainCamera.nearClipPlane, rig.position.magnitude);
+        view.ApplyMainCameraTargetChange(spacecraft, true);
+        Assert.Less(Cameras.MainCamera.nearClipPlane, rig.position.magnitude);
+        Assert.Greater(rig.position.magnitude, Vector3.one.magnitude * 0.5f, "Keep the camera outside the cube");
+    }
+
+    [Test]
+    public void DoubleClickPrefersNearestSpacecraftBehindOriginCollider()
+    {
+        var origin = UseSpacecraftOnlyScene();
+        var farther = AddAsteroid();
+        SetUpTargetSelection();
+        view.ApplyMainCameraTargetChange(origin, false);
+        var click = rig.gameObject.AddComponent<ClickController>();
+        click.MainCameraViewMgr = view;
+        click.cameraRigTransform = rig;
+
+        // Exercise the real mouse ray without moving the user's cursor.
+        rig.gameObject.SetActive(false);
+        root.SetActive(true);
+        Ray ray = Cameras.MainCamera.ScreenPointToRay(Input.mousePosition);
+        Transform PlaceCollider(GameObject target, float distance)
+        {
+            var collider = new GameObject("ClickableCollider") { layer = 1 };
+            collider.transform.SetParent(target.transform);
+            collider.transform.position = ray.GetPoint(distance);
+            collider.AddComponent<BoxCollider>();
+            return collider.transform;
+        }
+
+        Transform axesCollider = PlaceCollider(origin, 2f); // [Unity units]
+        PlaceCollider(spacecraft, 4f); // [Unity units]
+        // Enough overlapping colliders to require more than one physics query.
+        for (int i = 0; i < 10; i++) PlaceCollider(farther, 6f + i); // [Unity units]
+        Physics.SyncTransforms();
+        click.Pick();
+        Assert.AreSame(spacecraft, Cameras.CameraTarget);
+
+        spacecraft.SetActive(false);
+        farther.SetActive(false);
+        ray = Cameras.MainCamera.ScreenPointToRay(Input.mousePosition);
+        axesCollider.position = ray.GetPoint(2f); // [Unity units]
+        Physics.SyncTransforms();
+        click.Pick();
+        Assert.AreSame(origin, Cameras.CameraTarget);
+    }
+
+    [TestCase("UpdateHillFrame")]
+    [TestCase("UpdateVelocityFrame")]
+    public void TargetDoesNotDisplayOrbitalAxesWithoutAPrimaryBody(string updateMethod)
+    {
+        UseSpacecraftOnlyScene();
+        view.ApplyMainCameraTargetChange(spacecraft, true);
+        var controller = spacecraft.GetComponent<SpacecraftController>();
+        controller.spacecraftName = spacecraft.name;
+        var axes = new GameObject("Orbital axes");
+        axes.transform.SetParent(spacecraft.transform);
+        controller.hillFrameCoordinateAxes = axes;
+        controller.velocityFrameCoordinateAxes = axes;
+        rig.gameObject.SetActive(false);
+        root.SetActive(true);
+
+        var previous = (VizardGUISettings.ShowHillFrame, VizardGUISettings.ShowVelocityFrame);
+        try
+        {
+            VizardGUISettings.ShowHillFrame = VizardGUISettings.ShowVelocityFrame = true;
+            controller.SendMessage(updateMethod, SendMessageOptions.RequireReceiver);
+            Assert.IsFalse(axes.activeSelf);
+        }
+        finally
+        {
+            (VizardGUISettings.ShowHillFrame, VizardGUISettings.ShowVelocityFrame) = previous;
+        }
     }
 }
 #endif

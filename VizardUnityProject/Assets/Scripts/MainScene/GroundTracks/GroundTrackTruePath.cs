@@ -1,3 +1,4 @@
+using System.Buffers;
 using UnityEngine;
 using VizProtobufferMessage;
 
@@ -13,7 +14,8 @@ public class GroundTrackTruePath : MonoBehaviour
     private Transform parentBody;
     private int visibleHistoryUpdateCount = -1;
     private int firstIndex;
-    private int lastIndex = -1;
+    private int lastPlottedIndex = -1;
+    private int markerIndex = -1;
 
     private const float BodyOffsetFactor = 1.001f; // body radii
     private const float HelioMarkerScale = 0.02f;
@@ -51,24 +53,30 @@ public class GroundTrackTruePath : MonoBehaviour
         transform.localScale = parentBody.localScale;
 
         int version = MessageList.VisibleHistoryUpdateCount;
-        int count = last - first + 1;
-        int previous = truePathLinePlotter.pointsToDrawOnscreen.Length;
-        bool rebuild = version != visibleHistoryUpdateCount || first != firstIndex || count < previous;
-        if (rebuild || count != previous)
+        if (version != visibleHistoryUpdateCount || first != firstIndex || last < lastPlottedIndex)
         {
-            UpdateTrack(first, count, rebuild ? 0 : previous);
+            RebuildTrack(first, last);
             visibleHistoryUpdateCount = version;
             firstIndex = first;
+            lastPlottedIndex = last;
         }
-        else if (lastIndex == current)
+        else
         {
-            return;
+            // Live messages can arrive in batches, even while the marker is paused on an older sample.
+            while (lastPlottedIndex < last)
+            {
+                int index = lastPlottedIndex + 1;
+                var sample = MessageList.GetMessageAtIndex(index);
+                truePathLinePlotter.AppendGroundTrackPoint(index, BodyFixedPoint(sample), sample.Spacecraft[scIndex]);
+                lastPlottedIndex = index;
+            }
+            if (markerIndex == current) return;
         }
 
-        // Use the same message as the marker, independent of the planet controller's update order.
+        // Derive the marker directly from its message so seeks need no second copy of the rendered history.
         transform.localRotation = BodyRotation(message.CelestialBodies[bodyIndex]);
-        markerSphere.transform.localPosition = truePathLinePlotter.pointsToDrawOnscreen[current - first];
-        lastIndex = current;
+        markerSphere.transform.localPosition = BodyFixedPoint(message);
+        markerIndex = current;
     }
 
     private void UpdateParentBody(string setting)
@@ -88,14 +96,27 @@ public class GroundTrackTruePath : MonoBehaviour
         visibleHistoryUpdateCount = -1;
     }
 
-    private void UpdateTrack(int first, int count, int start)
+    private void RebuildTrack(int first, int last)
     {
-        System.Array.Resize(ref truePathLinePlotter.pointsToDrawOnscreen, count);
-        for (int i = start; i < count; i++)
-            truePathLinePlotter.pointsToDrawOnscreen[i] = BodyFixedPoint(MessageList.GetMessageAtIndex(first + i));
-
-        if (start == 0) truePathLinePlotter.BuildTrajectoryColorHistory(scIndex);
-        truePathLinePlotter.PlotPointsTruePathLineRenderers();
+        // Capture colors and positions together over the same range, even if another message arrives.
+        int count = last - first + 1;
+        var points = ArrayPool<Vector3>.Shared.Rent(count);
+        try
+        {
+            truePathLinePlotter.lineColors.Clear();
+            truePathLinePlotter.colorChangeIndices.Clear();
+            for (int i = 0; i < count; i++)
+            {
+                var sample = MessageList.GetMessageAtIndex(first + i);
+                points[i] = BodyFixedPoint(sample);
+                truePathLinePlotter.RecordGroundTrackColor(first + i, sample.Spacecraft[scIndex]);
+            }
+            truePathLinePlotter.PlotPointsTruePathLineRenderers(points, first, count);
+        }
+        finally
+        {
+            ArrayPool<Vector3>.Shared.Return(points);
+        }
     }
 
     private Vector3 BodyFixedPoint(VizMessage message)

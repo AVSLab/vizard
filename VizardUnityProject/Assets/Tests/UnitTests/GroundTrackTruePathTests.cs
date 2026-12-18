@@ -232,5 +232,138 @@ public class GroundTrackTruePathTests : PlaybackTestFixture
         draw();
         CheckPoint(line, 1, Radius * Vector3.up);
     }
+
+    [TestCase(1)]
+    [TestCase(4)]
+    public void GroundTrackAppendsOnlyNewSamplesWithoutAllocating(int samples)
+    {
+        MessageList.AddLiveMessage(Frame());
+        MessageList.AddLiveMessage(Frame());
+        StartTrack(1);
+        // Warm the append path and put a sentinel in the renderer to catch a full resubmission.
+        MessageList.AddLiveMessage(Frame());
+        MessageList.SetNextIndex(2);
+        draw();
+        line.SetPosition(0, Vector3.down);
+
+        for (int i = 0; i < samples; i++) MessageList.AddLiveMessage(Frame(Math.PI / 2));
+        MessageList.SetNextIndex(2 + samples);
+        AllocationAssert.NoManagedAllocations(draw);
+        Assert.AreEqual(3 + samples, line.positionCount);
+        Assert.AreEqual(Vector3.down, line.GetPosition(0));
+        CheckPoint(line, 2, Radius * Vector3.right);
+        for (int i = 3; i < line.positionCount; i++) CheckPoint(line, i, Radius * Vector3.back);
+        Assert.AreEqual(line.GetPosition(2 + samples), track.markerSphere.transform.localPosition);
+    }
+
+    [Test]
+    public void GroundTrackPreservesColorBoundariesOnAppendAndRebuild()
+    {
+        MessageList.AddLiveMessage(Frame());
+        MessageList.AddLiveMessage(Frame(Math.PI / 2));
+        StartTrack(1);
+        var red = Frame();
+        red.Spacecraft[0].GroundTrackLineColor.Add(new[] { 255, 0, 0 });
+        var green = Frame(Math.PI);
+        green.Spacecraft[0].GroundTrackLineColor.Add(new[] { 0, 255, 0 });
+        MessageList.AddLiveMessage(red);
+        MessageList.AddLiveMessage(Frame());
+        MessageList.AddLiveMessage(green);
+        MessageList.AddLiveMessage(Frame(Math.PI / 2));
+        MessageList.SetNextIndex(5);
+        draw();
+        var segments = track.GetComponentsInChildren<LineRenderer>(true);
+        Assert.AreEqual(3, segments.Length);
+        Assert.AreEqual(Color.red, segments[1].startColor);
+        Assert.AreEqual(Color.green, segments[2].startColor);
+        Assert.AreEqual(3, segments[0].positionCount);
+        Assert.AreEqual(3, segments[1].positionCount);
+        Assert.AreEqual(2, segments[2].positionCount);
+        CheckPoint(segments[0], 2, Radius * Vector3.right);
+        CheckPoint(segments[1], 0, Radius * Vector3.right);
+        CheckPoint(segments[1], 2, Radius * Vector3.left);
+        CheckPoint(segments[2], 0, Radius * Vector3.left);
+        CheckPoint(segments[2], 1, Radius * Vector3.back);
+
+        MessageList.SetNextIndex(3);
+        draw();
+        Assert.AreEqual(segments[1].GetPosition(1), track.markerSphere.transform.localPosition);
+        var expected = new Vector3[segments.Length][];
+        for (int i = 0; i < segments.Length; i++)
+        {
+            expected[i] = new Vector3[segments[i].positionCount];
+            segments[i].GetPositions(expected[i]);
+        }
+        MessageList.VisibleHistoryUpdateCount++;
+        draw();
+        for (int i = 0; i < segments.Length; i++)
+        {
+            var actual = new Vector3[segments[i].positionCount];
+            segments[i].GetPositions(actual);
+            Assert.AreEqual(expected[i], actual);
+        }
+    }
+
+    [Test]
+    public void GroundTrackCatchesUpAfterBeingHiddenAndAfterCompression()
+    {
+        MessageList.AddLiveMessage(Frame());
+        MessageList.AddLiveMessage(Frame());
+        StartTrack(1);
+        track.ToggleTruePathGroundTrackLine(false);
+        MessageList.AddLiveMessage(Frame(Math.PI));
+        MessageList.AddLiveMessage(Frame());
+        draw();
+        Assert.AreEqual(2, line.positionCount);
+        track.ToggleTruePathGroundTrackLine(true);
+        draw();
+        Assert.AreEqual(4, line.positionCount);
+        CheckPoint(line, 2, Radius * Vector3.forward);
+
+        MessageList.CompressLiveMessages(1, 2);
+        MessageList.AddLiveMessage(Frame());
+        MessageList.AddLiveMessage(Frame());
+        MessageList.SetNextIndex(1);
+        draw();
+        Assert.AreEqual(4, line.positionCount);
+        CheckPoint(line, 0, Radius * Vector3.forward);
+        MessageList.AddLiveMessage(Frame());
+        draw();
+        Assert.AreEqual(5, line.positionCount);
+        CheckPoint(line, 4, Radius * Vector3.forward);
+    }
+
+    [Test]
+    public void GroundTrackKeepsLineWidthAcrossLiveColorChanges()
+    {
+        MessageList.AddLiveMessage(Frame());
+        StartTrack(0);
+        const float width = 0.125f; // Unity units
+        track.UpdateMarkerAndLineRendererLineThickness(width);
+        var red = Frame();
+        red.Spacecraft[0].GroundTrackLineColor.Add(new[] { 255, 0, 0 });
+        MessageList.AddLiveMessage(red);
+        draw();
+        var segments = track.GetComponentsInChildren<LineRenderer>(true);
+        Assert.AreEqual(2, segments.Length);
+        foreach (var segment in segments)
+        {
+            Assert.AreEqual(width, segment.startWidth);
+            Assert.AreEqual(width, segment.endWidth);
+        }
+
+        // Replacing the history with a single color releases the second segment for reuse.
+        red.Spacecraft[0].GroundTrackLineColor.Clear();
+        MessageList.VisibleHistoryUpdateCount++;
+        draw();
+        Assert.AreEqual(0, segments[1].positionCount);
+        var blue = Frame();
+        blue.Spacecraft[0].GroundTrackLineColor.Add(new[] { 0, 0, 255 });
+        MessageList.AddLiveMessage(blue);
+        draw();
+        Assert.AreEqual(Color.blue, segments[1].startColor);
+        Assert.AreEqual(1, segments[1].positionCount);
+        Assert.AreEqual(width, segments[1].startWidth);
+    }
 }
 #endif

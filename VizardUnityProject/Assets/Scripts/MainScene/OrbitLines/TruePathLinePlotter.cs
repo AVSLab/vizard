@@ -19,6 +19,7 @@
 
 using System.Collections.Generic;
 using UnityEngine;
+using VizProtobufferMessage;
 /// <summary>
 /// Draws the true path orbit or ground track line with OpenGL and/or Unity LineRenderers
 /// </summary>
@@ -30,11 +31,12 @@ public class TruePathLinePlotter : MonoBehaviour
     
     public Color defaultTruePathColor = new Color(0f, (210f / 255f), 1f, 1f);
     public List<Color> lineColors = new List<Color>();
-    public List<int> colorChangeIndices;
+    public List<int> colorChangeIndices = new List<int>();
     [HideInInspector]public bool applyLineColorChanges;
     static Material lineMaterial;
     [HideInInspector] public bool plotWithOpenGL = true;
     [HideInInspector] public bool plotWithLineRenderers = true;
+    // Orbit lines retain their projection for OpenGL. Ground tracks keep their history in the renderers.
     [HideInInspector] public Vector3[] pointsToDrawOnscreen = new Vector3[] { };
     public void InitializeDrawTruePathLine(bool isUnitTest=false)
     {
@@ -43,16 +45,20 @@ public class TruePathLinePlotter : MonoBehaviour
         {
             truePathLineGroup = transform.GetChild(0);
             truePathLinePieces.Add(truePathLineGroup.GetChild(0).GetComponent<LineRenderer>());
-            UpdateLineThickness(SpacecraftStateUtilities.GetCurrentSpacecraftOrbitLineWidth());
+            UpdateLineThickness(CurrentLineThickness());
         }
     }
 
     void OnEnable()
     {
-        float lineThickness = isOrbitLine
+        UpdateLineThickness(CurrentLineThickness());
+    }
+
+    private float CurrentLineThickness()
+    {
+        return isOrbitLine
             ? SpacecraftStateUtilities.GetCurrentSpacecraftOrbitLineWidth()
             : SpacecraftStateUtilities.GetCurrentGroundTrackLineWidth();
-        UpdateLineThickness(lineThickness);
     }
     
     public void BuildTrajectoryColorHistory(int spacecraftIndex)
@@ -110,84 +116,86 @@ public class TruePathLinePlotter : MonoBehaviour
         }
     }
 
-    public void PlotPointsTruePathLineRenderers()
+    internal bool RecordGroundTrackColor(int index, VizMessage.Types.Spacecraft craft)
     {
-        if (plotWithLineRenderers)
+        int count = lineColors.Count;
+        Color previous = count == 0 ? defaultTruePathColor : lineColors[count - 1];
+        Color color = SpacecraftStateUtilities.GetGroundTrackColorFromMessage(craft, previous);
+        if (count > 0 && color == previous) return false;
+
+        lineColors.Add(color);
+        colorChangeIndices.Add(index);
+        applyLineColorChanges = count > 0;
+        return true;
+    }
+
+    internal void AppendGroundTrackPoint(int index, Vector3 point, VizMessage.Types.Spacecraft craft)
+    {
+        int piece = lineColors.Count - 1;
+        var line = truePathLinePieces[piece];
+        int offset = index - colorChangeIndices[piece];
+        line.positionCount = offset + 1;
+        line.SetPosition(offset, point);
+
+        // The endpoint of the old color also starts the new color.
+        if (!RecordGroundTrackColor(index, craft)) return;
+        EnsureLineRenderers();
+        var next = truePathLinePieces[piece + 1];
+        next.startColor = next.endColor = lineColors[piece + 1];
+        next.positionCount = 1;
+        next.SetPosition(0, point);
+    }
+
+    private void EnsureLineRenderers()
+    {
+        if (truePathLinePieces.Count >= colorChangeIndices.Count) return;
+        // Only initialize new segments. Leave the existing line's width and geometry untouched.
+        float width = truePathLinePieces.Count == 0 ? CurrentLineThickness() : truePathLinePieces[0].startWidth;
+        var template = Resources.Load<GameObject>("Prefabs/TruePathLineRenderer");
+        while (truePathLinePieces.Count < colorChangeIndices.Count)
         {
-            int additionalLinesNeededCount = colorChangeIndices.Count - truePathLinePieces.Count;
-            if (additionalLinesNeededCount > 0)
-            {
-                for (int i = 0; i < additionalLinesNeededCount; i++)
-                {
-                    GameObject extraLine = Instantiate(Resources.Load("Prefabs/TruePathLineRenderer") as GameObject,
-                        Vector3.zero, Quaternion.identity, truePathLineGroup);
-                    extraLine.GetComponent<LineRenderer>().useWorldSpace = isOrbitLine;
-                    
-                    if(!isOrbitLine){
-                        // New color segments must follow an already rotated ground track.
-                        extraLine.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
-                    }
-                    truePathLinePieces.Add(extraLine.GetComponent<LineRenderer>());
-                }
-
-                float lineThickness = isOrbitLine
-                    ? SpacecraftStateUtilities.GetCurrentSpacecraftOrbitLineWidth()
-                    : SpacecraftStateUtilities.GetCurrentGroundTrackLineWidth();
-                UpdateLineThickness(lineThickness);
-            }
-
-            int changeIndex = 1;
-            int lineRendererInUse = 0;
-            Color currentColor = lineColors[0];
-            int startFrameNumber = MessageList.FirstMessageIndexOfPlottedMessages;
-            int startIndexCurrentLine = 0;
-            if (pointsToDrawOnscreen.Length == 0)
-            {
-                DisableExcessLineRenderers(-1);
-            }
-            else
-            {
-                if (applyLineColorChanges)
-                {
-                    for (int i = 0; i < pointsToDrawOnscreen.Length; i++)
-                    {
-                        int endIndexCurrentLine = i;
-                        if (i + startFrameNumber == colorChangeIndices[changeIndex])
-                        {
-                            SetCurrentLineRenderer(truePathLinePieces[lineRendererInUse], currentColor,
-                                startIndexCurrentLine,
-                                (endIndexCurrentLine - startIndexCurrentLine) + 1);
-                            currentColor = lineColors[changeIndex];
-                            changeIndex++;
-                            startIndexCurrentLine = endIndexCurrentLine;
-                            lineRendererInUse++;
-                            if (changeIndex == colorChangeIndices.Count)
-                            {
-                                break;
-                            }
-                        }
-                    }
-
-                    SetCurrentLineRenderer(truePathLinePieces[lineRendererInUse], currentColor, startIndexCurrentLine,
-                        pointsToDrawOnscreen.Length-startIndexCurrentLine);
-                    
-                    DisableExcessLineRenderers(lineRendererInUse);
-                }
-                else
-                {
-                    SetCurrentLineRenderer(truePathLinePieces[0], lineColors[0], 0,
-                        pointsToDrawOnscreen.Length);
-                    DisableExcessLineRenderers(0);
-                }
-            }
+            var extraLine = Instantiate(template, truePathLineGroup, false).GetComponent<LineRenderer>();
+            extraLine.useWorldSpace = isOrbitLine;
+            extraLine.startWidth = extraLine.endWidth = width;
+            truePathLinePieces.Add(extraLine);
         }
     }
 
-    private void SetCurrentLineRenderer(LineRenderer currentLine, Color currentColor, int startIndex, int count)
+    public void PlotPointsTruePathLineRenderers()
     {
-        currentLine.startColor = currentColor;
-        currentLine.endColor = currentColor;
-        currentLine.SetPositionRange(pointsToDrawOnscreen, startIndex, count);
+        PlotPointsTruePathLineRenderers(pointsToDrawOnscreen, MessageList.FirstMessageIndexOfPlottedMessages,
+            pointsToDrawOnscreen.Length);
+    }
+
+    internal void PlotPointsTruePathLineRenderers(Vector3[] points, int first, int count)
+    {
+        if (!plotWithLineRenderers) return;
+        if (count == 0)
+        {
+            DisableExcessLineRenderers(-1);
+            return;
+        }
+
+        EnsureLineRenderers();
+        int piece = 0;
+        int start = 0;
+        while (applyLineColorChanges && piece + 1 < colorChangeIndices.Count)
+        {
+            int end = colorChangeIndices[piece + 1] - first;
+            if (end < start || end >= count) break;
+            SetCurrentLineRenderer(piece, points, start, end - start + 1);
+            start = end;
+            piece++;
+        }
+        SetCurrentLineRenderer(piece, points, start, count - start);
+        DisableExcessLineRenderers(piece);
+    }
+
+    private void SetCurrentLineRenderer(int piece, Vector3[] points, int start, int count)
+    {
+        var line = truePathLinePieces[piece];
+        line.startColor = line.endColor = lineColors[piece];
+        line.SetPositionRange(points, start, count);
     }
 
     private void DisableExcessLineRenderers(int lastUsedIndex)

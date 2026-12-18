@@ -57,6 +57,7 @@ public class GroundTrackOsculating : MonoBehaviour
     private double TAincrementRad;
     
     private double[] parentAngularVelocity; // [rad/s] null until two distinct attitudes are available
+    private int rateEndIndex; // Index of the second attitude sample used for parentAngularVelocity
     private int firstHeldIndex;
     private int lastHeldIndex;
     private int lastIndex;
@@ -127,6 +128,7 @@ public class GroundTrackOsculating : MonoBehaviour
 	    parentBody = CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex);
 	    parentBodyMu = CelestialBodyStateUtilities.GetMu(parentBody.name);
 	    parentAngularVelocity = null;
+	    rateEndIndex = -1;
 	    firstHeldIndex = lastHeldIndex = -1;
     }
 
@@ -332,22 +334,23 @@ public class GroundTrackOsculating : MonoBehaviour
 		    if (next == null) return;
 		    if (!SameParentRotation(from, next))
 		    {
-			    EstimateParentRate(from, next);
+			    EstimateParentRate(from, next, lastHeldIndex + 1);
 			    return;
 		    }
 		    lastHeldIndex++;
 	    }
 
-	    // On switching parents during a hold, recover the new body's last measured rate.
-	    if (parentAngularVelocity == null && fromIndex > first)
+	    // A redraw can skip the update that began this hold. Reuse the cached rate
+	    // only if it was measured up to that update, including after a parent change.
+	    if (fromIndex > first && rateEndIndex != fromIndex)
 	    {
 		    int previous = FirstIndexOfAttitude(fromIndex - 1, first);
 		    VizMessage earlier = MessageList.GetMessageAtIndex(previous);
-		    if (earlier != null) EstimateParentRate(earlier, from);
+		    if (earlier != null) EstimateParentRate(earlier, from, fromIndex);
 	    }
     }
 
-    private void EstimateParentRate(VizMessage from, VizMessage to)
+    private void EstimateParentRate(VizMessage from, VizMessage to, int toIndex)
     {
 	    double dt = (to.CurrentTime.SimTimeElapsed - from.CurrentTime.SimTimeElapsed) * 1e-9; // [s]
 	    if (dt <= 0) return;
@@ -355,7 +358,9 @@ public class GroundTrackOsculating : MonoBehaviour
 	    var after = to.CelestialBodies[parentBodyIndex].Rotation.ToArray();
 	    var delta = OrbitVectorMath.Dot3x3Matrix(after, OrbitVectorMath.TransposeMatrix(before));
 	    var rate = OrbitVectorMath.ScaleVector(OrbitalMotion.DCM2PRV(delta), 1 / dt);
-	    if (double.IsFinite(OrbitVectorMath.Magnitude(rate))) parentAngularVelocity = rate;
+	    if (!double.IsFinite(OrbitVectorMath.Magnitude(rate))) return;
+	    parentAngularVelocity = rate;
+	    rateEndIndex = toIndex;
     }
 
     private void TransformOsculatingOrbitToGroundTrack()

@@ -238,6 +238,39 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         }
     }
 
+    [TestCase(true, true, TestName = "DrawingEveryFrameKeepsTheLatestRotationRate")]
+    [TestCase(true, false, TestName = "SkippingTheRotationUpdateRecoversTheLatestRate")]
+    [TestCase(false, false, TestName = "FirstDrawDuringAHoldUsesTheLatestRotationRate")]
+    public void RotationRateDuringHeldAttitude(bool drawInitialRate, bool drawRateChange)
+    {
+        // All three schedules receive the same five frames. Only the redraws differ.
+        double step = meanMotion * SampleInterval / 4; // [rad]
+        AddFrame();
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        AddFrame(step);
+        if (drawInitialRate)
+        {
+            Draw();
+            CheckQuarterOrbit(3 * Math.PI / 8);
+        }
+
+        // The attitude repeats once, then advances four steps over two sample intervals.
+        // The parent now rotates at half the orbital rate.
+        AddFrame(step);
+        if (drawRateChange) Draw();
+        AddFrame(5 * step);
+        if (drawRateChange)
+        {
+            Draw();
+            CheckQuarterOrbit(Math.PI / 4);
+        }
+
+        AddFrame(5 * step);
+        Draw();
+        CheckTrack();
+        CheckQuarterOrbit(Math.PI / 4);
+    }
+
     [TestCase(0.0, 2, TestName = "StationaryToRotatingParentUsesNewRotation")]
     [TestCase(0.125, 1, TestName = "SwitchingRotatingParentsUsesNewRate")]
     public void ChangeParentDuringLivePlayback(double earthSpinFraction, int marsUpdateInterval)

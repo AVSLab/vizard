@@ -101,22 +101,11 @@ public class OpNavMainCameraController : MonoBehaviour
     }
 
     /// <summary>
-    /// Configure the main camera to the instrument camera settings
-    /// requested for the current image capture
-    /// </summary>
-    public void UpdateCameraAndCaptureImage()
-    {
-        //Debug.Log($"Capturing image for message {MessageList.CurrentIndex} for camera ID {AtomicImageBuffer.cameraID}");
-        ConfigureMainCameraToInstrumentCamera(AtomicImageBuffer.CameraID);
-        CaptureScreenshotToBuffer();
-    }
-
-    /// <summary>
     /// Configure the main camera to the most recent VizMessage's camera settings
     /// for the camera requested by cameraID in the AtomicImageBuffer image request
     /// </summary>
     /// <param name="instCameraID">camera ID of instrument camera for requested image</param>
-    private void ConfigureMainCameraToInstrumentCamera(int instCameraID)
+    internal void ConfigureMainCameraToInstrumentCamera(int instCameraID)
     {
         //Get the VizMessage.CameraConfig message for the requested instrument camera
         VizMessage.Types.CameraConfig thisConfigMessage = CameraMessageUtilities.GetCameraSetup(instCameraID);
@@ -270,55 +259,68 @@ public class OpNavMainCameraController : MonoBehaviour
         postProcessLayer.enabled = false;
     }
 
-    /// <summary>
-    /// Create a render texture of the instrument camera settings
-    /// specified width and height
-    /// </summary>
     private void InitializeOpNavCameraTexture()
     {
         if (cameraRenderTexture == null)
         {
             cameraRenderTexture = new RenderTexture(desiredTextureWidth, desiredTextureHeight,
                 CameraMessageUtilities.DefaultCameraDepth);
+        }
+        else if (cameraRenderTexture.width != desiredTextureWidth || cameraRenderTexture.height != desiredTextureHeight)
+        {
+            // Successive requests can use different instruments on the same Unity camera.
+            mainCamera.targetTexture = null;
+            cameraRenderTexture.Release();
+            cameraRenderTexture.width = desiredTextureWidth;
+            cameraRenderTexture.height = desiredTextureHeight;
+        }
+
+        if (!cameraRenderTexture.IsCreated())
+        {
             cameraRenderTexture.Create();
+        }
+        mainCamera.targetTexture = cameraRenderTexture;
+    }
+
+    private void OnDestroy()
+    {
+        if (cameraRenderTexture == null) return;
+        if (mainCamera != null && mainCamera.targetTexture == cameraRenderTexture)
+        {
+            mainCamera.targetTexture = null;
+        }
+        cameraRenderTexture.Release();
+        Destroy(cameraRenderTexture);
+    }
+
+    /// <summary>Render and read back the configured instrument's image.</summary>
+    internal byte[] RenderImage()
+    {
+        RenderTexture previous = RenderTexture.active;
+        var screenshot = new Texture2D(desiredTextureWidth, desiredTextureHeight, TextureFormat.RGB24, false);
+        try
+        {
+            mainCamera.Render();
+            RenderTexture.active = cameraRenderTexture;
+            screenshot.ReadPixels(new Rect(0, 0, desiredTextureWidth, desiredTextureHeight), 0, 0);
+            return screenshot.EncodeToPNG();
+        }
+        finally
+        {
+            RenderTexture.active = previous;
+            Destroy(screenshot);
         }
     }
 
-    /// <summary>
-    /// Capture the output of the main camera to the cameraRenderTexture
-    /// and send it to Basilisk sim through AtomicImageBuffer
-    /// </summary>
-    /// <exception cref="InvalidOperationException">[Editor Testing Only] Path to save screenshot could not be created </exception>
-    private void CaptureScreenshotToBuffer()
+    /// <summary>Send the current instrument image to Basilisk.</summary>
+    internal void CaptureScreenshotToBuffer()
     {
-        //Tell the main camera to render current scene to the cameraRenderTexture
-        mainCamera.Render();
-
-        //Set output of main camera to the cameraRenderTexture
-        RenderTexture.active = cameraRenderTexture;
-
-        //Create Texture 2D
-        Texture2D screenshot =
-            new Texture2D(desiredTextureWidth, desiredTextureHeight, TextureFormat.RGB24, false); //RGB24
-
-        //read pixels from the current render texture and write them into the Texture2D
-        screenshot.ReadPixels(new Rect(0, 0, desiredTextureWidth, desiredTextureHeight), 0, 0);
-
-        // Stop sending render texture commands to the cameraRenderTexture
-        RenderTexture.active = null;
-
-        //Restore output of the main camera to cameraRenderTexture
-        mainCamera.targetTexture = cameraRenderTexture;
-
-        //Prepare to stream image to Basilisk
-        AtomicImageBuffer.LockBuffer();
+        byte[] bytes = RenderImage();
 
         //Enable this if you want to save a file copy of the
         //rendered image about to be streamed to Basilisk
         if (saveImageToFile)
         {
-            byte[] bytes = screenshot.EncodeToPNG();
-
             string filename = ScreenShotName($"Main{AtomicImageBuffer.CameraID}", desiredTextureWidth,
                 desiredTextureHeight);
             if (!System.IO.Directory.Exists(System.IO.Path.GetDirectoryName(filename)))
@@ -330,17 +332,10 @@ public class OpNavMainCameraController : MonoBehaviour
             System.IO.File.WriteAllBytes(filename, bytes);
         }
 
-        //Encode the image to PNG and send it through AtomicImageBuffer
-        AtomicImageBuffer.ImageBuffer = screenshot.EncodeToPNG();
-
-        //Release lock on AtomicImageBuffer
+        AtomicImageBuffer.LockBuffer();
+        AtomicImageBuffer.ImageBuffer = bytes;
         AtomicImageBuffer.ReleaseBuffer();
-
-        //Send message to Basilisk that the requested screenshot has been sent
         AtomicImageBuffer.SignalScreenshotFulfilled();
-
-        //Release the Texture2D
-        Destroy(screenshot);
     }
 
     /// <summary>

@@ -189,6 +189,13 @@ public class ScenarioSceneManager : MonoBehaviour
 			opNavAtmospheresReady = true;
 		}
 
+		// Scene startup can rewind playback after the socket selects the frame.
+		// Basilisk waits for this reply before it can send another SIM_UPDATE.
+		int latest = MessageList.TimestepsTotal - 1;
+		if (latest >= 0)
+		{
+			MessageList.CurrentIndex = latest;
+		}
 		CaptureOpNavImage();
 	}
 
@@ -196,9 +203,11 @@ public class ScenarioSceneManager : MonoBehaviour
 	{
 		string spacecraftName = CameraMessageUtilities.GetCameraParentName(AtomicImageBuffer.CameraID);
 		opNavCameraController.SetSpacecraftAsWorldCenterTarget_NoDisplayMode(spacecraftName);
+		// Project the scene from this instrument's pose, including its offset from the spacecraft.
+		opNavCameraController.ConfigureMainCameraToInstrumentCamera(AtomicImageBuffer.CameraID);
 		celestialBodyFactory.UpdateCelestialBodies();
 		spacecraftFactory.UpdateAllSpacecraft();
-		opNavCameraController.UpdateCameraAndCaptureImage();
+		opNavCameraController.CaptureScreenshotToBuffer();
 	}
 
 	private void OnDestroy ()

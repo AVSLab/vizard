@@ -1,0 +1,178 @@
+/*
+ ISC License
+
+ Copyright (c) 2026, Autonomous Vehicle Systems Lab, University of Colorado at Boulder
+
+ Permission to use, copy, modify, and/or distribute this software for any
+ purpose with or without fee is hereby granted, provided that the above
+ copyright notice and this permission notice appear in all copies.
+
+ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+ */
+#if UNITY_INCLUDE_TESTS
+using NUnit.Framework;
+using TMPro;
+using UnityEngine;
+using VizProtobufferMessage;
+
+/// <summary>Check the simulation state and actual pixels used on the first no-display request.</summary>
+public class OpNavCameraCaptureTests : PlaybackTestFixture
+{
+    private sealed class CaptureScene : ScenarioSceneManager
+    {
+        public VizMessage Captured;
+        internal override void CaptureOpNavImage() => Captured = MessageList.CurrentMessage;
+    }
+
+    private GameObject root;
+    private Camera camera;
+    private OpNavMainCameraController controller;
+    private RenderTexture previousTarget;
+    private (bool noDisplay, bool save, bool mostRecent) previousStream;
+    private bool previousAtmosphere;
+
+    [SetUp]
+    public void SetUpCapture()
+    {
+        previousStream = (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit, DataManager.DisplayMostRecentMessage);
+        DataManager.InNoDisplayMode = true;
+        DataManager.SaveMsgFileOnQuit = false;
+        previousAtmosphere = VizardGUISettings.UseAtmosphereShaderIfAvailable;
+        previousTarget = RenderTexture.active;
+        root = new GameObject("OpNav test");
+        root.SetActive(false); // Drive capture explicitly without loading the startup scene.
+    }
+
+    [TearDown]
+    public void TearDownCapture()
+    {
+        RenderTexture.active = previousTarget;
+        if (camera) Object.DestroyImmediate(camera.transform.parent.gameObject);
+        Object.DestroyImmediate(root);
+        (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit, DataManager.DisplayMostRecentMessage) = previousStream;
+        VizardGUISettings.UseAtmosphereShaderIfAvailable = previousAtmosphere;
+    }
+
+    [TestCase(12)] // The first OpNav request in the Basilisk examples.
+    [TestCase(25)] // Frame zero has already left the no-display buffer.
+    public void FirstRequestUsesLatestLiveFrameAfterStartupRewindsPlayback(int frameCount)
+    {
+        VizardGUISettings.UseAtmosphereShaderIfAvailable = false;
+        var scene = root.AddComponent<CaptureScene>();
+        for (int i = 1; i < frameCount; i++)
+        {
+            MessageList.AddLiveMessage(new VizMessage
+            {
+                CurrentTime = new VizMessage.Types.TimeStamp { SimTimeElapsed = i * 0.5e9 } // [ns]
+            });
+        }
+        var requested = new VizMessage
+        {
+            CurrentTime = new VizMessage.Types.TimeStamp { SimTimeElapsed = 60e9 } // [ns]
+        };
+        MessageList.AddLiveMessage(requested);
+        MessageList.PlaybackPaused = true;
+        MessageList.CurrentIndex = 0; // Scene initialization rewinds a pending REQUEST_IMAGE.
+
+        scene.TryCaptureOpNavImage(0);
+
+        Assert.That(scene.Captured, Is.SameAs(requested));
+    }
+
+    private static VizMessage.Types.CameraConfig Instrument(int id, int width, int height)
+    {
+        return new VizMessage.Types.CameraConfig
+        {
+            CameraID = id,
+            FieldOfView = 55, // [deg]
+            Resolution = { width, height }, // [pixels]
+            CameraPosB = { 0, 0.2, 2.2 }, // [m]
+            CameraDirB = { 0, 0, 0 }
+        };
+    }
+
+    private void CreateCamera()
+    {
+        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+        {
+            Assert.Ignore("Camera readback requires a graphics device.");
+        }
+
+        MessageList.AddLiveMessage(new VizMessage
+        {
+            Cameras = { Instrument(1, 32, 24), Instrument(3, 16, 12) } // [pixels]
+        });
+        camera = new GameObject("OpNav camera").AddComponent<Camera>();
+        camera.enabled = false;
+        camera.cullingMask = 0;
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        controller = camera.gameObject.AddComponent<OpNavMainCameraController>();
+        controller.SetWorldCenterObject_NoDisplayMode();
+        controller.skyboxSetter = root.AddComponent<SkyboxDropdown>();
+        var title = new GameObject("Skybox title", typeof(RectTransform));
+        title.transform.SetParent(root.transform);
+        controller.skyboxSetter.dropdownTitle = title.AddComponent<TextMeshProUGUI>();
+    }
+
+    private void AssertImage(int id, Color color, int width, int height)
+    {
+        camera.backgroundColor = color;
+        controller.ConfigureMainCameraToInstrumentCamera(id);
+        var image = new Texture2D(2, 2);
+        try
+        {
+            Assert.That(image.LoadImage(controller.RenderImage()), Is.True);
+            Assert.That(image.width, Is.EqualTo(width));
+            Assert.That(image.height, Is.EqualTo(height));
+            Assert.That(image.GetPixel(width / 2, height / 2), Is.EqualTo(color));
+        }
+        finally
+        {
+            Object.DestroyImmediate(image);
+        }
+    }
+
+    [Test]
+    public void FirstImageContainsPixelsFromRequestedCamera()
+    {
+        CreateCamera();
+        Assert.That(camera.targetTexture, Is.Null);
+        AssertImage(1, Color.red, 32, 24);
+    }
+
+    [Test]
+    public void SwitchingInstrumentsResizesTheRenderTargetAndReplacesPixels()
+    {
+        CreateCamera();
+        AssertImage(1, Color.red, 32, 24);
+        AssertImage(3, Color.green, 16, 12);
+        Assert.That(camera.targetTexture.width, Is.EqualTo(16));
+        Assert.That(camera.targetTexture.height, Is.EqualTo(12));
+    }
+
+    [Test]
+    public void ReadbackRestoresThePreviouslyActiveRenderTexture()
+    {
+        CreateCamera();
+        var other = RenderTexture.GetTemporary(8, 8);
+        try
+        {
+            RenderTexture.active = other;
+            AssertImage(1, Color.red, 32, 24);
+            Assert.That(RenderTexture.active, Is.SameAs(other));
+        }
+        finally
+        {
+            RenderTexture.active = previousTarget;
+            RenderTexture.ReleaseTemporary(other);
+        }
+    }
+}
+#endif

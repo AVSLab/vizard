@@ -47,6 +47,7 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
 
     private List<GameObject> previousBodies;
     private int previousSun;
+    private (double wall, string target, int chief) previousProjection;
     private (bool local, bool spacecraft) previousView;
     private (double spacecraft, double planet, double solar) previousScales;
     private (Camera camera, bool test, double range) previousCamera;
@@ -61,6 +62,8 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
     {
         previousBodies = Bodies.CelestialBodiesList;
         previousSun = Bodies.SunIndex;
+        previousProjection = (Cameras.DistanceToProjectionWallUnityUnits, Cameras.CameraTargetName,
+            Settings.ChiefSpacecraftIndex);
         previousView = (Bodies.ViewIsLocal, Bodies.ViewIsSpacecraftLocal);
         previousScales = (Bodies.SpacecraftLocalViewScale, Bodies.LocalPlanetViewScale, Bodies.HelioCenteredViewScale);
         previousCamera = (Cameras.MainCamera, Cameras.CameraInUnitTestMode, Cameras.TrueCameraDistanceToTargetMeters);
@@ -115,6 +118,8 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         Object.DestroyImmediate(earth);
         Bodies.CelestialBodiesList = previousBodies;
         Bodies.SunIndex = previousSun;
+        (Cameras.DistanceToProjectionWallUnityUnits, Cameras.CameraTargetName,
+            Settings.ChiefSpacecraftIndex) = previousProjection;
         (Bodies.ViewIsLocal, Bodies.ViewIsSpacecraftLocal) = previousView;
         (Bodies.SpacecraftLocalViewScale, Bodies.LocalPlanetViewScale, Bodies.HelioCenteredViewScale) = previousScales;
         (Cameras.MainCamera, Cameras.CameraInUnitTestMode, Cameras.TrueCameraDistanceToTargetMeters) = previousCamera;
@@ -137,7 +142,8 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         {
             BodyName = earth.name,
             Position = { earthX, 0, 0 }, // [m]
-            Velocity = { 0, 0, 0 }
+            Velocity = { 0, 0, 0 },
+            Rotation = { 1, 0, 0, 0, 1, 0, 0, 0, 1 }
         };
         var craft = new VizMessage.Types.Spacecraft
         {
@@ -153,12 +159,15 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         MessageList.SetNextIndex(MessageList.TimestepsTotal - 1);
     }
 
-    private void Draw(View view)
+    private void Draw(View view, bool projectEarth = false)
     {
         Bodies.ViewIsLocal = view != View.SolarSystem;
         Bodies.ViewIsSpacecraftLocal = view == View.Spacecraft;
         Cameras.CameraTargetIsSpacecraftOrEffector = view == View.Spacecraft;
         Cameras.CameraTarget = view == View.Spacecraft ? orbit.gameObject : earth;
+        Cameras.CameraTargetName = Cameras.CameraTarget.name;
+        if (projectEarth) ProjectEarth();
+
         orbit.SendMessage("Update", SendMessageOptions.RequireReceiver);
         Assert.IsTrue(past.enabled && past.gameObject.activeInHierarchy);
         Assert.IsTrue(future.enabled && future.gameObject.activeInHierarchy);
@@ -184,25 +193,133 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         // Compare points on the exact circle to the corresponding projected chord.
         // X increases monotonically over this arc, even where the image turns back.
         const int samples = 128;
-        double radius = Periapsis * 1000; // [m]
         float worstError = 0; // [pixels]
         int right = 1;
         for (int i = 1; i < samples; ++i)
         {
             double angle = Step * i / samples; // [rad]
-            var point = new Vector3((float)(radius * Math.Sin(angle)), 0, (float)(radius * (1 - Math.Cos(angle))));
+            Vector3 point = CirclePoint(angle);
             while (right < future.positionCount - 1 && future.GetPosition(right).x < point.x) ++right;
             Assert.GreaterOrEqual(future.GetPosition(right).x, point.x);
             Vector2 expected = VisiblePixel(point);
             Vector2 a = VisiblePixel(future.GetPosition(right - 1));
             Vector2 b = VisiblePixel(future.GetPosition(right));
-            Vector2 chord = b - a;
-            float t = chord.sqrMagnitude > 0 ? Mathf.Clamp01(Vector2.Dot(expected - a, chord) / chord.sqrMagnitude) : 0;
-            worstError = Mathf.Max(worstError, Vector2.Distance(expected, a + t * chord));
+            worstError = Mathf.Max(worstError, DistanceToSegment(expected, a, b));
         }
         Assert.Less(worstError, 0.5f, "Maximum projected error in pixels");
         Assert.Greater(future.positionCount, Segments / 2 + 1);
         Assert.Less(future.GetPosition(0).magnitude, 1e-4f); // [m]
+    }
+
+    private sealed class ZoomController : MainCameraMovementController
+    {
+        public void PlaceCamera(float rangeMeters)
+        {
+            cameraRigTransform = transform;
+            Cameras.TrueCameraDistanceToTargetMeters = 0;
+            CalculateCameraPositionForSpacecraftLocal(rangeMeters, transform.forward);
+        }
+    }
+
+    [TestCase(1.0, 1800f, TestName = "StandardSpacecraftBeyondProjectionWall")]
+    [TestCase(2.5, 900f, TestName = "SmallSpacecraftInsideProjectionWall")]
+    [TestCase(2.5, 1800f, TestName = "SmallSpacecraftBeyondProjectionWall")]
+    public void ZoomPreservesOsculatingOrbitProjection(double scale, float rangeMeters)
+    {
+        AddFrame();
+        LookAlongOrbit(1);
+
+        // Project the first two degrees of the exact circle from the true camera range.
+        camera.transform.position = -rangeMeters * camera.transform.forward;
+        const int samples = 256;
+        var expected = new Vector2[samples];
+        for (int i = 0; i < samples; ++i)
+        {
+            expected[i] = VisiblePixel(CirclePoint(Step * (i + 1) / samples));
+        }
+
+        const double wallRange = 1000; // [m]
+        Bodies.SpacecraftLocalViewScale = scale;
+        Cameras.DistanceToProjectionWallUnityUnits = wallRange * scale; // [Unity units]
+        camera.farClipPlane *= (float)scale;
+        camera.gameObject.AddComponent<ZoomController>().PlaceCamera(rangeMeters);
+        Draw(View.Spacecraft, projectEarth: true);
+        CheckProjectedArc(expected);
+
+        // Both orbit modes must meet at the spacecraft, including its projected depth.
+        double depth = rangeMeters * scale; // [Unity units]
+        if (rangeMeters > wallRange)
+        {
+            var planet = Bodies.CelestialBodiesList[0].GetComponent<PlanetController>();
+            depth *= planet.GetRatioProjectionToTrueDistanceFromCam();
+        }
+        CheckSpacecraftAnchor(depth);
+
+        var chief = MessageList.CurrentMessage.Spacecraft[0].Clone();
+        chief.Position[0] += 1000; // [m]
+        MessageList.CurrentMessage.Spacecraft.Add(chief);
+        Settings.ChiefSpacecraftIndex = 1;
+        Settings.SpacecraftRelativeOsculatingOrbits = true;
+        Draw(View.Spacecraft);
+        CheckSpacecraftAnchor(depth);
+    }
+
+    private void CheckSpacecraftAnchor(double depth)
+    {
+        Vector3 split = camera.WorldToScreenPoint(future.GetPosition(0));
+        Assert.Less(Vector2.Distance(split, camera.pixelRect.center), 0.5f, "Split offset in pixels");
+        Assert.AreEqual(depth, split.z, depth * 1e-3, "Split depth in Unity units");
+    }
+
+    private void CheckProjectedArc(Vector2[] expected)
+    {
+        // Compare each reference pixel to the nearest segment on the rendered future arc.
+        var pixels = new Vector2[future.positionCount];
+        for (int i = 0; i < pixels.Length; ++i)
+        {
+            Vector3 pixel = camera.WorldToScreenPoint(future.GetPosition(i));
+            Assert.That(pixel.z, Is.InRange(camera.nearClipPlane, camera.farClipPlane));
+            pixels[i] = pixel;
+        }
+        float worstError = 0; // [pixels]
+        foreach (Vector2 point in expected)
+        {
+            float nearest = float.PositiveInfinity;
+            for (int i = 1; i < pixels.Length; ++i)
+            {
+                nearest = Mathf.Min(nearest, DistanceToSegment(point, pixels[i - 1], pixels[i]));
+            }
+            worstError = Mathf.Max(worstError, nearest);
+        }
+        Assert.Less(worstError, 0.5f, "Maximum projected error in pixels");
+    }
+
+    private void ProjectEarth()
+    {
+        // Initialize the real planet separately from the stationary test root.
+        Bodies.CelestialBodiesList.Clear();
+        var template = Resources.Load<GameObject>("Prefabs/CelestialBodyTemplate");
+        var planet = Object.Instantiate(template, earth.transform).GetComponent<PlanetController>();
+        planet.gameObject.SetActive(false);
+        camera.tag = "MainCamera";
+        camera.enabled = true;
+        planet.InitializeCelestialBody(0, "earth", isCustom: false, inTestMode: true);
+        camera.enabled = false;
+        planet.UpdateCelestialBody();
+        Assert.That(planet.GetRatioProjectionToTrueDistanceFromCam(), Is.GreaterThan(0).And.LessThan(1));
+    }
+
+    private static Vector3 CirclePoint(double angle)
+    {
+        const double radius = Periapsis * 1000; // [m]
+        return new Vector3((float)(radius * Math.Sin(angle)), 0, (float)(radius * (1 - Math.Cos(angle))));
+    }
+
+    private static float DistanceToSegment(Vector2 point, Vector2 a, Vector2 b)
+    {
+        Vector2 chord = b - a;
+        float t = chord.sqrMagnitude > 0 ? Mathf.Clamp01(Vector2.Dot(point - a, chord) / chord.sqrMagnitude) : 0;
+        return Vector2.Distance(point, a + t * chord);
     }
 
     private Vector2 VisiblePixel(Vector3 point)

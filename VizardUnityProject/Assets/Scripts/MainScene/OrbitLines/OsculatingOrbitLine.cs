@@ -203,32 +203,35 @@ public class OsculatingOrbitLine : MonoBehaviour
 			? MainCameraUtilities.GetScaledObjectPositionRelToCamTgt(parentBodyIndex)
 			: OrbitVectorMath.ScaleVector(parentPosition, 1.0 / currentScale);
 		double unitsPerKm = 1000.0 / currentScale;
-		Camera camera = null;
-		if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
-		{
-			camera = MainCameraUtilities.MainCamera;
-			double[] cameraPosition = MainCameraUtilities.GetAbsoluteMainCameraPositionInMeters();
-			if (OrbitVectorMath.Magnitude(cameraPosition) > MainCameraUtilities.LineAndSpriteProjectionCorrectionThreshold *
-			    CelestialBodyStateUtilities.SpacecraftLocalViewScale)
-			{
-				// Evaluate the curve in its rendered frame, including the parent's projection onto the sky.
-				GameObject body = CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex);
-				double ratio = parentBodyIndex == CelestialBodyStateUtilities.SunIndex
-					? body.GetComponent<SunBuilder>().GetRatioProjectionToTrueDistanceFromCam()
-					: body.GetComponent<PlanetController>().GetRatioProjectionToTrueDistanceFromCam();
-				// Apply the same camera-relative scaling as PlanetController in double precision.
-				// Using the parent's float transform here would shift the line near the spacecraft.
-				Vector3 eye = camera.transform.position;
-				for (int i = 0; i < 3; ++i)
-				{
-					parent[i] = eye[i] + (parent[i] - cameraPosition[i] / currentScale) * ratio;
-				}
-				unitsPerKm *= ratio;
-			}
-		}
-
+		ApplySpacecraftProjection(parent, ref unitsPerKm);
+		Camera camera = CelestialBodyStateUtilities.ViewIsSpacecraftLocal ? MainCameraUtilities.MainCamera : null;
 		return sampler.Sample(OE, parent, unitsPerKm, pastOrbitDegreeRangeRadians, futureOrbitDegreeRangeRadians,
 			segmentCount, camera, ref pointsToPlot);
+	}
+
+	private void ApplySpacecraftProjection(double[] origin, ref double unitsPerKm)
+	{
+		if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal) return;
+
+		// The camera rig stops at the wall. Compare both distances in Unity units.
+		double range = MainCameraUtilities.TrueCameraDistanceToTargetMeters *
+		               CelestialBodyStateUtilities.SpacecraftLocalViewScale; // [Unity units]
+		if (range <= MainCameraUtilities.DistanceToProjectionWallUnityUnits) return;
+
+		GameObject body = CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex);
+		double ratio = parentBodyIndex == CelestialBodyStateUtilities.SunIndex
+			? body.GetComponent<SunBuilder>().GetRatioProjectionToTrueDistanceFromCam()
+			: body.GetComponent<PlanetController>().GetRatioProjectionToTrueDistanceFromCam();
+
+		// Project the parent or chief and its orbit offsets together in double precision.
+		// Subtracting the planet's float transform would lose precision near the spacecraft.
+		double[] cameraPosition = MainCameraUtilities.GetAbsoluteMainCameraPositionInMeters();
+		Vector3 eye = MainCameraUtilities.MainCamera.transform.position;
+		for (int i = 0; i < 3; ++i)
+		{
+			origin[i] = eye[i] + (origin[i] - cameraPosition[i] / currentScale) * ratio;
+		}
+		unitsPerKm *= ratio;
 	}
 
 	public bool CalculateChiefSpacecraftPositionsAndVelocities(){
@@ -413,7 +416,10 @@ public class OsculatingOrbitLine : MonoBehaviour
 
 		DCMTranspose_T0 = OrbitVectorMath.TransposeMatrix(DCM_T0);
 
-		double[] relativeChiefPosToCamTgt = OrbitVectorMath.TransformFromUnityCStoBSK(OrbitVectorMath.Subtract(SpacecraftStateUtilities.GetAbsSpacecraftPositionUnityCS(VizardGUISettings.ChiefSpacecraftIndex), MainCameraUtilities.GetCameraTargetAbsolutePositionUnityCS()));
+		double[] chiefPosition = MainCameraUtilities.GetScaledObjectPositionRelToCamTgt(
+			VizardGUISettings.ChiefSpacecraftIndex, isSpacecraft: true);
+		double unitsPerKm = 1000.0 / currentScale;
+		ApplySpacecraftProjection(chiefPosition, ref unitsPerKm);
 
 		//TODO: Figure out why this has to be recalculated here. Execution order indicates CalculateOrbitalElements is happening first, so OE should be good, 
 		//but if it isn't recalculated here the relative line draws through chief instead of through deputy.
@@ -490,38 +496,13 @@ public class OsculatingOrbitLine : MonoBehaviour
 			// This gets you the relative position of the deputy to the chief
 			double[] relInertialFromInitialDCM = OrbitVectorMath.ApplyTransformationMatrixToVector(DCMTranspose_T0, relPos);
 
-			//Get it back into meters, add the offset from the camera target to chief
-			double[] positionRelativeToCamTgt = OrbitVectorMath.Add(OrbitVectorMath.ScaleVector(relInertialFromInitialDCM, 1000), relativeChiefPosToCamTgt);
-
-			//Scale it by the current world scale and convert to Vector3
-			Vector3 inertialPositionToSave = OrbitVectorMath.ReturnVector3(OrbitVectorMath.ScaleVector(positionRelativeToCamTgt, (1/currentScale))); //still in BSK coordinates
-			//Lastly rotate into unity frame
-			pointsToPlot[i]=new Vector3(inertialPositionToSave.y, inertialPositionToSave.z, -inertialPositionToSave.x);
-		}
-
-		if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
-		{
-			//RelativeOrbitLine
-			GameObject parentBody = CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex);
-			float ratioWallDistToTrueDist =
-				(float) parentBody.GetComponent<PlanetController>().GetRatioProjectionToTrueDistanceFromCam();
-
-			Vector3 planetCenterCoordAbsUnityUnits = OrbitVectorMath.ReturnVector3(OrbitVectorMath.ScaleVector(
-				OrbitVectorMath.Subtract(CelestialBodyStateUtilities.GetAbsolutePlanetPositionUnityCS(parentBodyIndex),
-					MainCameraUtilities.GetCameraTargetAbsolutePositionUnityCS()), CelestialBodyStateUtilities.SpacecraftLocalViewScale));
-			Vector3 asDrawnPlanetCenterUnityUnits = parentBody.transform.position;
-			if (MainCameraUtilities.TrueCameraDistanceToTargetMeters>(MainCameraUtilities.LineAndSpriteProjectionCorrectionThreshold*CelestialBodyStateUtilities.SpacecraftLocalViewScale))
-			{
-				for (int i = 0; i < (pointsToPlot.Length); i++)
-				{
-					Vector3 vectorFromPlanetCenterToPoint = pointsToPlot[i] - planetCenterCoordAbsUnityUnits;
-					pointsToPlot[i] = asDrawnPlanetCenterUnityUnits +
-					                  vectorFromPlanetCenterToPoint * ratioWallDistToTrueDist;
-				}
-			}
+			// Convert the chief-relative offset from Basilisk (km) to Unity axes and units.
+			pointsToPlot[i] = new Vector3(
+				(float)(chiefPosition[0] + relInertialFromInitialDCM[1] * unitsPerKm),
+				(float)(chiefPosition[1] + relInertialFromInitialDCM[2] * unitsPerKm),
+				(float)(chiefPosition[2] - relInertialFromInitialDCM[0] * unitsPerKm));
 		}
 	}
-
 
 	public void UpdateOrbitLineSegmentCountAndOrbitRange()
 	{

@@ -1,0 +1,137 @@
+/*
+ ISC License
+
+ Copyright (c) 2026, Autonomous Vehicle Systems Lab, University of Colorado at Boulder
+
+ Permission to use, copy, modify, and/or distribute this software for any
+ purpose with or without fee is hereby granted, provided that the above
+ copyright notice and this permission notice appear in all copies.
+
+ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+ */
+#if UNITY_INCLUDE_TESTS
+using System;
+using System.Collections.Generic;
+using NUnit.Framework;
+using UnityEngine;
+using VizProtobufferMessage;
+using Bodies = CelestialBodyStateUtilities;
+using Object = UnityEngine.Object;
+using Settings = VizardGUISettings;
+
+public class GroundTrackTruePathTests : PlaybackTestFixture
+{
+    private const float Radius = 1.001f; // body radii, including the ground-track offset
+    private GameObject root;
+    private GroundTrackTruePath track;
+    private LineRenderer line;
+    private Action draw;
+    private List<GameObject> previousBodies;
+    private List<GameObject> previousSpacecraft;
+    private VizMessage.Types.VizSettingsPb previousSettings;
+    private (bool live, bool mostRecent, bool visible, bool fixedToCraft) previousFlags;
+
+    [SetUp]
+    public void CreateTrack()
+    {
+        previousBodies = Bodies.CelestialBodiesList;
+        previousSpacecraft = SpacecraftStateUtilities.SpacecraftList;
+        previousSettings = PersistentUserSettings.persistentSettingsFromLastSave;
+        previousFlags = (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage,
+            Settings.TruePathGroundTrackOn, Settings.FixedBodyIsSpacecraft);
+        DataManager.IsLiveSim = true;
+        Settings.TruePathGroundTrackOn = true;
+        Settings.FixedBodyIsSpacecraft = false;
+        PersistentUserSettings.persistentSettingsFromLastSave = new VizMessage.Types.VizSettingsPb();
+
+        root = new GameObject("Ground track test");
+        var craft = new GameObject("Spacecraft");
+        craft.transform.SetParent(root.transform);
+        craft.AddComponent<SpacecraftController>().spacecraftParentBodyIndex = 1;
+        SpacecraftStateUtilities.SpacecraftList = new List<GameObject> { craft };
+        Bodies.CelestialBodiesList = new List<GameObject> { new GameObject("Earth"), new GameObject("Moon") };
+        foreach (var body in Bodies.CelestialBodiesList) body.transform.SetParent(root.transform);
+
+        var template = Resources.Load<GameObject>("Prefabs/OrbitLineTemplate");
+        track = Object.Instantiate(template, root.transform).GetComponent<OsculatingOrbitLine>().groundTrackLineTruePath;
+        line = track.GetComponentInChildren<LineRenderer>(true);
+        draw = (Action)Delegate.CreateDelegate(typeof(Action), track, "FixedUpdate");
+    }
+
+    [TearDown]
+    public void DestroyTrack()
+    {
+        Object.DestroyImmediate(root);
+        Bodies.CelestialBodiesList = previousBodies;
+        SpacecraftStateUtilities.SpacecraftList = previousSpacecraft;
+        PersistentUserSettings.persistentSettingsFromLastSave = previousSettings;
+        (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage,
+            Settings.TruePathGroundTrackOn, Settings.FixedBodyIsSpacecraft) = previousFlags;
+    }
+
+    private static VizMessage Frame(double angle = 0)
+    {
+        double c = Math.Cos(angle);
+        double s = Math.Sin(angle);
+        return new VizMessage
+        {
+            CelestialBodies =
+            {
+                new VizMessage.Types.CelestialBody
+                {
+                    Position = { 10, -10, 0 }, // [m]
+                    Rotation = { 1, 0, 0, 0, 1, 0, 0, 0, 1 }
+                },
+                new VizMessage.Types.CelestialBody
+                {
+                    Position = { 0, 0, 0 },
+                    Rotation = { c, s, 0, -s, c, 0, 0, 0, 1 }
+                }
+            },
+            Spacecraft = { new VizMessage.Types.Spacecraft { Position = { 10, 0, 0 }, Rotation = { 0, 0, 0 } } } // [m], MRPs
+        };
+    }
+
+    private void StartTrack(int index)
+    {
+        MessageList.SetNextIndex(index);
+        track.InitializeTruePathGroundTrack(0);
+        draw();
+    }
+
+    private static void CheckPoint(LineRenderer segment, int index, Vector3 expected)
+    {
+        Assert.IsFalse(segment.useWorldSpace);
+        Vector3 actual = segment.transform.TransformPoint(segment.GetPosition(index));
+        Assert.Less(Vector3.Distance(expected, actual), 1e-5f, $"Vertex {index} was {actual}, expected {expected}");
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void GroundTrackUsesMoonRotationWithSpacecraftOrbitReference(bool hasSecondSpacecraft)
+    {
+        Settings.FixedBodyIsSpacecraft = true;
+        var first = Frame();
+        var next = Frame();
+        if (hasSecondSpacecraft)
+        {
+            // Spacecraft 1 turns while celestial body 1 stays fixed.
+            first.Spacecraft.Add(new VizMessage.Types.Spacecraft { Rotation = { 0, 0, 0 } });
+            next.Spacecraft.Add(new VizMessage.Types.Spacecraft { Rotation = { 0, 0, Math.Tan(Math.PI / 8) } });
+        }
+        MessageList.AddLiveMessage(first);
+        MessageList.AddLiveMessage(next);
+        StartTrack(1);
+
+        CheckPoint(line, 0, Radius * Vector3.back);
+        CheckPoint(line, 1, Radius * Vector3.back);
+    }
+}
+#endif

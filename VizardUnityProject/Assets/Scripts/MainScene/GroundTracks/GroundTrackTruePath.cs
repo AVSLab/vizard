@@ -131,7 +131,7 @@ public class GroundTrackTruePath : MonoBehaviour
     private void BuildFixedFrameData()
     {
         fixedFrameRelativePositions_BSK = MessageList.GetPositionHistoryBSK(false, bodyIndex);
-        fixedFrameDCMs = MessageList.GetRotationHistoryDCM_BSK(VizardGUISettings.FixedBodyIsSpacecraft, bodyIndex);
+        fixedFrameDCMs = MessageList.GetRotationHistoryDCM_BSK(false, bodyIndex);
 
         int count = Mathf.Min(fixedFrameRelativePositions_BSK.GetLength(0), mySpacecraftPositionHistoryBSK.GetLength(0));
         for (int i = 0; i < count; i++)

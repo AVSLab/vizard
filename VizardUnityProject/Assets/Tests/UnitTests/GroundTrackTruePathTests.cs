@@ -133,5 +133,104 @@ public class GroundTrackTruePathTests : PlaybackTestFixture
         CheckPoint(line, 0, Radius * Vector3.back);
         CheckPoint(line, 1, Radius * Vector3.back);
     }
+
+    [Test]
+    public void GroundTrackDrawsAtIndexZero()
+    {
+        MessageList.AddLiveMessage(Frame());
+        StartTrack(0);
+        Assert.AreEqual(1, line.positionCount);
+        CheckPoint(line, 0, Radius * Vector3.back);
+        Assert.AreEqual(line.transform.TransformPoint(line.GetPosition(0)), track.markerSphere.transform.position);
+    }
+
+    [Test]
+    public void GroundTrackRotatesAsOneObjectAcrossSeeks()
+    {
+        MessageList.AddLiveMessage(Frame());
+        MessageList.AddLiveMessage(Frame(Math.PI / 2));
+        MessageList.AddLiveMessage(Frame(Math.PI));
+        StartTrack(1);
+        CheckPoint(line, 0, Radius * Vector3.right);
+        CheckPoint(line, 1, Radius * Vector3.back);
+        var points = new Vector3[3];
+        Assert.AreEqual(3, line.GetPositions(points));
+
+        MessageList.SetNextIndex(2);
+        AllocationAssert.NoManagedAllocations(draw);
+        CheckPoint(line, 0, Radius * Vector3.forward);
+        CheckPoint(line, 1, Radius * Vector3.right);
+        CheckPoint(line, 2, Radius * Vector3.back);
+        MessageList.SetNextIndex(0);
+        draw();
+        CheckPoint(line, 0, Radius * Vector3.back);
+        for (int i = 0; i < points.Length; i++) Assert.AreEqual(points[i], line.GetPosition(i));
+    }
+
+    [Test]
+    public void GroundTrackFollowsBodyAndRebuildsOnNewReferenceWhilePaused()
+    {
+        MessageList.AddLiveMessage(Frame());
+        MessageList.AddLiveMessage(Frame());
+        StartTrack(1);
+        var moon = Bodies.CelestialBodiesList[1].transform;
+        moon.position = Vector3.up;
+        moon.localScale = 2 * Vector3.one;
+        draw();
+        CheckPoint(line, 0, moon.position + 2 * Radius * Vector3.back);
+
+        MessageList.CurrentMessage.Spacecraft[0].GroundTrackBodyName = "Earth";
+        draw();
+        CheckPoint(line, 0, Radius * Vector3.right);
+        Assert.AreEqual(line.transform.TransformPoint(line.GetPosition(1)), track.markerSphere.transform.position);
+        MessageList.CurrentMessage.Spacecraft[0].GroundTrackBodyName = "";
+        draw();
+        CheckPoint(line, 0, moon.position + 2 * Radius * Vector3.back);
+    }
+
+    [Test]
+    public void GroundTrackReplacesGeometryWhenHistoryChangesAtSameIndex()
+    {
+        MessageList.AddLiveMessage(Frame());
+        MessageList.AddLiveMessage(Frame());
+        StartTrack(1);
+        MessageList.GetMessageAtIndex(0).Spacecraft[0].Position[0] = -10; // [m]
+        MessageList.VisibleHistoryUpdateCount++;
+        draw();
+        CheckPoint(line, 0, Radius * Vector3.forward);
+    }
+
+    [Test]
+    public void GroundTrackUsesFirstVisibleFrameAsLocalOrigin()
+    {
+        DataManager.IsLiveSim = false;
+        LoadRecording("orbitVectorMathTestFile.bin", 10_000); // bytes
+        StartTrack(1);
+        MessageList.SetNextIndex(320, sliderMoved: true);
+        MessageList.SetNextIndex(320);
+        draw();
+        int first = MessageList.FirstMessageIndexOfPlottedMessages;
+        Assert.Greater(first, 0);
+        Assert.AreEqual(MessageList.LastMessageIndexOfPlottedMessages - first + 1, line.positionCount);
+        Assert.AreEqual(line.GetPosition(MessageList.CurrentIndex - first), track.markerSphere.transform.localPosition);
+    }
+
+    [Test]
+    public void GroundTrackMapsTiltedBodyAxesToUnity()
+    {
+        var tilted = Frame();
+        // Body axes in inertial coordinates are +Y, +Z, +X.
+        var rotation = tilted.CelestialBodies[1].Rotation;
+        rotation.Clear();
+        rotation.Add(new double[] { 0, 1, 0, 0, 0, 1, 1, 0, 0 });
+        MessageList.AddLiveMessage(Frame());
+        MessageList.AddLiveMessage(tilted);
+        StartTrack(1);
+        CheckPoint(line, 0, Radius * Vector3.right);
+        CheckPoint(line, 1, Radius * Vector3.back);
+        MessageList.SetNextIndex(0);
+        draw();
+        CheckPoint(line, 1, Radius * Vector3.up);
+    }
 }
 #endif

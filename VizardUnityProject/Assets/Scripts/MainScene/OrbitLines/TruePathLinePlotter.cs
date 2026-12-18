@@ -124,7 +124,8 @@ public class TruePathLinePlotter : MonoBehaviour
                     extraLine.GetComponent<LineRenderer>().useWorldSpace = isOrbitLine;
                     
                     if(!isOrbitLine){
-                        extraLine.transform.localPosition = Vector3.zero;
+                        // New color segments must follow an already rotated ground track.
+                        extraLine.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
                     }
                     truePathLinePieces.Add(extraLine.GetComponent<LineRenderer>());
                 }

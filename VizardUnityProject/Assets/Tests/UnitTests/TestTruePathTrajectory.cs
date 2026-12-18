@@ -658,26 +658,28 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         MessageList.SetNextIndex(live ? 3 : 167);
         AllocationAssert.NoManagedAllocations(draw);
 
-        var plotter = track.GetComponent<TruePathLinePlotter>();
-        var points = plotter.pointsToDrawOnscreen;
-        Assert.AreEqual(MessageList.TimestepsTotal, points.Length);
+        var line = track.GetComponentInChildren<LineRenderer>(true);
+        Assert.AreEqual(MessageList.TimestepsTotal, line.positionCount);
         var message = MessageList.CurrentMessage;
         var offset = OrbitVectorMath.Subtract(message.Spacecraft[0].Position.ToArray(),
             message.CelestialBodies[1].Position.ToArray());
         var expected = OrbitVectorMath.ReturnVector3(OrbitVectorMath.TransformFromBSKCStoUnity(offset)).normalized;
-        var current = points[MessageList.CurrentIndex];
-        Assert.Less(Vector3.Distance(expected, current.normalized), 1e-5f);
+        var current = line.GetPosition(MessageList.CurrentIndex);
+        Assert.Less(Vector3.Distance(expected, line.transform.TransformDirection(current).normalized), 1e-5f);
         Assert.AreEqual(current, track.markerSphere.transform.localPosition);
 
         if (live)
         {
-            var appended = points.ToArray();
+            var appended = new Vector3[line.positionCount];
+            line.GetPositions(appended);
             MessageList.VisibleHistoryUpdateCount++;
             MessageList.SetNextIndex(2);
             draw();
             MessageList.SetNextIndex(3);
             draw();
-            Assert.AreEqual(appended, plotter.pointsToDrawOnscreen);
+            var rebuilt = new Vector3[line.positionCount];
+            line.GetPositions(rebuilt);
+            Assert.AreEqual(appended, rebuilt);
         }
     }
 

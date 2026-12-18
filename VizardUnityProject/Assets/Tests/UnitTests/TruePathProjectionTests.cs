@@ -1,0 +1,194 @@
+/*
+ ISC License
+
+ Copyright (c) 2026, Autonomous Vehicle Systems Lab, University of Colorado at Boulder
+
+ Permission to use, copy, modify, and/or distribute this software for any
+ purpose with or without fee is hereby granted, provided that the above
+ copyright notice and this permission notice appear in all copies.
+
+ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+ */
+#if UNITY_INCLUDE_TESTS
+using NUnit.Framework;
+using UnityEngine;
+using VizProtobufferMessage;
+using Bodies = CelestialBodyStateUtilities;
+using Cameras = MainCameraUtilities;
+using Craft = SpacecraftStateUtilities;
+using Settings = VizardGUISettings;
+
+/// <summary>Exercise actual trajectories across the spacecraft camera's projection wall.</summary>
+public class TruePathProjectionTests : PlaybackTestFixture
+{
+    private const double Center = 1.5e11; // [m]
+    private const float Radius = 1045; // [m] spacecraft orbit about a Bennu-sized body
+    private const float Wall = 1000; // [m]
+    private GameObject root;
+    private Camera previousCamera;
+    private bool previousLive;
+    private Random.State previousRandom;
+    private PlanetController planet;
+    private TruePathOrbitLine line;
+
+    private sealed class ZoomController : MainCameraMovementController
+    {
+        public void PlaceCamera(float range)
+        {
+            cameraRigTransform = transform;
+            Cameras.TrueCameraDistanceToTargetMeters = 0;
+            CalculateCameraPositionForSpacecraftLocal(range, transform.forward);
+        }
+    }
+
+    private static void ResetScene()
+    {
+        Cameras.ResetMainCameraUtilities();
+        Craft.ResetSpacecraftStateUtilities();
+        Bodies.ResetCelestialBodyStateUtilities();
+        Settings.ResetVizardGUISettings();
+    }
+
+    private static void AddFrame(double x, double y)
+    {
+        MessageList.AddLiveMessage(new VizMessage
+        {
+            CurrentTime = new VizMessage.Types.TimeStamp { FrameNumber = MessageList.TimestepsTotal + 1 },
+            CelestialBodies =
+            {
+                new VizMessage.Types.CelestialBody
+                {
+                    BodyName = "earth", Position = { Center, 0, 0 }, Velocity = { 0, 0, 0 },
+                    Rotation = { 1, 0, 0, 0, 1, 0, 0, 0, 1 }
+                }
+            },
+            Spacecraft =
+            {
+                new VizMessage.Types.Spacecraft { Position = { Center + x, y, 0 }, Velocity = { 0, 0.05, 0 } },
+                new VizMessage.Types.Spacecraft { Position = { Center + 2000, 0, 0 }, Velocity = { 0, 0.05, 0 } }
+            }
+        });
+    }
+
+    [SetUp]
+    public void SetUpTrajectory()
+    {
+        previousCamera = Cameras.MainCamera;
+        previousLive = DataManager.IsLiveSim;
+        previousRandom = Random.state;
+        ResetScene();
+        DataManager.IsLiveSim = true;
+        AddFrame(-Radius, 0);
+        AddFrame(Radius, 30); // [m]
+        AddFrame(Radius, 0);
+        MessageList.SetNextIndex(2);
+
+        root = new GameObject("Actual orbit test");
+        var camera = root.AddComponent<Camera>();
+        camera.tag = "MainCamera";
+        Cameras.MainCamera = camera;
+        Cameras.CameraInUnitTestMode = false;
+        Bodies.SunIndex = -1;
+        var template = Resources.Load<GameObject>("Prefabs/CelestialBodyTemplate");
+        planet = Object.Instantiate(template, root.transform).GetComponent<PlanetController>();
+        planet.gameObject.SetActive(false);
+        planet.InitializeCelestialBody(0, "earth", isCustom: false, inTestMode: true);
+        planet.planetRadius = 282.5f; // [m]
+        Bodies.IndexToBodyDictionary[0] = planet.name;
+        camera.enabled = false;
+
+        for (int i = 0; i < 2; i++)
+        {
+            var craft = new GameObject($"Spacecraft {i}");
+            craft.transform.SetParent(root.transform);
+            var controller = craft.AddComponent<SpacecraftController>();
+            controller.spacecraftIndex = i;
+            controller.spacecraftParentBodyIndex = 0;
+            Craft.SpacecraftList.Add(craft);
+        }
+        Bodies.ViewIsLocal = Bodies.ViewIsSpacecraftLocal = true;
+        Cameras.CameraTarget = Craft.SpacecraftList[0];
+        Cameras.CameraTargetName = Cameras.CameraTarget.name;
+        Cameras.CameraTargetIndex = 0;
+        Cameras.CameraTargetIsSpacecraftOrEffector = true;
+        Settings.TruePathLinesVisible = true;
+        Settings.ChiefSpacecraftIndex = 1;
+        Settings.FixedBodyIsSpacecraft = false;
+        Settings.FixedBodyIndex = Settings.RelativeBodyIndex = 0;
+        root.AddComponent<TruePathLinePlotter>();
+        line = root.AddComponent<TruePathOrbitLine>();
+        line.InitializeTruePathLine(Cameras.CameraTarget, 0, isUnitTest: true);
+    }
+
+    [TearDown]
+    public void TearDownTrajectory()
+    {
+        Object.DestroyImmediate(root);
+        ResetScene();
+        Cameras.MainCamera = previousCamera;
+        DataManager.IsLiveSim = previousLive;
+        Random.state = previousRandom;
+    }
+
+    [TestCase(5, 1, 30f, 1f)]     // body fixed, close to spacecraft
+    [TestCase(5, 1, 1000f, 1f)]   // exactly on the wall
+    [TestCase(5, 1, 1001f, 2.5f)] // clamped camera, scaled spacecraft
+    [TestCase(4, 1, 900f, 2.5f)]  // rotating frame
+    [TestCase(2, 1, 30f, 1f)]     // chief Hill frame
+    [TestCase(2, 2, 900f, 1f)]    // chief velocity frame
+    [TestCase(1, 1, 30f, 1f)]     // inertial
+    public void PreservesLocalDepthAndHidesFarArc(int mode, int relativeMode, float range, float scale)
+    {
+        Settings.TruePathLineMode = mode;
+        Settings.SpacecraftRelativeOrbitMode = relativeMode;
+        if (mode == 4)
+        {
+            // Hold the axes fixed to isolate projection from rotation of the reference frame.
+            Bodies.CenterOfMassPositions = new double[3, 3];
+            Bodies.CenterOfMassDCMs = new double[3, 9];
+            for (int i = 0; i < 3; i++)
+            {
+                Bodies.CenterOfMassPositions[i, 0] = Center;
+                Bodies.CenterOfMassDCMs[i, 0] = Bodies.CenterOfMassDCMs[i, 4] = Bodies.CenterOfMassDCMs[i, 8] = 1;
+            }
+        }
+
+        Bodies.SpacecraftLocalViewScale = scale;
+        Cameras.DistanceToProjectionWallUnityUnits = Wall * scale;
+        var camera = Cameras.MainCamera;
+        camera.transform.rotation = Quaternion.Euler(-10, 0, 0); // [deg]
+        camera.gameObject.AddComponent<ZoomController>().PlaceCamera(range);
+        planet.UpdateCelestialBody();
+        line.CallTruePathUpdate();
+
+        var eye = camera.transform.position;
+        var forward = camera.transform.forward;
+        float ratio = (float)planet.GetRatioProjectionToTrueDistanceFromCam();
+        Assert.Greater(ratio, 1, "The small body must project outward.");
+        Vector3 toTarget = range * scale * forward;
+        Vector3 expectedTarget = eye + toTarget * (range > Wall ? ratio : 1);
+        Assert.That(Vector3.Distance(line.Sample_pointToDrawOnscreen(2), expectedTarget), Is.LessThan(0.02f),
+            "The current point must stay at the spacecraft depth.");
+        if (range < Wall)
+        {
+            Vector3 nearby = 30 * scale * Vector3.right; // [Unity units]
+            Assert.That(Vector3.Distance(line.Sample_pointToDrawOnscreen(1), nearby), Is.LessThan(0.001f));
+        }
+
+        Vector3 farRay = toTarget + 2 * Radius * scale * Vector3.forward;
+        Vector3 far = line.Sample_pointToDrawOnscreen(0) - eye;
+        Vector3 center = planet.transform.position - eye;
+        float bodyRadius = planet.planetRadius * scale * ratio;
+        Assert.Less(Vector3.Cross(far.normalized, center).magnitude, bodyRadius, "The ray must cross the body.");
+        Assert.Greater(far.magnitude, center.magnitude + bodyRadius, "The far arc must lie behind the surface.");
+        Assert.That(Vector3.Distance(far, farRay * ratio), Is.LessThan(0.05f), "Projected position along the camera ray");
+    }
+}
+#endif

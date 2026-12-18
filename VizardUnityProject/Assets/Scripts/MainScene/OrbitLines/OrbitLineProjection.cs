@@ -1,0 +1,83 @@
+/*
+ ISC License
+
+ Copyright (c) 2026, Autonomous Vehicle Systems Lab, University of Colorado at Boulder
+
+ Permission to use, copy, modify, and/or distribute this software for any
+ purpose with or without fee is hereby granted, provided that the above
+ copyright notice and this permission notice appear in all copies.
+
+ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+ */
+using UnityEngine;
+
+/// <summary>Keep orbit geometry at the same apparent depth as its projected parent in spacecraft view.</summary>
+internal static class OrbitLineProjection
+{
+    // The camera rig stops at the wall. Compare both distances in Unity units.
+    private static bool CameraBeyondProjectionWall =>
+        MainCameraUtilities.TrueCameraDistanceToTargetMeters * CelestialBodyStateUtilities.SpacecraftLocalViewScale >
+        MainCameraUtilities.DistanceToProjectionWallUnityUnits;
+
+    private static double ParentProjectionRatio(int parentBodyIndex, GameObject body)
+    {
+        return parentBodyIndex == CelestialBodyStateUtilities.SunIndex
+            ? body.GetComponent<SunBuilder>().GetRatioProjectionToTrueDistanceFromCam()
+            : body.GetComponent<PlanetController>().GetRatioProjectionToTrueDistanceFromCam();
+    }
+
+    internal static void ProjectDistantVertices(int parentBodyIndex, Vector3[] points)
+    {
+        if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal || CameraBeyondProjectionWall) return;
+
+        // A nearby spacecraft can orbit a small body projected much farther away.
+        // Only an outward projection can put the body's far arc in front of it.
+        GameObject body = CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex);
+        double ratio = ParentProjectionRatio(parentBodyIndex, body);
+        if (ratio <= 1) return;
+
+        Vector3 eye = MainCameraUtilities.MainCamera.transform.position;
+        double wall = MainCameraUtilities.DistanceToProjectionWallUnityUnits;
+        double projectedDistance = (body.transform.position - eye).magnitude;
+        double trueDistance = projectedDistance / ratio;
+
+        // Leave local points at their physical depth. Move distant points along their
+        // sightlines, interpolating depth from the wall to the projected body center.
+        for (int i = 0; i < points.Length; ++i)
+        {
+            Vector3 ray = points[i] - eye;
+            double distance = ray.magnitude;
+            if (distance <= wall) continue;
+
+            double depth = distance >= trueDistance
+                ? distance * ratio
+                : wall + (distance - wall) * (projectedDistance - wall) / (trueDistance - wall);
+            points[i] = eye + ray * (float)(depth / distance);
+        }
+    }
+
+    internal static void ProjectOrigin(int parentBodyIndex, double[] origin, ref double unitsPerDistance)
+    {
+        if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal || !CameraBeyondProjectionWall) return;
+
+        GameObject body = CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex);
+        double ratio = ParentProjectionRatio(parentBodyIndex, body);
+        // Project the origin and its offsets together in double precision.
+        // Subtracting the planet's float transform would lose precision near the spacecraft.
+        double[] cameraPosition = MainCameraUtilities.GetAbsoluteMainCameraPositionInMeters();
+        double scale = CelestialBodyStateUtilities.SpacecraftLocalViewScale; // [Unity units/m]
+        Vector3 eye = MainCameraUtilities.MainCamera.transform.position;
+        for (int i = 0; i < 3; ++i)
+        {
+            origin[i] = eye[i] + (origin[i] - cameraPosition[i] * scale) * ratio;
+        }
+        unitsPerDistance *= ratio;
+    }
+}

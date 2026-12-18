@@ -117,7 +117,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 				}else{
 					splitIndex = DrawParentBodyRelativeOrbitLine();
 				}
-				ProjectDistantVertices();
+				OrbitLineProjection.ProjectDistantVertices(parentBodyIndex, pointsToPlot);
 				osculatingOrbitLinePlotter.PlotLine(pointsToPlot, splitIndex);
 			}
 		}
@@ -204,68 +204,10 @@ public class OsculatingOrbitLine : MonoBehaviour
 			? MainCameraUtilities.GetScaledObjectPositionRelToCamTgt(parentBodyIndex)
 			: OrbitVectorMath.ScaleVector(parentPosition, 1.0 / currentScale);
 		double unitsPerKm = 1000.0 / currentScale;
-		ApplySpacecraftProjection(parent, ref unitsPerKm);
+		OrbitLineProjection.ProjectOrigin(parentBodyIndex, parent, ref unitsPerKm);
 		Camera camera = CelestialBodyStateUtilities.ViewIsSpacecraftLocal ? MainCameraUtilities.MainCamera : null;
 		return sampler.Sample(OE, parent, unitsPerKm, pastOrbitDegreeRangeRadians, futureOrbitDegreeRangeRadians,
 			segmentCount, camera, ref pointsToPlot);
-	}
-
-	// The camera rig stops at the wall. Compare both distances in Unity units.
-	private static bool CameraBeyondProjectionWall =>
-		MainCameraUtilities.TrueCameraDistanceToTargetMeters * CelestialBodyStateUtilities.SpacecraftLocalViewScale >
-		MainCameraUtilities.DistanceToProjectionWallUnityUnits;
-
-	private double ParentProjectionRatio(GameObject body)
-	{
-		return parentBodyIndex == CelestialBodyStateUtilities.SunIndex
-			? body.GetComponent<SunBuilder>().GetRatioProjectionToTrueDistanceFromCam()
-			: body.GetComponent<PlanetController>().GetRatioProjectionToTrueDistanceFromCam();
-	}
-
-	private void ProjectDistantVertices()
-	{
-		if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal || CameraBeyondProjectionWall) return;
-
-		// A nearby spacecraft can orbit a small body projected much farther away.
-		// Only an outward projection can put the body's far arc in front of it.
-		GameObject body = CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex);
-		double ratio = ParentProjectionRatio(body);
-		if (ratio <= 1) return;
-
-		Vector3 eye = MainCameraUtilities.MainCamera.transform.position;
-		double wall = MainCameraUtilities.DistanceToProjectionWallUnityUnits;
-		double projectedDistance = (body.transform.position - eye).magnitude;
-		double trueDistance = projectedDistance / ratio;
-
-		// Leave local points at their physical depth. Move distant points along their
-		// sightlines, interpolating depth from the wall to the projected body center.
-		for (int i = 0; i < pointsToPlot.Length; ++i)
-		{
-			Vector3 ray = pointsToPlot[i] - eye;
-			double distance = ray.magnitude;
-			if (distance <= wall) continue;
-
-			double depth = distance >= trueDistance
-				? distance * ratio
-				: wall + (distance - wall) * (projectedDistance - wall) / (trueDistance - wall);
-			pointsToPlot[i] = eye + ray * (float)(depth / distance);
-		}
-	}
-
-	private void ApplySpacecraftProjection(double[] origin, ref double unitsPerKm)
-	{
-		if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal || !CameraBeyondProjectionWall) return;
-
-		double ratio = ParentProjectionRatio(CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex));
-		// Project the parent or chief and its orbit offsets together in double precision.
-		// Subtracting the planet's float transform would lose precision near the spacecraft.
-		double[] cameraPosition = MainCameraUtilities.GetAbsoluteMainCameraPositionInMeters();
-		Vector3 eye = MainCameraUtilities.MainCamera.transform.position;
-		for (int i = 0; i < 3; ++i)
-		{
-			origin[i] = eye[i] + (origin[i] - cameraPosition[i] / currentScale) * ratio;
-		}
-		unitsPerKm *= ratio;
 	}
 
 	public bool CalculateChiefSpacecraftPositionsAndVelocities(){
@@ -453,7 +395,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 		double[] chiefPosition = MainCameraUtilities.GetScaledObjectPositionRelToCamTgt(
 			VizardGUISettings.ChiefSpacecraftIndex, isSpacecraft: true);
 		double unitsPerKm = 1000.0 / currentScale;
-		ApplySpacecraftProjection(chiefPosition, ref unitsPerKm);
+		OrbitLineProjection.ProjectOrigin(parentBodyIndex, chiefPosition, ref unitsPerKm);
 
 		//TODO: Figure out why this has to be recalculated here. Execution order indicates CalculateOrbitalElements is happening first, so OE should be good, 
 		//but if it isn't recalculated here the relative line draws through chief instead of through deputy.

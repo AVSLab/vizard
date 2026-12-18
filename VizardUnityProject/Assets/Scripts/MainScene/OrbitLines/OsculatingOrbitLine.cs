@@ -117,6 +117,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 				}else{
 					splitIndex = DrawParentBodyRelativeOrbitLine();
 				}
+				ProjectDistantVertices();
 				osculatingOrbitLinePlotter.PlotLine(pointsToPlot, splitIndex);
 			}
 		}
@@ -209,20 +210,53 @@ public class OsculatingOrbitLine : MonoBehaviour
 			segmentCount, camera, ref pointsToPlot);
 	}
 
-	private void ApplySpacecraftProjection(double[] origin, ref double unitsPerKm)
+	// The camera rig stops at the wall. Compare both distances in Unity units.
+	private static bool CameraBeyondProjectionWall =>
+		MainCameraUtilities.TrueCameraDistanceToTargetMeters * CelestialBodyStateUtilities.SpacecraftLocalViewScale >
+		MainCameraUtilities.DistanceToProjectionWallUnityUnits;
+
+	private double ParentProjectionRatio(GameObject body)
 	{
-		if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal) return;
-
-		// The camera rig stops at the wall. Compare both distances in Unity units.
-		double range = MainCameraUtilities.TrueCameraDistanceToTargetMeters *
-		               CelestialBodyStateUtilities.SpacecraftLocalViewScale; // [Unity units]
-		if (range <= MainCameraUtilities.DistanceToProjectionWallUnityUnits) return;
-
-		GameObject body = CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex);
-		double ratio = parentBodyIndex == CelestialBodyStateUtilities.SunIndex
+		return parentBodyIndex == CelestialBodyStateUtilities.SunIndex
 			? body.GetComponent<SunBuilder>().GetRatioProjectionToTrueDistanceFromCam()
 			: body.GetComponent<PlanetController>().GetRatioProjectionToTrueDistanceFromCam();
+	}
 
+	private void ProjectDistantVertices()
+	{
+		if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal || CameraBeyondProjectionWall) return;
+
+		// A nearby spacecraft can orbit a small body projected much farther away.
+		// Only an outward projection can put the body's far arc in front of it.
+		GameObject body = CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex);
+		double ratio = ParentProjectionRatio(body);
+		if (ratio <= 1) return;
+
+		Vector3 eye = MainCameraUtilities.MainCamera.transform.position;
+		double wall = MainCameraUtilities.DistanceToProjectionWallUnityUnits;
+		double projectedDistance = (body.transform.position - eye).magnitude;
+		double trueDistance = projectedDistance / ratio;
+
+		// Leave local points at their physical depth. Move distant points along their
+		// sightlines, interpolating depth from the wall to the projected body center.
+		for (int i = 0; i < pointsToPlot.Length; ++i)
+		{
+			Vector3 ray = pointsToPlot[i] - eye;
+			double distance = ray.magnitude;
+			if (distance <= wall) continue;
+
+			double depth = distance >= trueDistance
+				? distance * ratio
+				: wall + (distance - wall) * (projectedDistance - wall) / (trueDistance - wall);
+			pointsToPlot[i] = eye + ray * (float)(depth / distance);
+		}
+	}
+
+	private void ApplySpacecraftProjection(double[] origin, ref double unitsPerKm)
+	{
+		if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal || !CameraBeyondProjectionWall) return;
+
+		double ratio = ParentProjectionRatio(CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex));
 		// Project the parent or chief and its orbit offsets together in double precision.
 		// Subtracting the planet's float transform would lose precision near the spacecraft.
 		double[] cameraPosition = MainCameraUtilities.GetAbsoluteMainCameraPositionInMeters();

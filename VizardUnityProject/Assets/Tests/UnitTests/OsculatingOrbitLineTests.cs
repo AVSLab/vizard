@@ -131,9 +131,10 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
     }
 
     // Equatorial orbit with periapsis on Basilisk's +X axis. In Unity, (X,Y,Z) becomes (Y,Z,-X).
-    private void AddFrame(double eccentricity = 0, double anomaly = 0, double earthX = 0)
+    private void AddFrame(double eccentricity = 0, double anomaly = 0, double earthX = 0,
+        double periapsisKm = Periapsis)
     {
-        double p = Periapsis * (1 + eccentricity); // [km]
+        double p = periapsisKm * (1 + eccentricity); // [km]
         double c = Math.Cos(anomaly);
         double s = Math.Sin(anomaly);
         double r = 1000 * p / (1 + eccentricity * c); // [m]
@@ -159,14 +160,14 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         MessageList.SetNextIndex(MessageList.TimestepsTotal - 1);
     }
 
-    private void Draw(View view, bool projectEarth = false)
+    private void Draw(View view, PlanetController planet = null)
     {
         Bodies.ViewIsLocal = view != View.SolarSystem;
         Bodies.ViewIsSpacecraftLocal = view == View.Spacecraft;
         Cameras.CameraTargetIsSpacecraftOrEffector = view == View.Spacecraft;
         Cameras.CameraTarget = view == View.Spacecraft ? orbit.gameObject : earth;
         Cameras.CameraTargetName = Cameras.CameraTarget.name;
-        if (projectEarth) ProjectEarth();
+        if (planet != null) planet.UpdateCelestialBody();
 
         orbit.SendMessage("Update", SendMessageOptions.RequireReceiver);
         Assert.IsTrue(past.enabled && past.gameObject.activeInHierarchy);
@@ -243,14 +244,15 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         Cameras.DistanceToProjectionWallUnityUnits = wallRange * scale; // [Unity units]
         camera.farClipPlane *= (float)scale;
         camera.gameObject.AddComponent<ZoomController>().PlaceCamera(rangeMeters);
-        Draw(View.Spacecraft, projectEarth: true);
+        var planet = CreatePlanet();
+        Draw(View.Spacecraft, planet);
+        Assert.That(planet.GetRatioProjectionToTrueDistanceFromCam(), Is.GreaterThan(0).And.LessThan(1));
         CheckProjectedArc(expected);
 
         // Both orbit modes must meet at the spacecraft, including its projected depth.
         double depth = rangeMeters * scale; // [Unity units]
         if (rangeMeters > wallRange)
         {
-            var planet = Bodies.CelestialBodiesList[0].GetComponent<PlanetController>();
             depth *= planet.GetRatioProjectionToTrueDistanceFromCam();
         }
         CheckSpacecraftAnchor(depth);
@@ -262,6 +264,90 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         Settings.SpacecraftRelativeOsculatingOrbits = true;
         Draw(View.Spacecraft);
         CheckSpacecraftAnchor(depth);
+    }
+
+    [TestCase(1.0, 30f)]
+    [TestCase(1.0, 999f)]
+    [TestCase(1.0, 1000f)]
+    [TestCase(1.0, 1001f)]
+    [TestCase(2.5, 30f)]
+    public void ProjectedSmallBodyOccludesBothFarArcs(double scale, float rangeMeters)
+    {
+        // Use the fixture's gravity with the geometry of the Bennu arrival orbit.
+        const double orbitRadius = 1045; // [m]
+        const double wallRange = 1000; // [m]
+        AddFrame(periapsisKm: orbitRadius / 1000);
+        var planet = CreatePlanet();
+        planet.planetRadius = 282.5f; // [m]
+        Bodies.SpacecraftLocalViewScale = scale;
+        Cameras.DistanceToProjectionWallUnityUnits = wallRange * scale; // [Unity units]
+        camera.transform.rotation = Quaternion.Euler(-14, 0, 0); // [deg]
+        camera.gameObject.AddComponent<ZoomController>().PlaceCamera(rangeMeters);
+        Draw(View.Spacecraft, planet);
+
+        double ratio = planet.GetRatioProjectionToTrueDistanceFromCam();
+        Assert.Greater(ratio, 1, "The body must be projected farther away than its physical position.");
+        CheckSpacecraftAnchor(rangeMeters * scale * (rangeMeters > wallRange ? ratio : 1));
+
+        // The opposite point must stay on its true sightline, behind the projected body.
+        Vector3 eye = camera.transform.position;
+        Vector3 center = planet.transform.position - eye;
+        float radius = planet.transform.localScale.x;
+        Vector3 opposite = rangeMeters * camera.transform.forward + (float)(2 * orbitRadius) * Vector3.forward;
+        Vector2 expected = VisiblePixel(eye + opposite * (float)scale);
+        foreach (Vector3 far in new[] { past.GetPosition(0), future.GetPosition(future.positionCount - 1) })
+        {
+            Assert.Less(Vector2.Distance(expected, VisiblePixel(far)), 0.5f, "Far arc offset in pixels");
+            Vector3 ray = (far - eye).normalized;
+            Assert.Less(Vector3.Cross(ray, center).magnitude, radius, "Sightline must intersect the body.");
+            Assert.Greater((far - eye).magnitude, Vector3.Dot(ray, center) + radius,
+                "Far arc must lie behind the body.");
+        }
+    }
+
+    [Test]
+    public void SmallBodyProjectionPreservesLocalDepthAndOrderingAcrossWall()
+    {
+        const float range = 900; // [m]
+        const float scale = 2.5f; // [Unity units/m]
+        AddFrame(periapsisKm: 1.045); // [km]
+        Bodies.SpacecraftLocalViewScale = scale;
+        Cameras.DistanceToProjectionWallUnityUnits = 1000 * scale; // [Unity units]
+        camera.gameObject.AddComponent<ZoomController>().PlaceCamera(range);
+
+        // Record the physical arc before the body is projected. Looking radially
+        // inward, distance from the camera increases from the spacecraft to the opposite point.
+        Draw(View.Spacecraft);
+        var original = new Vector3[future.positionCount];
+        future.GetPositions(original);
+        var planet = CreatePlanet();
+        planet.planetRadius = 282.5f; // [m]
+        Draw(View.Spacecraft, planet);
+
+        Vector3 eye = camera.transform.position;
+        float projectedCenter = Vector3.Distance(eye, planet.transform.position);
+        double trueCenter = projectedCenter / planet.GetRatioProjectionToTrueDistanceFromCam();
+        Assert.AreEqual(original.Length, future.positionCount);
+        int intermediate = 0;
+        float previous = 0; // [Unity units]
+        for (int i = 0; i < original.Length; ++i)
+        {
+            Vector3 point = future.GetPosition(i);
+            float distance = Vector3.Distance(eye, original[i]);
+            float depth = Vector3.Distance(eye, point);
+            Assert.Greater(depth, previous, "Depth must increase along the receding arc.");
+            previous = depth;
+            if (distance <= Cameras.DistanceToProjectionWallUnityUnits)
+            {
+                Assert.AreEqual(original[i], point, "Local vertices must stay at physical depth.");
+            }
+            else if (distance < trueCenter)
+            {
+                ++intermediate;
+                Assert.That(depth, Is.GreaterThan(distance).And.LessThan(projectedCenter));
+            }
+        }
+        Assert.Greater(intermediate, 0, "The arc must sample the transition beyond the wall.");
     }
 
     private void CheckSpacecraftAnchor(double depth)
@@ -294,7 +380,7 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         Assert.Less(worstError, 0.5f, "Maximum projected error in pixels");
     }
 
-    private void ProjectEarth()
+    private PlanetController CreatePlanet()
     {
         // Initialize the real planet separately from the stationary test root.
         Bodies.CelestialBodiesList.Clear();
@@ -305,8 +391,7 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         camera.enabled = true;
         planet.InitializeCelestialBody(0, "earth", isCustom: false, inTestMode: true);
         camera.enabled = false;
-        planet.UpdateCelestialBody();
-        Assert.That(planet.GetRatioProjectionToTrueDistanceFromCam(), Is.GreaterThan(0).And.LessThan(1));
+        return planet;
     }
 
     private static Vector3 CirclePoint(double angle)

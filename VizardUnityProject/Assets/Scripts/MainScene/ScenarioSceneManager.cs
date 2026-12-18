@@ -61,7 +61,9 @@ public class ScenarioSceneManager : MonoBehaviour
 	private GameObject worldCenterObject; //Parent to main camera in -NoDisplay Mode
 	private OpNavMainCameraController opNavCameraController; //Controls main camera in -NoDisplay mode
 
-
+	private const double AtmosphereTimeoutSeconds = 5.0; // [s] From the first pending OpNav capture.
+	private double? atmosphereWaitStart;
+	private bool opNavAtmospheresReady;
 
 /// <summary>
 /// Monodevelop method called before all Start methods
@@ -150,11 +152,7 @@ public class ScenarioSceneManager : MonoBehaviour
 			{
 				if (AtomicImageBuffer.IsRequestPending)
 				{
-					string spacecraftName = CameraMessageUtilities.GetCameraParentName(AtomicImageBuffer.CameraID);
-					opNavCameraController.SetSpacecraftAsWorldCenterTarget_NoDisplayMode(spacecraftName);
-					celestialBodyFactory.UpdateCelestialBodies();
-					spacecraftFactory.UpdateAllSpacecraft();
-					opNavCameraController.UpdateCameraAndCaptureImage();
+					TryCaptureOpNavImage(Time.realtimeSinceStartupAsDouble);
 				}
 			}
 		}
@@ -172,6 +170,37 @@ public class ScenarioSceneManager : MonoBehaviour
 			}
 		}
 	}
+
+	// Leave the request pending so Addressables can finish on the Unity main thread.
+	internal void TryCaptureOpNavImage(double now)
+	{
+		if (!opNavAtmospheresReady && VizardGUISettings.UseAtmosphereShaderIfAvailable)
+		{
+			atmosphereWaitStart ??= now;
+			bool timedOut = now - atmosphereWaitStart.Value >= AtmosphereTimeoutSeconds;
+			foreach (GameObject body in CelestialBodyStateUtilities.CelestialBodiesList)
+			{
+				if (body && body.TryGetComponent<PlanetController>(out var planet) &&
+				    planet.WaitForOpNavAtmosphere(timedOut))
+				{
+					return;
+				}
+			}
+			opNavAtmospheresReady = true;
+		}
+
+		CaptureOpNavImage();
+	}
+
+	internal virtual void CaptureOpNavImage()
+	{
+		string spacecraftName = CameraMessageUtilities.GetCameraParentName(AtomicImageBuffer.CameraID);
+		opNavCameraController.SetSpacecraftAsWorldCenterTarget_NoDisplayMode(spacecraftName);
+		celestialBodyFactory.UpdateCelestialBodies();
+		spacecraftFactory.UpdateAllSpacecraft();
+		opNavCameraController.UpdateCameraAndCaptureImage();
+	}
+
 	private void OnDestroy ()
 	{
 		PersistentUserSettings.WritePersistentSettings();

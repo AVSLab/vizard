@@ -146,59 +146,59 @@ public static class CelestialBodyStateUtilities{
         return "";
     }
     
-    private static string[] planetsUsingAtmosphereShader = {"earth", "venus", "mars"};
+    private static readonly string[] planetsUsingAtmosphereShader = { "earth", "venus", "mars" };
+    private static readonly HashSet<string> pendingAtmospheres = new HashSet<string>();
+
+    internal static bool AtmosphereLoadPending(string bodyKey)
+    {
+        return pendingAtmospheres.Contains(bodyKey) ||
+               (GoodEnoughAddressables.CatalogsLoading && planetsUsingAtmosphereShader.Contains(bodyKey));
+    }
 
     public static void LoadAllAtmosphereMaterials()
     {
+        if (!GoodEnoughAddressables.AllRemoteCatalogsLoaded) return;
 
-        if (GoodEnoughAddressables.AllRemoteCatalogsLoaded)
+        foreach (string bodyKey in planetsUsingAtmosphereShader)
         {
-            foreach (string bodyKey in planetsUsingAtmosphereShader)
+            if (pendingAtmospheres.Contains(bodyKey) || AtmosphereMaterialAvailable(bodyKey)) continue;
+            string materialKey = $"Mesh_{bodyKey}Material_HD";
+            if (!RemoteModelKeyValid(materialKey))
             {
-                string materialKey = "Mesh_" + bodyKey + "Material_HD";
-                if (RemoteModelKeyValid(materialKey))
-                {
-                    AsyncOperationHandle<Material> matHandle = Addressables.LoadAssetAsync<Material>(materialKey);
-                    matHandle.Completed += AtmosphereMatHandleLoaded;
-                }
-                else
-                {
-                    string errMsg = $"Celestial body material key: {materialKey} not found in Addressables bundles.";
-                    VizardGUISettings.UpdateErrorMessages(errMsg);
-                }
+                VizardGUISettings.UpdateErrorMessages($"Celestial body material key: {materialKey} not found in Addressables bundles.");
+                continue;
             }
+
+            var handle = Addressables.LoadAssetAsync<Material>(materialKey);
+            pendingAtmospheres.Add(bodyKey);
+            handle.Completed += operation => AtmosphereMatHandleLoaded(bodyKey, operation);
         }
     }
 
-    private static void AtmosphereMatHandleLoaded(AsyncOperationHandle<Material> operation)
+    private static void AtmosphereMatHandleLoaded(string bodyKey, AsyncOperationHandle<Material> operation)
     {
-        if (operation.Status == AsyncOperationStatus.Succeeded)
+        pendingAtmospheres.Remove(bodyKey);
+        if (operation.Status != AsyncOperationStatus.Succeeded || !operation.Result)
         {
-            Material newMaterial = GameObject.Instantiate(operation.Result);
-            foreach (string planetName in planetsUsingAtmosphereShader)
+            Addressables.Release(operation);
+            Debug.LogWarning($"Loading HD material for {bodyKey} failed. Using the standard material.");
+            return;
+        }
+
+        Material newMaterial = GameObject.Instantiate(operation.Result);
+        AtmosphereMaterials[bodyKey] = newMaterial;
+        // Playback can create planets before their optional HD materials finish loading.
+        foreach (GameObject body in CelestialBodiesList)
+        {
+            if (body && body.TryGetComponent<PlanetController>(out var planet) &&
+                planet.bodyDictionaryKey == bodyKey)
             {
-                if (newMaterial.name.Contains(planetName))
-                {
-                    AtmosphereMaterials[planetName] = newMaterial;
-                    // Playback can create planets before their optional HD materials finish loading.
-                    foreach (GameObject body in CelestialBodiesList)
-                    {
-                        if (body && body.TryGetComponent<PlanetController>(out var planet) &&
-                            planet.bodyDictionaryKey == planetName)
-                        {
-                            planet.OnAtmosphereMaterialLoaded(newMaterial);
-                        }
-                    }
-                    Debug.Log(newMaterial.name);
-                    return;
-                }
+                planet.OnAtmosphereMaterialLoaded(newMaterial);
             }
         }
-        else
-        {
-            Debug.Log("Loading material failed.");
-        }
+        Debug.Log(newMaterial.name);
     }
+
     public static Material AtmosphereMaterialAvailable(string bodyKey)
     {
         if (AtmosphereMaterials.ContainsKey(bodyKey))

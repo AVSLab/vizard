@@ -23,6 +23,7 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
 using UnityEngine.AddressableAssets.ResourceLocators;
+using UnityEngine.ResourceManagement;
 using UnityEngine.ResourceManagement.ResourceLocations;
 using UnityEngine.ResourceManagement.ResourceProviders;
 using VizProtobufferMessage;
@@ -34,6 +35,14 @@ using Bodies = CelestialBodyStateUtilities;
 /// </summary>
 public class AtmosphereLoadingTests
 {
+    private sealed class OpNavScene : ScenarioSceneManager
+    {
+        public int Captures;
+        internal override void CaptureOpNavImage() => Captures++;
+    }
+
+    private OpNavScene scene;
+
     private static readonly string[] Planets = { "earth", "mars", "venus" };
 
     // Addressables caches providers by ID across test cases. Keep the same provider for all requests.
@@ -89,7 +98,7 @@ public class AtmosphereLoadingTests
     }
 
     [SetUp]
-    public void StartLoads()
+    public void SetUp()
     {
         previousCache = Cache.GetValue(null);
         previousFirstMessage = FirstMessage.GetValue(null);
@@ -107,6 +116,13 @@ public class AtmosphereLoadingTests
         GoodEnoughAddressables.AllRemoteCatalogsLoaded = true;
         VizardGUISettings.UseAtmosphereShaderIfAvailable = true;
 
+        var root = new GameObject("OpNav scene");
+        root.SetActive(false); // Skip scene setup and drive the capture request explicitly.
+        scene = root.AddComponent<OpNavScene>();
+    }
+
+    private static void StartLoads()
+    {
         Bodies.LoadAllAtmosphereMaterials();
         Assert.That(Provider.Pending.Keys, Is.EquivalentTo(System.Array.ConvertAll(Planets, Key)));
     }
@@ -116,6 +132,7 @@ public class AtmosphereLoadingTests
     {
         try
         {
+            if (scene) Object.DestroyImmediate(scene.gameObject);
             foreach (GameObject body in Bodies.CelestialBodiesList)
             {
                 foreach (var helper in body.GetComponentsInChildren<AtmosphereShaderHelper>(true))
@@ -206,8 +223,162 @@ public class AtmosphereLoadingTests
     [TestCase("earth")]
     [TestCase("mars")]
     [TestCase("venus")]
+    public void FirstOpNavCaptureWaitsOnlyForTheSelectedAtmosphere(string name)
+    {
+        StartLoads();
+        CreatePlanet(name == "earth" ? "mars" : "earth");
+        var planet = CreatePlanet(name);
+        Select(planet);
+
+        scene.TryCaptureOpNavImage(100);
+        Assert.That(scene.Captures, Is.Zero);
+        Complete(name);
+        AssertAtmosphere(planet);
+
+        scene.TryCaptureOpNavImage(100.5);
+        Assert.That(scene.Captures, Is.EqualTo(1), "Unrelated materials must not delay the camera.");
+    }
+
+    [Test]
+    public void OpNavWaitsThroughCatalogDiscoveryAndMaterialLoading()
+    {
+        var loading = typeof(GoodEnoughAddressables).GetProperty("CatalogsLoading",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        var mars = CreatePlanet("mars");
+        Select(mars);
+        GoodEnoughAddressables.AllRemoteCatalogsLoaded = false;
+        bool previousLoading = GoodEnoughAddressables.CatalogsLoading;
+        loading.SetValue(null, true);
+        try
+        {
+            scene.TryCaptureOpNavImage(0);
+            Assert.That(scene.Captures, Is.Zero);
+        }
+        finally
+        {
+            loading.SetValue(null, previousLoading);
+        }
+
+        GoodEnoughAddressables.AllRemoteCatalogsLoaded = true;
+        StartLoads();
+        scene.TryCaptureOpNavImage(1);
+        Assert.That(scene.Captures, Is.Zero);
+        Complete("mars");
+        scene.TryCaptureOpNavImage(2);
+        Assert.That(scene.Captures, Is.EqualTo(1));
+        AssertAtmosphere(mars);
+    }
+
+    [Test]
+    public void OpNavProjectsTheLoadedAtmosphereBeforeTheNextPhysicsTick()
+    {
+        bool previousNoDisplay = DataManager.InNoDisplayMode;
+        try
+        {
+            DataManager.InNoDisplayMode = true;
+            MessageList.ResetForTests();
+            MessageList.AddMessage(0, new VizMessage
+            {
+                CurrentTime = new VizMessage.Types.TimeStamp { SimTimeElapsed = 60e9 } // [ns]
+            });
+            StartLoads();
+            var mars = CreatePlanet("mars");
+            Select(mars);
+            Complete("mars");
+
+            var material = RenderedMaterial(mars);
+            foreach (float radius in new[] { 25f, 40f }) // [Unity units]
+            {
+                mars.transform.position = Vector3.forward * (radius * 3);
+                mars.SetScale(radius);
+                Assert.That((Vector3)material.GetVector("v3Translate"), Is.EqualTo(mars.transform.position));
+                Assert.That(material.GetFloat("fInnerRadius"), Is.EqualTo(radius));
+                Assert.That(material.GetFloat("fOuterRadius"),
+                    Is.EqualTo(radius * Bodies.BodySpecificAtmosphereSettings["mars"][6]).Within(1e-4f));
+                Assert.That(material.GetFloat("_CloudOffset"), Is.Positive);
+            }
+        }
+        finally
+        {
+            MessageList.ResetForTests();
+            DataManager.InNoDisplayMode = previousNoDisplay;
+        }
+    }
+
+    [Test]
+    public void OpNavWithoutCatalogCapturesImmediately()
+    {
+        GoodEnoughAddressables.AllRemoteCatalogsLoaded = false;
+        var mars = CreatePlanet("mars");
+        Select(mars);
+
+        scene.TryCaptureOpNavImage(0);
+
+        Assert.That(scene.Captures, Is.EqualTo(1));
+        AssertStandard(mars);
+    }
+
+    [Test]
+    public void FailedAtmosphereLoadReleasesThePendingOpNavCapture()
+    {
+        StartLoads();
+        var mars = CreatePlanet("mars");
+        Select(mars);
+        scene.TryCaptureOpNavImage(0);
+        Assert.That(scene.Captures, Is.Zero);
+
+        string key = Key("mars");
+        ProvideHandle handle = Provider.Pending[key];
+        Provider.Pending.Remove(key);
+        var failure = new System.InvalidOperationException("Simulated missing atmosphere bundle");
+        var previous = ResourceManager.ExceptionHandler;
+        try
+        {
+            ResourceManager.ExceptionHandler = (operation, error) =>
+            {
+                if (error != failure) previous?.Invoke(operation, error);
+            };
+            handle.Complete<Material>(null, false, failure);
+            // Addressables defers failed completions until its next update.
+            var tick = Addressables.ResourceManager.CreateCompletedOperation(true, null);
+            tick.WaitForCompletion();
+            Addressables.Release(tick);
+        }
+        finally
+        {
+            ResourceManager.ExceptionHandler = previous;
+        }
+
+        scene.TryCaptureOpNavImage(0.1);
+        Assert.That(scene.Captures, Is.EqualTo(1));
+        AssertStandard(mars);
+    }
+
+    [Test]
+    public void OpNavTimeoutKeepsTheStandardMaterialForLaterExposures()
+    {
+        StartLoads();
+        var mars = CreatePlanet("mars");
+        Select(mars);
+        scene.TryCaptureOpNavImage(20);
+        scene.TryCaptureOpNavImage(24.9);
+        Assert.That(scene.Captures, Is.Zero);
+
+        scene.TryCaptureOpNavImage(25);
+        Assert.That(scene.Captures, Is.EqualTo(1));
+        Complete("mars");
+        scene.TryCaptureOpNavImage(26);
+
+        Assert.That(scene.Captures, Is.EqualTo(2));
+        AssertStandard(mars);
+    }
+
+    [TestCase("earth")]
+    [TestCase("mars")]
+    [TestCase("venus")]
     public void MaterialArrivingAfterSelectionUpgradesExistingPlanet(string name)
     {
+        StartLoads();
         var planet = CreatePlanet(name);
         Select(planet);
         AssertStandard(planet);
@@ -222,16 +393,20 @@ public class AtmosphereLoadingTests
     [TestCase("venus")]
     public void MaterialReadyBeforePlanetCreationIsUsedOnSelection(string name)
     {
+        StartLoads();
         Complete(name);
         var planet = CreatePlanet(name);
         Select(planet);
 
+        scene.TryCaptureOpNavImage(0);
+        Assert.That(scene.Captures, Is.EqualTo(1));
         AssertAtmosphere(planet);
     }
 
     [Test]
     public void SwitchingTargetsDuringLoadingOnlyEnablesTheNewTarget()
     {
+        StartLoads();
         var earth = CreatePlanet("earth");
         var mars = CreatePlanet("mars");
         Select(earth);
@@ -248,6 +423,7 @@ public class AtmosphereLoadingTests
     [Test]
     public void EnteringSolarSystemViewDuringLoadingDefersAtmosphereUntilReselection()
     {
+        StartLoads();
         var planet = CreatePlanet("venus");
         Select(planet);
         MainCameraUtilities.SolarSystemViewRequested();
@@ -263,6 +439,7 @@ public class AtmosphereLoadingTests
     [Test]
     public void LateMaterialForSpacecraftParentPreservesPausedPlayback()
     {
+        StartLoads();
         var earth = CreatePlanet("earth");
         var spacecraft = Object.Instantiate(Resources.Load<GameObject>("Prefabs/basiliskSpacecraftTemplate"),
             earth.transform);
@@ -296,9 +473,12 @@ public class AtmosphereLoadingTests
     [Test]
     public void DisabledAtmospheresKeepTheStandardMaterial()
     {
+        StartLoads();
         VizardGUISettings.UseAtmosphereShaderIfAvailable = false;
         var planet = CreatePlanet("earth");
         Select(planet);
+        scene.TryCaptureOpNavImage(0);
+        Assert.That(scene.Captures, Is.EqualTo(1));
         Complete("earth");
 
         AssertStandard(planet);
@@ -307,12 +487,15 @@ public class AtmosphereLoadingTests
     [Test]
     public void ExcessiveEllipticityRejectsLateAtmospheres()
     {
+        StartLoads();
         string previousConsole = VizardGUISettings.ConsoleMsgText;
         try
         {
             var planet = CreatePlanet("venus");
             planet.ellipticity = 0.02f; // Above the supported flattening of 0.01.
             Select(planet);
+            scene.TryCaptureOpNavImage(0);
+            Assert.That(scene.Captures, Is.EqualTo(1));
             Complete("venus");
 
             AssertStandard(planet);
@@ -326,12 +509,15 @@ public class AtmosphereLoadingTests
     [Test]
     public void LateMaterialDoesNotReplaceACustomModelTexture()
     {
+        StartLoads();
         var planet = CreatePlanet("mars");
         Select(planet);
         var replacement = GameObject.CreatePrimitive(PrimitiveType.Sphere);
         var customMaterial = Resources.Load<Material>("Materials/CelestialBodies/Mesh_moonMaterial");
         replacement.GetComponent<Renderer>().sharedMaterial = customMaterial;
         planet.FinalizeAppliedModel(replacement, true);
+        scene.TryCaptureOpNavImage(0);
+        Assert.That(scene.Captures, Is.EqualTo(1));
 
         Complete("mars");
         Select(planet);

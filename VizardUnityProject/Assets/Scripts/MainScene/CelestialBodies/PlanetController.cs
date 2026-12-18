@@ -311,9 +311,16 @@ public class PlanetController : MonoBehaviour {
         return (float) desiredScale;			
     }
 
-    private void SetScale(float newRadius){
+    internal void SetScale(float newRadius){
         transform.localScale = new Vector3 (newRadius, newRadius, newRadius);
         if (atmosphereMatAvailable && atmosphereRequested){
+            // OpNav may render in this update, before the next physics tick refreshes the shader.
+            if (inNoDisplayMode && planetModel.TryGetComponent<AtmosphereShaderHelper>(out var helper))
+            {
+                helper.RefreshAtmosphere();
+                return;
+            }
+
             try
             {
                 planetModel.GetComponent<MeshRenderer>().material.SetFloat("fInnerRadius", newRadius);
@@ -682,6 +689,22 @@ public class PlanetController : MonoBehaviour {
                 }
             }
         }
+    }
+
+    internal bool WaitForOpNavAtmosphere(bool timedOut)
+    {
+        if (!waitingForAtmosphereMaterial || !atmosphereRequested || !planetModel ||
+            ellipticity > 0.01f || !CelestialBodyStateUtilities.AtmosphereLoadPending(bodyDictionaryKey))
+        {
+            return false;
+        }
+
+        if (!timedOut) return true;
+
+        // Keep this model on the standard material if a late callback arrives after capture.
+        waitingForAtmosphereMaterial = false;
+        Debug.LogWarning($"Timed out loading the HD atmosphere for {name}. Using the standard material for this run.");
+        return false;
     }
 
     internal void OnAtmosphereMaterialLoaded(Material material)

@@ -43,6 +43,10 @@ public static class MessageList
 
     private static ConcurrentDictionary<int, VizMessage> messages = new ConcurrentDictionary<int, VizMessage>();
 
+    // One snapshot per selected body, shared by all actual ground tracks in this buffer.
+    private static readonly Dictionary<int, (int version, int first, GroundTrackFrame[] frames)> groundTrackHistories =
+        new Dictionary<int, (int, int, GroundTrackFrame[])>();
+
     private static List<long> messageFilePositions = new List<long>();
 
     private static int bufferStartIndex = -1;
@@ -233,7 +237,7 @@ public static class MessageList
         {
             ResetMessageListVariables();
             InBufferLoad = true;
-            messages.Clear();
+            ClearBuffer();
             messageFilePositions = new List<long>();
             timestepsTotal = 0;
             
@@ -362,7 +366,7 @@ public static class MessageList
             int messageIndexAtCurrentFilePosition = messageFilePositionIndex * countToNextMessagePositionIndex;
             int desiredIndex = targetIndex;
             tempHoldMessage = messages[CurrentIndex].Clone();
-            messages.Clear();
+            ClearBuffer();
             bool firstFwdMsg = true;
             int messageReadAttempt = 0;
             long currentBufferSize = 0;
@@ -419,10 +423,17 @@ public static class MessageList
         get { return messages.Count; }
     }
 
+    private static void ClearBuffer()
+    {
+        // Snapshots reference the spacecraft rows in the buffer.
+        groundTrackHistories.Clear();
+        messages.Clear();
+    }
+
     public static void ClearMessages()
     {
         timestepsTotal = 0;
-        messages.Clear();
+        ClearBuffer();
     }
 
     public static void SaveMessages(string filename)
@@ -648,6 +659,22 @@ public static class MessageList
         return countToNextMessagePositionIndex;
     }
 
+    internal static GroundTrackFrame[] GetGroundTrackFrames(int bodyIndex, int first, int last, int version)
+    {
+        int count = last - first + 1;
+        groundTrackHistories.TryGetValue(bodyIndex, out var history);
+        var frames = history.frames;
+        if (frames == null || frames.Length != count)
+            frames = new GroundTrackFrame[count];
+        else if (history.version == version && history.first == first)
+            return frames;
+
+        for (int i = 0; i < count; i++)
+            frames[i] = new GroundTrackFrame(messages[first + i], bodyIndex);
+        groundTrackHistories[bodyIndex] = (version, first, frames);
+        return frames;
+    }
+
     public static VizMessage GetMessageAtIndex(int desiredIndex)
     {
         if (messages.ContainsKey(desiredIndex))
@@ -720,7 +747,11 @@ public static class MessageList
             }
             Debug.LogFormat("There were {0} messages and now there are {1} messages", timestepsTotal, messages.Count);
             // Compression replaces existing rows even if new live samples restore the old count before drawing.
-            if (newIndex < timestepsTotal) VisibleHistoryUpdateCount++;
+            if (newIndex < timestepsTotal)
+            {
+                groundTrackHistories.Clear();
+                VisibleHistoryUpdateCount++;
+            }
             timestepsTotal = newIndex;
             SetVisibleHistoryRanges();
             SetNextIndex(timestepsTotal);

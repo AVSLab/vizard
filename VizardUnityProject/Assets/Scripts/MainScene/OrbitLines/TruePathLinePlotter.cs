@@ -116,9 +116,27 @@ public class TruePathLinePlotter : MonoBehaviour
         }
     }
 
+    private bool hasGroundTrackColor;
+    private (int red, int green, int blue, int alpha) lastGroundTrackColor;
+
     internal bool RecordGroundTrackColor(int index, VizMessage.Types.Spacecraft craft)
     {
         int count = lineColors.Count;
+        // Missing components inherit the previous color. Repeated RGB and opaque RGBA are equivalent.
+        var components = craft.GroundTrackLineColor;
+        if (count == 0) hasGroundTrackColor = false;
+        if (components.Count < 3)
+        {
+            if (count > 0) return false;
+        }
+        else
+        {
+            var rgba = (components[0], components[1], components[2], components.Count >= 4 ? components[3] : 255);
+            if (hasGroundTrackColor && rgba == lastGroundTrackColor) return false;
+            lastGroundTrackColor = rgba;
+            hasGroundTrackColor = true;
+        }
+
         Color previous = count == 0 ? defaultTruePathColor : lineColors[count - 1];
         Color color = SpacecraftStateUtilities.GetGroundTrackColorFromMessage(craft, previous);
         if (count > 0 && color == previous) return false;

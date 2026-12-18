@@ -17,7 +17,6 @@ public class GroundTrackTruePath : MonoBehaviour
     private int lastPlottedIndex = -1;
     private int markerIndex = -1;
 
-    private const float BodyOffsetFactor = 1.001f; // body radii
     private const float HelioMarkerScale = 0.02f;
     private const float PlanetMarkerScale = 0.01f;
     private const float SpacecraftMarkerScale = 0.005f;
@@ -55,7 +54,7 @@ public class GroundTrackTruePath : MonoBehaviour
         int version = MessageList.VisibleHistoryUpdateCount;
         if (version != visibleHistoryUpdateCount || first != firstIndex || last < lastPlottedIndex)
         {
-            RebuildTrack(first, last);
+            RebuildTrack(first, last, version);
             visibleHistoryUpdateCount = version;
             firstIndex = first;
             lastPlottedIndex = last;
@@ -96,10 +95,11 @@ public class GroundTrackTruePath : MonoBehaviour
         visibleHistoryUpdateCount = -1;
     }
 
-    private void RebuildTrack(int first, int last)
+    private void RebuildTrack(int first, int last, int version)
     {
         // Capture colors and positions together over the same range, even if another message arrives.
-        int count = last - first + 1;
+        var frames = MessageList.GetGroundTrackFrames(bodyIndex, first, last, version);
+        int count = frames.Length;
         var points = ArrayPool<Vector3>.Shared.Rent(count);
         try
         {
@@ -107,9 +107,10 @@ public class GroundTrackTruePath : MonoBehaviour
             truePathLinePlotter.colorChangeIndices.Clear();
             for (int i = 0; i < count; i++)
             {
-                var sample = MessageList.GetMessageAtIndex(first + i);
-                points[i] = BodyFixedPoint(sample);
-                truePathLinePlotter.RecordGroundTrackColor(first + i, sample.Spacecraft[scIndex]);
+                ref readonly var frame = ref frames[i];
+                var craft = frame.Spacecraft[scIndex];
+                points[i] = frame.BodyFixedPoint(craft);
+                truePathLinePlotter.RecordGroundTrackColor(first + i, craft);
             }
             truePathLinePlotter.PlotPointsTruePathLineRenderers(points, first, count);
         }
@@ -121,17 +122,8 @@ public class GroundTrackTruePath : MonoBehaviour
 
     private Vector3 BodyFixedPoint(VizMessage message)
     {
-        var craft = message.Spacecraft[scIndex].Position;
-        var body = message.CelestialBodies[bodyIndex];
-        var rotation = body.Rotation;
-        // Keep the inertial subtraction and rotation in double precision before mapping (x, y, z) to (y, z, -x).
-        double x = craft[0] - body.Position[0];
-        double y = craft[1] - body.Position[1];
-        double z = craft[2] - body.Position[2];
-        double fixedX = rotation[0] * x + rotation[1] * y + rotation[2] * z;
-        double fixedY = rotation[3] * x + rotation[4] * y + rotation[5] * z;
-        double fixedZ = rotation[6] * x + rotation[7] * y + rotation[8] * z;
-        return BodyOffsetFactor * new Vector3((float)fixedY, (float)fixedZ, (float)-fixedX).normalized;
+        var frame = new GroundTrackFrame(message, bodyIndex);
+        return frame.BodyFixedPoint(frame.Spacecraft[scIndex]);
     }
 
     private static Quaternion BodyRotation(VizMessage.Types.CelestialBody body)
@@ -160,5 +152,47 @@ public class GroundTrackTruePath : MonoBehaviour
     {
         float scale = CelestialBodyStateUtilities.ViewIsSpacecraftLocal ? SpacecraftMarkerScale : PlanetMarkerScale;
         markerSphere.transform.localScale = (CelestialBodyStateUtilities.ViewIsLocal ? scale : HelioMarkerScale) * Vector3.one;
+    }
+}
+
+/// <summary>Body state and spacecraft at one instant of the visible ground-track history.</summary>
+internal readonly struct GroundTrackFrame
+{
+    private const float BodyOffsetFactor = 1.001f; // body radii
+    internal readonly Google.Protobuf.Collections.RepeatedField<VizMessage.Types.Spacecraft> Spacecraft;
+    private readonly double originX, originY, originZ;
+    private readonly double r00, r01, r02, r10, r11, r12, r20, r21, r22;
+
+    internal GroundTrackFrame(VizMessage message, int bodyIndex)
+    {
+        Spacecraft = message.Spacecraft;
+        var body = message.CelestialBodies[bodyIndex];
+        var p = body.Position;
+        var r = body.Rotation;
+        originX = p[0];
+        originY = p[1];
+        originZ = p[2];
+        r00 = r[0];
+        r01 = r[1];
+        r02 = r[2];
+        r10 = r[3];
+        r11 = r[4];
+        r12 = r[5];
+        r20 = r[6];
+        r21 = r[7];
+        r22 = r[8];
+    }
+
+    internal Vector3 BodyFixedPoint(VizMessage.Types.Spacecraft craft)
+    {
+        // Keep the inertial subtraction and rotation in double precision before mapping (x, y, z) to (y, z, -x).
+        var position = craft.Position;
+        double x = position[0] - originX;
+        double y = position[1] - originY;
+        double z = position[2] - originZ;
+        double fixedX = r00 * x + r01 * y + r02 * z;
+        double fixedY = r10 * x + r11 * y + r12 * z;
+        double fixedZ = r20 * x + r21 * y + r22 * z;
+        return BodyOffsetFactor * new Vector3((float)fixedY, (float)fixedZ, (float)-fixedX).normalized;
     }
 }

@@ -379,5 +379,87 @@ public class GroundTrackTruePathTests : PlaybackTestFixture
         Assert.AreEqual(line.GetPosition(5), track.markerSphere.transform.localPosition);
         Assert.AreEqual(Vector3.down, line.GetPosition(0));
     }
+
+    [Test]
+    public void GroundTrackSharesOnlyMatchingBodyAndTimeSamples()
+    {
+        MessageList.AddLiveMessage(Frame());
+        MessageList.AddLiveMessage(Frame(Math.PI / 2));
+        MessageList.AddLiveMessage(Frame(Math.PI));
+        int version = MessageList.VisibleHistoryUpdateCount;
+        var moon = MessageList.GetGroundTrackFrames(1, 0, 1, version);
+        var earth = MessageList.GetGroundTrackFrames(0, 0, 1, version);
+        Assert.AreSame(moon, MessageList.GetGroundTrackFrames(1, 0, 1, version));
+        Assert.AreNotSame(moon, earth);
+        Assert.AreEqual(Radius * Vector3.right, earth[0].BodyFixedPoint(earth[0].Spacecraft[0]));
+        Assert.AreEqual(Radius * Vector3.back, moon[0].BodyFixedPoint(moon[0].Spacecraft[0]));
+
+        var shifted = MessageList.GetGroundTrackFrames(1, 1, 2, version);
+        Assert.AreSame(MessageList.GetMessageAtIndex(1).Spacecraft, shifted[0].Spacecraft);
+        Assert.Less(Vector3.Distance(Radius * Vector3.left, shifted[0].BodyFixedPoint(shifted[0].Spacecraft[0])), 1e-5f);
+        var expanded = MessageList.GetGroundTrackFrames(1, 0, 2, version);
+        Assert.AreEqual(3, expanded.Length);
+        Assert.AreSame(MessageList.GetMessageAtIndex(2).Spacecraft, expanded[2].Spacecraft);
+    }
+
+    [Test]
+    public void GroundTrackRefreshesBodyStateWithoutAllocatingOnSameLengthRebuild()
+    {
+        MessageList.AddLiveMessage(Frame());
+        MessageList.AddLiveMessage(Frame());
+        StartTrack(1);
+        MessageList.GetMessageAtIndex(0).CelestialBodies[1].Position[0] = 20; // [m]
+        MessageList.VisibleHistoryUpdateCount++;
+        AllocationAssert.NoManagedAllocations(draw);
+        CheckPoint(line, 0, Radius * Vector3.forward);
+        CheckPoint(line, 1, Radius * Vector3.back);
+    }
+
+    [Test]
+    public void GroundTrackReleasesRowsWhenTheBufferIsCleared()
+    {
+        MessageList.AddLiveMessage(Frame());
+        var old = MessageList.GetGroundTrackFrames(1, 0, 0, MessageList.VisibleHistoryUpdateCount);
+        MessageList.ClearMessages();
+        var replacement = Frame(Math.PI);
+        MessageList.AddLiveMessage(replacement);
+        var next = MessageList.GetGroundTrackFrames(1, 0, 0, MessageList.VisibleHistoryUpdateCount);
+        Assert.AreNotSame(old, next);
+        Assert.AreSame(replacement.Spacecraft, next[0].Spacecraft);
+    }
+
+    [Test]
+    public void GroundTrackCoalescesRepeatedColorsAndPreservesAlphaAndDefault()
+    {
+        var plotter = track.GetComponent<TruePathLinePlotter>();
+        plotter.defaultTruePathColor = Color.magenta;
+        void AddFrame(params int[] color)
+        {
+            var frame = Frame();
+            frame.Spacecraft[0].GroundTrackLineColor.Add(color);
+            MessageList.AddLiveMessage(frame);
+        }
+
+        AddFrame();
+        AddFrame(255, 0, 255);
+        AddFrame(255, 0, 255, 255);
+        AddFrame(255, 0, 255, 64);
+        AddFrame();
+        AddFrame(0, 0);
+        AddFrame(255, 0, 255, 64);
+        AddFrame(255, 0, 255);
+        StartTrack(7);
+        var colors = new[] { Color.magenta, new Color(1, 0, 1, 64 / 255f), Color.magenta };
+        CollectionAssert.AreEqual(colors, plotter.lineColors);
+        CollectionAssert.AreEqual(new[] { 0, 3, 7 }, plotter.colorChangeIndices);
+
+        // The first explicit color after a rebuild must be compared against the new default.
+        plotter.defaultTruePathColor = Color.cyan;
+        MessageList.VisibleHistoryUpdateCount++;
+        draw();
+        CollectionAssert.AreEqual(new[] { 0, 1, 3, 7 }, plotter.colorChangeIndices);
+        Assert.AreEqual(Color.cyan, plotter.lineColors[0]);
+        Assert.AreEqual(Color.magenta, plotter.lineColors[1]);
+    }
 }
 #endif

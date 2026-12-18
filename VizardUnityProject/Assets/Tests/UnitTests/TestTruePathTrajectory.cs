@@ -28,6 +28,7 @@ public class TestTruePathTrajectory : PlaybackTestFixture
 {
     private GameObject root;
     private Camera previousCamera;
+    private (bool live, bool mostRecent) previousStream;
     private TruePathOrbitLine line1;
     private TruePathOrbitLine line2;
 
@@ -35,6 +36,7 @@ public class TestTruePathTrajectory : PlaybackTestFixture
     public void CreateScene()
     {
         previousCamera = MainCameraUtilities.MainCamera;
+        previousStream = (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage);
         ResetTrajectoryState();
         LoadOrbitRecording();
 
@@ -87,6 +89,7 @@ public class TestTruePathTrajectory : PlaybackTestFixture
     {
         Object.DestroyImmediate(root);
         MainCameraUtilities.MainCamera = previousCamera;
+        (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage) = previousStream;
         ResetTrajectoryState();
     }
 
@@ -385,6 +388,130 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         UpdateLines();
         CheckPoint(line1, 5, new Vector3(-2.21054E-11f, 1.655897E-10f, 3.715974E-11f));
         CheckPointCounts(0);
+    }
+
+    [TestCase(1, 1, false, TestName = "LiveTrajectorySolarInertial")]
+    [TestCase(2, 1, false, TestName = "LiveTrajectoryChiefHill")]
+    [TestCase(2, 2, false, TestName = "LiveTrajectoryChiefVelocity")]
+    [TestCase(2, 3, false, TestName = "LiveTrajectoryChiefInertial")]
+    [TestCase(3, 1, false, TestName = "LiveTrajectoryBodyRelative")]
+    [TestCase(4, 1, false, TestName = "LiveTrajectoryTwoBodyRotating")]
+    [TestCase(5, 1, false, TestName = "LiveTrajectoryBodyFixed")]
+    [TestCase(5, 1, true, TestName = "LiveTrajectorySpacecraftFixed")]
+    public void LiveTrajectoryMatchesBufferedPlayback(int mode, int relativeMode, bool fixedToSpacecraft)
+    {
+        var frames = StartLiveTrajectory();
+        MainCameraUtilities.CameraTarget = SpacecraftStateUtilities.SpacecraftList[1];
+        MainCameraUtilities.CameraTargetIndex = 1;
+        Bodies.ViewIsLocal = mode != 1;
+        Bodies.ViewIsSpacecraftLocal = false;
+        Settings.TruePathLineMode = mode;
+        Settings.SpacecraftRelativeOrbitMode = relativeMode;
+        Settings.FixedBodyIsSpacecraft = fixedToSpacecraft;
+        Settings.FixedBodyIndex = 1;
+        Settings.UseSpacecraftParentBodyForFixedFrameTraj = false;
+        Settings.RelativeTruePathChangeCount++;
+        if (mode == 2) SpacecraftStateUtilities.UpdateChiefSpacecraft(1);
+        if (mode == 4)
+        {
+            Settings.RotatingFrameBody1Index = 0;
+            Settings.RotatingFrameBody2Index = 1;
+            Bodies.CalculateRotatingFramePositionAndVelocityHistories();
+        }
+        UpdateLines();
+
+        MessageList.AddLiveMessage(frames[2]);
+        MessageList.SetNextIndex(2);
+        UpdateLines();
+        Assert.AreEqual(3, line1.GetCount_pointsToDrawOnscreen());
+        CheckLatestLivePoint();
+
+        // The reference spacecraft can update first, and several messages can arrive between ticks.
+        MessageList.AddLiveMessage(frames[3]);
+        MessageList.AddLiveMessage(frames[4]);
+        MessageList.SetNextIndex(4);
+        line2.CallTruePathUpdate();
+        line1.CallTruePathUpdate();
+        var first = line1.truePathLinePlotter.pointsToDrawOnscreen.ToArray();
+        var second = line2.truePathLinePlotter.pointsToDrawOnscreen.ToArray();
+        Assert.AreEqual(frames.Length, first.Length);
+        Assert.AreEqual(mode == 2 || fixedToSpacecraft ? 0 : frames.Length, second.Length);
+        CheckLatestLivePoint();
+
+        // Recompute the same history from scratch, including the shared reference frame.
+        DataManager.IsLiveSim = false;
+        MessageList.VisibleHistoryUpdateCount++;
+        if (mode == 4) Bodies.CalculateRotatingFramePositionAndVelocityHistories();
+        UpdateLines();
+        Assert.AreNotEqual(Vector3.zero, line1.truePathLinePlotter.pointsToDrawOnscreen[3]);
+        Assert.AreEqual(line1.truePathLinePlotter.pointsToDrawOnscreen, first);
+        Assert.AreEqual(line2.truePathLinePlotter.pointsToDrawOnscreen, second);
+    }
+
+    private static VizProtobufferMessage.VizMessage[] StartLiveTrajectory()
+    {
+        // Replay a short section of the two-spacecraft Earth-Moon recording through the live API.
+        var frames = Enumerable.Range(0, 5).Select(i => MessageList.GetMessageAtIndex(i).Clone()).ToArray();
+        frames[3].Spacecraft[1].Position[0] += 1000; // [m] vary the separation inside the batch
+        MessageList.ResetForTests();
+        DataManager.IsLiveSim = true;
+        MessageList.AddLiveMessage(frames[0]);
+        MessageList.AddLiveMessage(frames[1]);
+        MessageList.SetNextIndex(1);
+        return frames;
+    }
+
+    private void CheckLatestLivePoint()
+    {
+        // The latest vertex must coincide with spacecraft 0 in every reference frame.
+        var craft = MessageList.CurrentMessage.Spacecraft;
+        var position = craft[0].Position.ToArray();
+        if (Bodies.ViewIsLocal)
+        {
+            position = OrbitVectorMath.Subtract(position, craft[MainCameraUtilities.CameraTargetIndex].Position.ToArray());
+        }
+        double scale = Bodies.GetCurrentScale();
+        var expected = new Vector3((float)(position[1] / scale), (float)(position[2] / scale), (float)(-position[0] / scale));
+        var actual = line1.truePathLinePlotter.pointsToDrawOnscreen[MessageList.CurrentIndex];
+        Assert.Less(Vector3.Distance(expected, actual), 1e-5f, $"Expected {expected:G9}, got {actual:G9}");
+    }
+
+    [Test]
+    public void LiveTrajectorySwitchToChiefFrameIncludesQueuedSample()
+    {
+        var frames = StartLiveTrajectory();
+        Bodies.ViewIsLocal = true;
+        Bodies.ViewIsSpacecraftLocal = false;
+        Settings.TruePathLineMode = 1;
+        UpdateLines();
+
+        Settings.TruePathLineMode = 2;
+        Settings.SpacecraftRelativeOrbitMode = 1;
+        Settings.RelativeTruePathChangeCount++;
+        SpacecraftStateUtilities.UpdateChiefSpacecraft(1);
+        MessageList.AddLiveMessage(frames[2]);
+        MessageList.SetNextIndex(2);
+        UpdateLines();
+        Assert.AreEqual(MessageList.TimestepsTotal, line1.GetCount_pointsToDrawOnscreen());
+        Assert.AreEqual(0, line2.GetCount_pointsToDrawOnscreen());
+    }
+
+    [Test]
+    public void LiveTrajectoryZoomFromPlanetToSolarViewKeepsAppendedPoint()
+    {
+        var frames = StartLiveTrajectory();
+        Bodies.ViewIsLocal = true;
+        Bodies.ViewIsSpacecraftLocal = false;
+        Settings.TruePathLineMode = 1;
+        UpdateLines();
+        MessageList.AddLiveMessage(frames[2]);
+        MessageList.SetNextIndex(2);
+        UpdateLines();
+
+        Bodies.ViewIsLocal = false;
+        UpdateLines();
+        Assert.AreEqual(3, line1.GetCount_pointsToDrawOnscreen());
+        CheckLatestLivePoint();
     }
 }
 #endif

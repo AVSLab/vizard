@@ -246,5 +246,85 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
         controller.ConfigureMainCameraToInstrumentCamera(3);
         Assert.IsFalse(volume.enabled);
     }
+
+    [TestCase(false, false, 1f, 990)]
+    [TestCase(false, false, 1f, 1010)]
+    [TestCase(false, true, 4f, 2050)]
+    [TestCase(true, true, 2f, 2050)]
+    [TestCase(true, false, 1f, 1010)]
+    public void DepthUsesPhysicalGeometryAcrossProjectionWall(bool mounted, bool sprite, float scale, int range)
+    {
+        CreateCamera();
+        var oldFleet = SpacecraftStateUtilities.SpacecraftList;
+        var oldBodies = CelestialBodyStateUtilities.CelestialBodiesList;
+        var oldTarget = MainCameraUtilities.CameraTarget;
+        var oldScale = CelestialBodyStateUtilities.SpacecraftLocalViewScale;
+        var origin = new GameObject("Sensor host");
+        var target = new GameObject("Projected target");
+        var image = new Texture2D(2, 2);
+        var mount = camera.transform.parent;
+        try
+        {
+            SpacecraftStateUtilities.SpacecraftList = new System.Collections.Generic.List<GameObject> { origin, target };
+            CelestialBodyStateUtilities.CelestialBodiesList = new System.Collections.Generic.List<GameObject>();
+            CelestialBodyStateUtilities.SpacecraftLocalViewScale = scale;
+            MainCameraUtilities.CameraTarget = origin;
+            origin.AddComponent<SpacecraftController>().spacecraftIndex = 0;
+            var other = target.AddComponent<SpacecraftController>();
+            other.spacecraftIndex = 1;
+            var box = other.spacecraftModel = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            box.transform.SetParent(target.transform, false);
+            box.transform.localScale = new Vector3(20, 20, 4); // [m]
+            box.SetActive(!sprite);
+            other.spacecraftSprite = new GameObject("Sprite");
+            other.spacecraftSprite.transform.SetParent(target.transform);
+            other.spacecraftSprite.SetActive(sprite);
+            box.layer = 30;
+            camera.cullingMask = 1 << box.layer;
+            const double center = 1.5e11; // [m]
+            var frame = MessageList.CurrentMessage;
+            frame.Spacecraft.Add(new VizMessage.Types.Spacecraft { Position = { center, 0, 0 } });
+            frame.Spacecraft.Add(new VizMessage.Types.Spacecraft { Position = { center - range, 0, 0 } });
+            var config = frame.Cameras[0];
+            config.Resolution[0] = config.Resolution[1] = 257;
+            config.CameraPosB[0] = -0.4; // [m]
+            config.CameraPosB[1] = config.CameraPosB[2] = 0;
+            config.RenderMode = 1;
+            config.DepthMapClippingPlanes.Add(new[] { 10.0, 50000.0 }); // [m]
+            controller.ConfigureMainCameraToInstrumentCamera(1);
+            if (mounted)
+            {
+                camera.transform.SetParent(origin.transform, false);
+                camera.transform.localPosition = Vector3.forward * 0.4f; // [m]
+                origin.transform.position = Vector3.right * 80;
+                origin.transform.localScale = Vector3.one * 5;
+            }
+            float displayed = (float)MainCameraUtilities.ProjectedDistanceMeters(range, 1000);
+            target.transform.position = Vector3.forward * (displayed * scale);
+            target.transform.localScale = Vector3.one * (scale * displayed / range);
+            var position = target.transform.position;
+            var size = target.transform.localScale;
+            Assert.IsTrue(image.LoadImage(controller.RenderImage()));
+            Color32 pixel = image.GetPixel(128, 128);
+            double meters = 50000 * (pixel.r / 255.0 + pixel.g / 65025.0 + pixel.b / 16581375.0);
+            Assert.AreEqual(range - 2.4, meters, 0.1);
+            Assert.AreEqual(position, target.transform.position);
+            Assert.AreEqual(size, target.transform.localScale);
+            Assert.AreEqual(sprite, other.spacecraftSprite.activeSelf);
+            Assert.AreEqual(!sprite, box.activeSelf);
+            Assert.AreEqual(mounted ? Vector3.right * 80 : Vector3.zero, origin.transform.position);
+        }
+        finally
+        {
+            camera.transform.SetParent(mount);
+            MainCameraUtilities.CameraTarget = oldTarget;
+            CelestialBodyStateUtilities.SpacecraftLocalViewScale = oldScale;
+            CelestialBodyStateUtilities.CelestialBodiesList = oldBodies;
+            SpacecraftStateUtilities.SpacecraftList = oldFleet;
+            Object.DestroyImmediate(image);
+            Object.DestroyImmediate(target);
+            Object.DestroyImmediate(origin);
+        }
+    }
 }
 #endif

@@ -396,7 +396,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 		{
 			if (currentTA > PI) currentTA -= 2 * PI;
 			// Clip before either asymptote and sample both sides of the exact epoch.
-			double limit = System.Math.Max(0.99 * PI, (PI + System.Math.Abs(currentTA)) / 2); // [rad]
+			double limit = OrbitalMotion.OpenOrbitLimit(1, currentTA); // [rad]
 			double start = math.clamp(currentTA + pastOrbitDegreeRangeRadians, -limit, limit);
 			double end = math.clamp(currentTA + futureOrbitDegreeRangeRadians, -limit, limit);
 			double scale = OrbitalMotion.ParabolicTimeScale(chiefElem[8], chiefParentBodyMu); // [s]
@@ -453,26 +453,18 @@ public class OsculatingOrbitLine : MonoBehaviour
 			double aCubedOverMuSqrtd =
 				System.Math.Sqrt(-chiefElem[0] * chiefElem[0] * chiefElem[0] / chiefParentBodyMu);
 
-			double minTALimit = -0.9 * PI + System.Math.Acos((1.0 / eccentricity)); //radians
-			if (minTALimit < currentTA + pastOrbitDegreeRangeRadians)
-			{
-				minTALimit = currentTA + pastOrbitDegreeRangeRadians;
-			}
+			double limit = OrbitalMotion.OpenOrbitLimit(eccentricity, currentTA); // [rad]
+			double minTALimit = math.clamp(currentTA + pastOrbitDegreeRangeRadians, -limit, limit);
+			double maxTALimit = math.clamp(currentTA + futureOrbitDegreeRangeRadians, -limit, limit);
 
-			double maxTALimit = 0.9 * (PI - System.Math.Acos(1 / eccentricity));
-			if (maxTALimit > currentTA + futureOrbitDegreeRangeRadians)
-			{
-				maxTALimit = currentTA + futureOrbitDegreeRangeRadians;
-			}
-
-			double Hp90 = OrbitalMotion.CalculateHyperbolicAnomaly(maxTALimit, eccentricity);
+			double endAnomaly = OrbitalMotion.CalculateHyperbolicAnomaly(maxTALimit, eccentricity);
 			double H0 = OrbitalMotion.CalculateHyperbolicAnomaly(currentTA, eccentricity);
-			double Hm90 = OrbitalMotion.CalculateHyperbolicAnomaly(minTALimit, eccentricity);
+			double startAnomaly = OrbitalMotion.CalculateHyperbolicAnomaly(minTALimit, eccentricity);
 
 			//Calculate time of flight for hyperbolic anomaly at specified range around current TA
-			double timeHp90 = aCubedOverMuSqrtd * (eccentricity * System.Math.Sinh(Hp90) - Hp90);
+			double endTime = aCubedOverMuSqrtd * (eccentricity * System.Math.Sinh(endAnomaly) - endAnomaly);
 			double time0 = aCubedOverMuSqrtd * (eccentricity * System.Math.Sinh(H0) - H0);
-			double timeHm90 = aCubedOverMuSqrtd * (eccentricity * System.Math.Sinh(Hm90) - Hm90);
+			double startTime = aCubedOverMuSqrtd * (eccentricity * System.Math.Sinh(startAnomaly) - startAnomaly);
 
 			double M0 = OrbitalMotion.HyperbolicAnomalyToMeanAnomaly(H0, eccentricity);
 
@@ -480,23 +472,23 @@ public class OsculatingOrbitLine : MonoBehaviour
 			double timeIncrement;
 			if (currentTAInsideRange)
 			{
-				timeIncrement = (time0 - timeHm90) / (pastSegmentCount);
+				timeIncrement = (time0 - startTime) / (pastSegmentCount);
 			}
 			else
 			{
-				timeIncrement = (timeHp90 - timeHm90) / segmentCount;
+				timeIncrement = (endTime - startTime) / segmentCount;
 			}
 
-			double deltaT = timeHm90 - time0;
+			double deltaT = startTime - time0;
 			double CTA = minTALimit;
 			for (int i = 0; i <= segmentCount; i++)
 			{
-				//marching forward user through 90 degrees of true anomaly with time increment
+				// Split at the epoch to keep both time intervals nonnegative.
 				if ((currentTAInsideRange)&&(i==pastSegmentCount))
 				{
 					CTA = currentTA;
 					deltaT = 0;
-					timeIncrement = (timeHp90 - time0) / (segmentCount - pastSegmentCount);
+					if (i < segmentCount) timeIncrement = (endTime - time0) / (segmentCount - i);
 				}
 
 				sharedChief.samples[i] = new ChiefSample(deltaT, geometry, CTA, chiefParentBodyMu, hill, initialToInertial);

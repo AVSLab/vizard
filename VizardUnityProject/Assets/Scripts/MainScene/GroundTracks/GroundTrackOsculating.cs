@@ -270,7 +270,7 @@ public class GroundTrackOsculating : MonoBehaviour
 	    else
 	    {
 		    // Stay inside the asymptotes. Only the clipped interval can contain the marker.
-		    double limit = parabolic ? 0.99 * Math.PI : 0.99 * (Math.PI - Math.Acos(1.0 / eccentricity)); // [rad]
+		    double limit = OrbitalMotion.OpenOrbitLimit(parabolic ? 1 : eccentricity, currentTA); // [rad]
 		    startTA = Math.Max(startTA, -limit);
 		    endTA = Math.Min(endTA, limit);
 		    if (startTA > endTA) return false;

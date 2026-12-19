@@ -1208,5 +1208,47 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         AddFrame();
         Draw(View.Planet);
     }
+
+    [TestCase(-131.0)]
+    [TestCase(131.0)]
+    public void NearAsymptoteBothArcsMeetAtTheSpacecraft(double degrees)
+    {
+        AddFrame(1.5, degrees * Math.PI / 180);
+        Draw(View.Planet);
+        var r = MessageList.CurrentMessage.Spacecraft[0].Position;
+        var atEpoch = new Vector3((float)r[1], 0, -(float)r[0]) / (float)Bodies.LocalPlanetViewScale;
+        Assert.Less(Vector3.Distance(atEpoch, future.GetPosition(0)), 0.01f);
+    }
+
+    [TestCase(-125.0)]
+    [TestCase(125.0)]
+    public void NearAsymptoteChiefTimeAdvancesInTheCorrectDirection(double degrees)
+    {
+        AddFrame(1.5, degrees * Math.PI / 180);
+        var fleet = MessageList.CurrentMessage.Spacecraft;
+        fleet.Add(fleet[0].Clone());
+        // Rotate the deputy's hyperbola 90 degrees about periapsis. Separation
+        // is sqrt(2) times the absolute transverse coordinate, increasing outbound.
+        var deputy = fleet[0];
+        deputy.Position[2] = deputy.Position[1];
+        deputy.Position[1] = 0;
+        deputy.Velocity[2] = deputy.Velocity[1];
+        deputy.Velocity[1] = 0;
+        Settings.ChiefSpacecraftIndex = 1;
+        Settings.SpacecraftRelativeOsculatingOrbits = true;
+        Settings.SpacecraftRelativeOrbitMode = 1;
+        Draw(View.Planet);
+        var r = fleet[1].Position;
+        var origin = new Vector3((float)r[1], 0, -(float)r[0]) / (float)Bodies.LocalPlanetViewScale;
+        float epoch = Vector3.Distance(future.GetPosition(0), origin);
+        Assert.AreEqual(Math.Sqrt(2) * Math.Abs(r[1]) / Bodies.LocalPlanetViewScale, epoch, 0.01);
+        var arc = degrees > 0 ? future : past;
+        for (int i = 1; i < arc.positionCount; i++)
+        {
+            float distance = Vector3.Distance(arc.GetPosition(degrees > 0 ? i : arc.positionCount - 1 - i), origin);
+            Assert.Greater(distance, epoch);
+            epoch = distance;
+        }
+    }
 }
 #endif

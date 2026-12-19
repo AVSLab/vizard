@@ -92,7 +92,7 @@ internal sealed class OsculatingOrbitSampler
         if (elements[0] <= 0.0)
         {
             // Keep open orbits clear of the asymptotes.
-            double limit = 0.99 * (Math.PI - Math.Acos(1.0 / Math.Max(1.0, elements[1])));
+            double limit = OrbitalMotion.OpenOrbitLimit(elements[0] == 0 ? 1 : elements[1], current);
             start = Math.Max(start, -limit);
             end = Math.Min(end, limit);
         }

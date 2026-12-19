@@ -563,8 +563,8 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
     [Test]
     public void HyperbolicTrackUsesActualEpochWhenClippingExcludesTheSpacecraft()
     {
-        // 131 degrees is physically valid but beyond the display limit of about 130.5 degrees.
-        StartHyperbolicTrack(131, -10, 0);
+        // The requested interval ends before the current epoch.
+        StartHyperbolicTrack(131, -10, -2);
         Assert.AreEqual(Vector3.zero, track.markerSphere.transform.localPosition);
         CheckHyperbolicVertex(0, 121, 131);
     }
@@ -912,6 +912,18 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         AddFrame(2 * Spin * SampleInterval);
         Draw();
         CheckTrack();
+    }
+
+    [TestCase(-131.0, -180, 180)]
+    [TestCase(131.0, -180, 180)]
+    [TestCase(131.0, -10, 0)]
+    [TestCase(-131.0, 0, 10)]
+    public void NearAsymptoteGroundTrackKeepsTheRequestedEpoch(double degrees, int start, int end)
+    {
+        StartHyperbolicTrack(degrees, start, end);
+        Assert.Less(Vector3.Distance(CurrentSubpoint(), track.markerSphere.transform.localPosition), 1e-5f);
+        if (end == 0) CheckHyperbolicVertex(line.positionCount - 1, degrees, degrees);
+        if (start == 0) CheckHyperbolicVertex(0, degrees, degrees);
     }
 }
 #endif

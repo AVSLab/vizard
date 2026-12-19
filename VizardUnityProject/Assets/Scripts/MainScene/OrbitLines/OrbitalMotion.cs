@@ -99,6 +99,14 @@ public static class OrbitalMotion
 	internal static double ParabolicTimeScale(double periapsisKm, double mu) =>
 		Sqrt(2 * periapsisKm * periapsisKm * periapsisKm / mu);
 
+	// Keep a margin to the asymptote without clipping away a valid current state.
+	// Signed anomalies and the returned limit are in radians.
+	internal static double OpenOrbitLimit(double eccentricity, double current)
+	{
+		double asymptote = Acos(-1 / Max(1, eccentricity));
+		return Max(0.99 * asymptote, (asymptote + Abs(current)) * 0.5);
+	}
+
 	internal static double ParabolicMeanAnomaly(double trueAnomaly)
 	{
 		double d = Tan(trueAnomaly / 2);

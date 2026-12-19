@@ -27,7 +27,7 @@ public static class AtomicImageBuffer
     private static SemaphoreSlim request_pending = new SemaphoreSlim(0, 1);
     private static Mutex atomic_access = new Mutex();
 
-    private static bool isRequestPending; //True if Basilisk is awaiting a requested image
+    private static volatile bool isRequestPending; //True if Basilisk is awaiting a requested image
 
     public static byte[] ImageBuffer; //Stores the camera image to be sent to Basilisk
 
@@ -57,12 +57,11 @@ public static class AtomicImageBuffer
     }
 
     /// <summary>
-    /// Release the image buffer and resume playback of messages
+    /// Release the image buffer
     /// </summary>
     public static void ReleaseBuffer()
     {
         atomic_access.ReleaseMutex();
-        MessageList.PlaybackPaused = false;
     }
 
     /// <summary>

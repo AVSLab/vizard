@@ -28,6 +28,7 @@ using VizProtobufferMessage;
 /// <summary>
 /// Handles communication with live Basilisk simulation
 /// </summary>
+[DefaultExecutionOrder(-100)] // Select the requested frame before any scene poses are applied.
 public class DirectCommunicationController : MonoBehaviour
 {
     private ResSocket resSocket; //Response socket, used for two-way communication
@@ -224,11 +225,6 @@ public class DirectCommunicationController : MonoBehaviour
             cameraID = Int32.Parse(cameraString);
         }
 
-        //Do not advance playback of vizMessages until image has been rendered and transmitted
-        MessageList.PlaybackPaused = true;
-        //Set the state of the scenario objects to the most recent VizMessage
-        MessageList.CurrentIndex = MessageList.TimestepsTotal - 1;
-        //Set flag to request camera image for instrument camera matching cameraID
         AtomicImageBuffer.RequestScreenshot(cameraID);
     }
 
@@ -275,6 +271,37 @@ public class DirectCommunicationController : MonoBehaviour
         MessageList.AddLiveMessage(frame);
         liveScene ??= new LiveSceneCompatibility(MessageList.FirstMessage);
         return null;
+    }
+
+    private VizMessage preparedFrame;
+
+    private void FixedUpdate()
+    {
+        preparedFrame = null;
+        if (DataManager.InNoDisplayMode || !AtomicImageBuffer.IsRequestPending ||
+            !VizardGUISettings.AssetLoadingComplete || !DataManager.FirstMessageDisplayed) return;
+
+        // The REQ/REP peer cannot append another frame until we return the PNG.
+        // Leave playback selection on the main thread, before this physics step.
+        MessageList.CurrentIndex = MessageList.TimestepsTotal - 1;
+        preparedFrame = MessageList.CurrentMessage;
+    }
+
+    private void LateUpdate()
+    {
+        // All FixedUpdate poses, physics queries and instrument Update callbacks must
+        // belong to this request. A seek or startup rewind requires another tick.
+        if (preparedFrame == null || !AtomicImageBuffer.IsRequestPending ||
+            !VizardGUISettings.AssetLoadingComplete || preparedFrame != MessageList.CurrentMessage) return;
+
+        preparedFrame = null;
+        foreach (var camera in MainCameraUtilities.InstrumentCameras)
+        {
+            if (!camera || !camera.TryGetComponent<InstrumentCameraMethods>(out var instrument) ||
+                !instrument.isActiveAndEnabled || instrument.cameraID != AtomicImageBuffer.CameraID) continue;
+            instrument.CaptureImageFromOutputTexture(false);
+            return;
+        }
     }
 
     // Unity UI calls belong on the main thread. Keep early errors until the scene console exists.

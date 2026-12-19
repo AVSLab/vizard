@@ -1,0 +1,159 @@
+/*
+ ISC License
+
+ Copyright (c) 2026, Autonomous Vehicle Systems Lab, University of Colorado at Boulder
+
+ Permission to use, copy, modify, and/or distribute this software for any
+ purpose with or without fee is hereby granted, provided that the above
+ copyright notice and this permission notice appear in all copies.
+
+ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+ */
+#if UNITY_INCLUDE_TESTS
+using System.Threading;
+using System.Threading.Tasks;
+using NetMQ;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.UI;
+using VizProtobufferMessage;
+using Cameras = MainCameraUtilities;
+
+public class DirectCommCameraTests : PlaybackTestFixture
+{
+    private DirectCommunicationController controller;
+    private InstrumentCameraMethods instrument;
+    private Task<NetMQMessage> reply;
+    private (bool loaded, bool displayed, bool noDisplay, bool recent) previous;
+    private RenderTexture previousTexture;
+    private System.Collections.Generic.List<GameObject> previousCameras;
+
+    [SetUp]
+    public void SetUpCamera()
+    {
+        previous = (VizardGUISettings.AssetLoadingComplete, DataManager.FirstMessageDisplayed,
+            DataManager.InNoDisplayMode, DataManager.DisplayMostRecentMessage);
+        previousTexture = RenderTexture.active;
+        previousCameras = Cameras.InstrumentCameras;
+        DataManager.InNoDisplayMode = false;
+        VizardGUISettings.AssetLoadingComplete = DataManager.FirstMessageDisplayed = true;
+        controller = new GameObject("DirectComm").AddComponent<DirectCommunicationController>();
+        var prefab = Resources.Load<GameObject>("Prefabs/SpacecraftHUD/InstrumentCamera");
+        instrument = Object.Instantiate(prefab, controller.transform).GetComponent<InstrumentCameraMethods>();
+        Cameras.InstrumentCameras = new System.Collections.Generic.List<GameObject> { instrument.gameObject };
+        instrument.isTestCamera = true;
+        instrument.cameraID = 1;
+        typeof(InstrumentCameraMethods).GetField("isInstrumentCamera",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(instrument, true);
+        var cam = instrument.myCamera;
+        cam.enabled = false;
+        cam.cullingMask = 0;
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        instrument.myPanelTexture = Surface(cam);
+        instrument.myOutputTexture = Surface(cam);
+        MessageList.AddLiveMessage(Frame(1));
+        MessageList.AddLiveMessage(Frame(2));
+        MessageList.CurrentIndex = 0;
+    }
+
+    private static VizMessage Frame(int frame) => new VizMessage
+    {
+        CurrentTime = new VizMessage.Types.TimeStamp { FrameNumber = frame },
+        Cameras = { new VizMessage.Types.CameraConfig { CameraID = 1 } }
+    };
+
+    private GameObject Surface(Camera cam)
+    {
+        var go = new GameObject("Image", typeof(RectTransform), typeof(RawImage));
+        go.transform.SetParent(controller.transform);
+        go.AddComponent<CameraViewImageMethods>().InitializeCameraViewImage(cam, false, 8, 8);
+        return go;
+    }
+
+    [TearDown]
+    public void TearDownCamera()
+    {
+        if (AtomicImageBuffer.IsRequestPending)
+        {
+            AtomicImageBuffer.ImageBuffer = new byte[1];
+            AtomicImageBuffer.SignalScreenshotFulfilled();
+        }
+        reply?.Wait(2000);
+        instrument.myCamera.targetTexture = null;
+        foreach (var image in controller.GetComponentsInChildren<CameraViewImageMethods>(true))
+            Object.DestroyImmediate(image.GetTargetTexture());
+        Cameras.SecondaryCameras.Remove(instrument.myCamera);
+        Cameras.InstrumentCameras = previousCameras;
+        Object.DestroyImmediate(controller.gameObject);
+        RenderTexture.active = previousTexture;
+        (VizardGUISettings.AssetLoadingComplete, DataManager.FirstMessageDisplayed,
+            DataManager.InNoDisplayMode, DataManager.DisplayMostRecentMessage) = previous;
+    }
+
+    private void Request()
+    {
+        var message = new NetMQMessage();
+        message.Append("REQUEST_IMAGE_1");
+        reply = Task.Run(() => controller.RequestCallback(message));
+        Assert.IsTrue(SpinWait.SpinUntil(() => AtomicImageBuffer.IsRequestPending, 2000));
+    }
+
+    private void RenderStep()
+    {
+        instrument.SendMessage("Update");
+        controller.SendMessage("LateUpdate", SendMessageOptions.DontRequireReceiver);
+    }
+
+    [Test]
+    public void SocketLeavesPlaybackSelectionOnMainThread()
+    {
+        Request();
+        Assert.Zero(MessageList.CurrentIndex);
+        Assert.IsFalse(MessageList.PlaybackPaused);
+    }
+
+    [Test]
+    public void RequestBetweenTicksWaitsForSceneAndUsesNewPixels()
+    {
+        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+            Assert.Ignore("Camera readback requires a graphics device.");
+        for (int i = 0; i < 2; ++i)
+        {
+            if (i > 0) MessageList.AddLiveMessage(Frame(3));
+            Request();
+            instrument.myCamera.backgroundColor = Color.red;
+            RenderStep();
+            Assert.IsTrue(AtomicImageBuffer.IsRequestPending, "Captured before the next pose update.");
+            controller.SendMessage("FixedUpdate", SendMessageOptions.DontRequireReceiver);
+            Assert.AreEqual(i + 1, MessageList.CurrentIndex);
+            instrument.myCamera.backgroundColor = Color.green;
+            RenderStep();
+            Assert.IsTrue(reply.Wait(2000));
+            var png = new Texture2D(2, 2);
+            try
+            {
+                Assert.IsTrue(png.LoadImage(reply.Result[1].ToByteArray()));
+                Assert.AreEqual(Color.green, png.GetPixel(4, 4));
+            }
+            finally { Object.DestroyImmediate(png); }
+        }
+    }
+
+    [Test]
+    public void StartupRewindRequiresAnotherPoseUpdate()
+    {
+        Request();
+        controller.SendMessage("FixedUpdate", SendMessageOptions.DontRequireReceiver);
+        MessageList.CurrentIndex = 0;
+        RenderStep();
+        Assert.IsTrue(AtomicImageBuffer.IsRequestPending);
+    }
+}
+#endif

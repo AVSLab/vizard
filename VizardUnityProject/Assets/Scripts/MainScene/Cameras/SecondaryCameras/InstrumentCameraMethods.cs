@@ -150,13 +150,6 @@ public class InstrumentCameraMethods : MonoBehaviour {
 				}
 			}
 
-			if ((VizardGUISettings.AssetLoadingComplete)&&(AtomicImageBuffer.IsRequestPending))
-			{
-				if (AtomicImageBuffer.CameraID == cameraID)
-				{
-					CaptureImageFromOutputTexture(false);
-				}
-			}
 		}
 	}
 

@@ -136,6 +136,8 @@ public class ItsAboutTime : MonoBehaviour
     {
         if ((VizardGUISettings.AssetLoadingComplete) && (DataManager.FirstMessageDisplayed))
         {
+            // Keep the selected live sample fixed until the instrument has rendered it.
+            if (AtomicImageBuffer.IsRequestPending) return;
             if (DataManager.IsLiveSim && DataManager.DisplayMostRecentMessage)
             {
                 CheckForEndOfAvailableMessagesAndSetNextIndex(MessageList.TimestepsTotal - 1);

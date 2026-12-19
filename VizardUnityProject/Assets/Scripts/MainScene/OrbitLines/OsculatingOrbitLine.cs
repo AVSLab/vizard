@@ -133,6 +133,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 
 	private bool drawThisOrbitLine = true;
 	private bool plotRelativeOrbitLine = false;
+	private int? fallbackChief;
 	
 	public OsculatingOrbitLinePlotter osculatingOrbitLinePlotter;
 	public TruePathOrbitLine truePathOrbitLine;
@@ -206,10 +207,25 @@ public class OsculatingOrbitLine : MonoBehaviour
 	private void DrawOrbit()
 	{
 		int? chief = null;
-		if (plotRelativeOrbitLine)
+		if (plotRelativeOrbitLine && !CalculateChiefSpacecraftPositionsAndVelocities())
 		{
-			CalculateChiefSpacecraftPositionsAndVelocities();
-			chief = chiefRevision;
+			// Propagating the two local states together would discard the distance
+			// between their primaries. Show the ordinary orbit until they match.
+			plotRelativeOrbitLine = false;
+			int requested = VizardGUISettings.ChiefSpacecraftIndex;
+			if (fallbackChief != requested)
+			{
+				fallbackChief = requested;
+				var craft = MessageList.CurrentMessage.Spacecraft;
+				VizardGUISettings.UpdateErrorMessages(
+					$"Showing the ordinary osculating orbit for {craft[bodyIndex].SpacecraftName} " +
+					$"because the chief {craft[requested].SpacecraftName} has a different primary body.");
+			}
+		}
+		else
+		{
+			fallbackChief = null;
+			if (plotRelativeOrbitLine) chief = chiefRevision;
 		}
 
 		// A hidden orbit can miss several element updates while its ground track stays visible.
@@ -333,6 +349,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 	{
 		int chiefIndex = VizardGUISettings.ChiefSpacecraftIndex;
 		int parent = OrbitVectorMath.PrimaryBodies(chiefIndex, true).primary;
+		if (parent != parentBodyIndex) return false;
 		double mu = sharedChief.gravity.ForParent(parent);
 		RelativeState(chiefIndex, true, parent, out var position, out var velocity);
 		bool hill = VizardGUISettings.SpacecraftRelativeOrbitMode == 1;

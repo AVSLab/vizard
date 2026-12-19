@@ -1094,5 +1094,58 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         Draw(View.Planet);
         Assert.AreEqual(local, future.GetPosition(0).z, 1e-4);
     }
+
+    [TestCase(1)]
+    [TestCase(2)]
+    public void DifferentPrimaryFallsBackToOrdinaryOrbitUntilReunited(int mode)
+    {
+        AddFrame(0.1);
+        var moon = new GameObject("Moon");
+        moon.transform.SetParent(earth.transform);
+        Bodies.CelestialBodiesList.Add(moon);
+        moon.AddComponent<PlanetController>().mu = (float)Bodies.GetMu(moon.name);
+        var message = MessageList.CurrentMessage;
+        var body = message.CelestialBodies[0].Clone();
+        body.BodyName = moon.name;
+        body.Position[0] = 384400000; // [m]
+        message.CelestialBodies.Add(body);
+        var fleet = message.Spacecraft;
+        var chief = fleet[0].Clone();
+        chief.Position[0] = body.Position[0] + 2000000; // [m]
+        chief.Velocity[1] = 1000.0 * Math.Sqrt(Bodies.GetMu(moon.name) / 2000.0); // [m/s]
+        fleet.Add(chief);
+        Draw(View.Planet);
+        var epoch = future.GetPosition(0);
+        var advanced = future.GetPosition(5);
+        Assert.AreEqual(0, orbit.parentBodyIndex);
+        Assert.AreEqual(1, OrbitVectorMath.FindPrimaryBody(1, true)[0]);
+        Settings.ChiefSpacecraftIndex = 1;
+        Settings.SpacecraftRelativeOrbitMode = mode;
+        Settings.SpacecraftRelativeOsculatingOrbits = true;
+        string previous = Settings.ConsoleMsgText;
+        try
+        {
+            Settings.ConsoleMsgText = "";
+            Draw(View.Planet);
+            Assert.AreEqual(epoch, future.GetPosition(0));
+            Assert.AreEqual(advanced, future.GetPosition(5));
+            string warning = Settings.ConsoleMsgText;
+            StringAssert.Contains("different primary", warning);
+            Draw(View.Planet);
+            Assert.AreEqual(warning, Settings.ConsoleMsgText);
+
+            fleet[1] = fleet[0].Clone();
+            Draw(View.Planet);
+            Assert.Less(Vector3.Distance(epoch, future.GetPosition(5)), 1e-4f);
+            fleet[1] = chief;
+            Draw(View.Planet);
+            Assert.AreEqual(advanced, future.GetPosition(5));
+            Assert.AreNotEqual(warning, Settings.ConsoleMsgText);
+        }
+        finally
+        {
+            Settings.ConsoleMsgText = previous;
+        }
+    }
 }
 #endif

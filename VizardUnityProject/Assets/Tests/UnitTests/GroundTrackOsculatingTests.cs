@@ -842,5 +842,53 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
             Assert.AreEqual(expected, Math.Atan2(position.x, -position.z), 1e-5);
         }
     }
+
+    [TestCase(0.0001, 1)]
+    [TestCase(0.0001, -1)]
+    [TestCase(0.01, 1)]
+    public void FastTelemetryRetainsSmallSignedEarthRotation(double dt, int direction)
+    {
+        double spin = direction * 7.292115e-5; // [rad/s]
+        AddFrame();
+        AddFrame(spin * dt);
+        var message = MessageList.CurrentMessage;
+        message.CurrentTime.SimTimeElapsed = dt * 1e9; // [ns]
+        var craft = message.Spacecraft[0];
+        double angle = dt * meanMotion; // [rad]
+        craft.Position[0] = Radius * 1000 * Math.Cos(angle); // [m]
+        craft.Position[1] = Radius * 1000 * Math.Sin(angle); // [m]
+        craft.Velocity[0] = -craft.Position[1] * meanMotion;
+        craft.Velocity[1] = craft.Position[0] * meanMotion;
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        Draw();
+        CheckTrack();
+        CheckQuarterOrbit((1 - spin / meanMotion) * Math.PI / 2);
+    }
+
+    [Test]
+    public void IdentityRotationHasZeroRate()
+    {
+        var identity = new double[] { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+        Assert.AreEqual(new double[3], OrbitalMotion.DCM2PRV(identity));
+    }
+
+    [Test]
+    public void HalfTurnRecoversAxisEvenWithZeroSkew()
+    {
+        var halfTurn = new double[] { 0, -1, 0, -1, 0, 0, 0, 0, -1 };
+        var vector = OrbitalMotion.DCM2PRV(halfTurn);
+        Assert.AreEqual(Math.PI, OrbitVectorMath.Magnitude(vector), 1e-12);
+        Assert.That(OrbitalMotion.PRV2DCM(vector), Is.EqualTo(halfTurn).Within(1e-12));
+    }
+
+    [TestCase(1, -3, 2)]
+    [TestCase(1, 2, -3)]
+    public void NearHalfTurnRetainsSignedAxis(double x, double y, double z)
+    {
+        var axis = OrbitVectorMath.Normalized(new[] { x, y, z });
+        var expected = OrbitVectorMath.ScaleVector(axis, Math.PI - 1e-9);
+        var matrix = OrbitalMotion.PRV2DCM((double[])expected.Clone());
+        Assert.That(OrbitalMotion.DCM2PRV(matrix), Is.EqualTo(expected).Within(1e-12));
+    }
 }
 #endif

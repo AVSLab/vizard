@@ -446,9 +446,25 @@ public static class OrbitalMotion
 
 	internal static double3 DCM2PRV(double3x3 dcm)
 	{
-		double angle = Acos((dcm.c0.x + dcm.c1.y + dcm.c2.z - 1) / 2); // [rad]
-		double scale = angle / 2.0 / Sin(angle);
-		return new double3(dcm.c2.y - dcm.c1.z, dcm.c0.z - dcm.c2.x, dcm.c1.x - dcm.c0.y) * scale;
+		// For tiny rotations the trace rounds to three while the skew part
+		// still carries both the angle and its direction.
+		double cosine = math.clamp((dcm.c0.x + dcm.c1.y + dcm.c2.z - 1) / 2, -1.0, 1.0);
+		var skew = new double3(dcm.c2.y - dcm.c1.z, dcm.c0.z - dcm.c2.x, dcm.c1.x - dcm.c0.y) * 0.5;
+		double sine = math.length(skew);
+		double angle = Atan2(sine, cosine); // [rad]
+		if (cosine >= 0 || sine > 1e-7)
+			return sine == 0 ? double3.zero : skew * (angle / sine);
+
+		// Near a half-turn the skew part vanishes. The symmetric part minus
+		// cos(angle) I is proportional to the outer product of the axis.
+		var diagonal = new double3(dcm.c0.x, dcm.c1.y, dcm.c2.z) - cosine;
+		double xy = (dcm.c0.y + dcm.c1.x) / 2;
+		double xz = (dcm.c0.z + dcm.c2.x) / 2;
+		double yz = (dcm.c1.z + dcm.c2.y) / 2;
+		var axis = diagonal.x >= diagonal.y && diagonal.x >= diagonal.z
+			? new double3(diagonal.x, xy, xz)
+			: diagonal.y >= diagonal.z ? new double3(xy, diagonal.y, yz) : new double3(xz, yz, diagonal.z);
+		return math.normalize(axis) * (math.dot(axis, skew) < 0 ? -angle : angle);
 	}
 
 	public static double[] PRV2DCM(double[] PRV)

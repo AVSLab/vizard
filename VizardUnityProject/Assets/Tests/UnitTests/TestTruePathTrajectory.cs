@@ -317,41 +317,55 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         UpdateLines();
         Assert.AreEqual(Settings.TruePathLineMode, line1.GetLastFrameTruePathLineMode());
 
-        double[] dcm =
+        // Use the array-based reference calculations, independent of the cached frame history.
+        double[] Axes(int row)
         {
-            0.987227283374182, 0.159318206623198, 0,
-            -0.159318206623198, 0.987227283374182, 0,
-            0, 0, 1
-        };
-        double[] origin = { 170.748577724364, 148.798503612214, 0 };
-        double[] first = { 424230390.632162, 3858871.2752552, 0 };
-        double[] second = { 424230391.833172, 3858860.15960968, 3 };
-        CheckRotatingFrame(dcm, origin, first, second);
-        CheckPoint(line1, 5, new Vector3(9109377f, 0, -899100.8f));
-        Vector3 point = line2.Sample_pointToDrawOnscreen(5);
-        Assert.AreEqual(9109382f, point.x, FloatComparer.kEpsilon);
-        Assert.AreEqual(3f, point.y, FloatComparer.kEpsilon);
-        Assert.Less(Mathf.Abs(-899111.1f - point.z), 0.1);
-        CheckPointCounts(951);
+            var pair = MessageList.GetMessageAtIndex(row).CelestialBodies;
+            return OrbitVectorMath.CalculateRotatingFrame(
+                OrbitVectorMath.Subtract(pair[1].Position.ToArray(), pair[0].Position.ToArray()),
+                OrbitVectorMath.Subtract(pair[1].Velocity.ToArray(), pair[0].Velocity.ToArray()));
+        }
 
+        double[] Origin(int row)
+        {
+            var pair = MessageList.GetMessageAtIndex(row).CelestialBodies;
+            return OrbitVectorMath.CalculateCenterOfMass(pair[0].Position.ToArray(), pair[1].Position.ToArray(),
+                Bodies.GetMu("earth"), Bodies.GetMu("moon"));
+        }
+
+        double[] InPairFrame(int row, int craft)
+        {
+            var position = MessageList.GetMessageAtIndex(row).Spacecraft[craft].Position.ToArray();
+            return OrbitVectorMath.ApplyTransformationMatrixToVector(Axes(row),
+                OrbitVectorMath.Subtract(position, Origin(row)));
+        }
+
+        void CheckView(int row)
+        {
+            CheckRotatingFrame(Axes(16), Origin(700), InPairFrame(821, 0), InPairFrame(821, 1));
+            int current = MessageList.CurrentIndex;
+            var toInertial = OrbitVectorMath.TransposeMatrix(Axes(current));
+            var offset = Origin(current);
+            if (Bodies.ViewIsLocal)
+                offset = OrbitVectorMath.Subtract(offset, MessageList.CurrentMessage.Spacecraft[0].Position.ToArray());
+            double scale = Bodies.ViewIsSpacecraftLocal ? Bodies.GetCurrentScale() : 1 / Bodies.GetCurrentScale();
+            for (int i = 0; i < 2; i++)
+            {
+                var relative = OrbitVectorMath.ApplyTransformationMatrixToVector(toInertial, InPairFrame(row, i));
+                var p = OrbitVectorMath.ScaleVector(OrbitVectorMath.Add(relative, offset), scale);
+                CheckPoint(i == 0 ? line1 : line2, row, new Vector3((float)p[1], (float)p[2], (float)-p[0]));
+            }
+            CheckPointCounts(951);
+        }
+
+        CheckView(5);
         MainCameraUtilities.UnitTestCameraPosition = new double[] { 88, 12, 65 };
         Bodies.ViewIsSpacecraftLocal = false;
         UpdateLines();
-        CheckRotatingFrame(dcm, origin, first, second);
-        Assert.Less(Vector3.Distance(new Vector3(-224.6852f, 0, -719.921f),
-            line1.Sample_pointToDrawOnscreen(88)), 0.0001);
-        Assert.Less(Vector3.Distance(new Vector3(-224.6852f, 3E-05f, -719.921f),
-            line2.Sample_pointToDrawOnscreen(88)), 0.0001);
-        CheckPointCounts(951);
-
+        CheckView(88);
         Bodies.ViewIsLocal = false;
         UpdateLines();
-        CheckRotatingFrame(dcm, origin, first, second);
-        Assert.Less(Vector3.Distance(new Vector3(-0.02246852f, 0, -0.418396f),
-            line1.Sample_pointToDrawOnscreen(88)), 0.0001);
-        Assert.Less(Vector3.Distance(new Vector3(-0.02246852f, 3E-09f, -0.418396f),
-            line2.Sample_pointToDrawOnscreen(88)), 0.0001);
-        CheckPointCounts(951);
+        CheckView(88);
     }
 
     [Test]
@@ -1369,6 +1383,55 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         Assert.AreEqual(version, MessageList.VisibleHistoryUpdateCount);
         Assert.AreEqual(400, MessageList.CurrentIndex);
         Assert.AreSame(selected, MessageList.CurrentMessage);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void PairAxesUseSeparationAndRelativeVelocity(bool translated)
+    {
+        var frames = StartLiveTrajectory();
+        double primary = Bodies.GetMu("earth");
+        double secondary = Bodies.GetMu("moon");
+        double offset = translated ? 1.5e11 : 0; // [m]
+        foreach (var frame in frames)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                var body = frame.CelestialBodies[i];
+                double weight = (i == 0 ? -secondary : primary) / (primary + secondary);
+                body.Position[0] = offset;
+                body.Position[1] = weight * 384400000; // [m]
+                body.Position[2] = 0;
+                body.Velocity[0] = -weight * 1024; // [m/s]
+                body.Velocity[1] = translated ? 30000 : 0; // [m/s]
+                body.Velocity[2] = 0;
+            }
+        }
+        ConfigureTrajectory(4, 1, false, false);
+        UpdateLines();
+        Assert.That(line1.Sample_rotatingFrameDCMs(1),
+            Is.EqualTo(new double[] { 0, 1, 0, -1, 0, 0, 0, 0, 1 }).Within(1e-12));
+        Assert.That(line1.Sample_rotatingFramePositions(1),
+            Is.EqualTo(new double[] { offset, 0, 0 }).Within(1e-4));
+        CheckLatestLivePoint();
+    }
+
+    [Test]
+    public void CoincidentBodiesUseFiniteInertialAxes()
+    {
+        foreach (var frame in StartLiveTrajectory())
+        {
+            var pair = frame.CelestialBodies;
+            for (int j = 0; j < 3; j++)
+            {
+                pair[1].Position[j] = pair[0].Position[j];
+                pair[1].Velocity[j] = pair[0].Velocity[j];
+            }
+        }
+        ConfigureTrajectory(4, 1, false, false);
+        UpdateLines();
+        Assert.AreEqual(new double[] { 1, 0, 0, 0, 1, 0, 0, 0, 1 }, line1.Sample_rotatingFrameDCMs(1));
+        CheckLatestLivePoint();
     }
 }
 #endif

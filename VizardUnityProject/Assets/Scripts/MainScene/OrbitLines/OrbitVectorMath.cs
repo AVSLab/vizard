@@ -154,8 +154,10 @@ public static class OrbitVectorMath
 		double3 radial, transverse, normal;
 		if (hill)
 		{
-			radial = math.normalize(position);
-			normal = math.normalize(math.cross(radial, velocity));
+			radial = math.normalizesafe(position);
+			normal = math.normalizesafe(math.cross(radial, velocity));
+			// Coincident or purely radial states have no defined orbital plane.
+			if (math.lengthsq(normal) == 0) return double3x3.identity;
 			transverse = math.normalize(math.cross(normal, radial));
 		}
 		else

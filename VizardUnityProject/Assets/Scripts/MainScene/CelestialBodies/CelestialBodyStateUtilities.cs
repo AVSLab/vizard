@@ -620,9 +620,10 @@ public static class CelestialBodyStateUtilities{
             var body2 = bodies[secondBody];
             for (int j = 0; j < 3; j++)
             {
-                position[j] = (body1.Position[j] * mu1 + body2.Position[j] * mu2) * inverseTotal;
-                velocity[j] = (body1.Velocity[j] * mu1 + body2.Velocity[j] * mu2) * inverseTotal;
-                positions[i, j] = position[j];
+                // The barycenter translates the origin. Only relative motion rotates the axes.
+                positions[i, j] = (body1.Position[j] * mu1 + body2.Position[j] * mu2) * inverseTotal;
+                position[j] = body2.Position[j] - body1.Position[j];
+                velocity[j] = body2.Velocity[j] - body1.Velocity[j];
             }
             OrbitHistory.StoreFrame(rotations, i, position, velocity, hill: true);
         }

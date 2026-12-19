@@ -289,14 +289,13 @@ public class SpacecraftController : MonoBehaviour {
         Vector3 proposedPosition = (float3)CalculatePosition(out bool scBeyondThresholdForSprites);
         float scaleToUse = GetDesiredSpacecraftScale();
 
+        if (!SpacecraftStateUtilities.SpacecraftMsgOnly) UpdatePrimaryBodies();
         UpdateHillFrame();
         UpdateVelocityFrame();
 
         if (!math.isfinite(proposedPosition.sqrMagnitude)) proposedPosition = Vector3.zero;
         transform.SetPositionAndRotation(proposedPosition,
             SpacecraftStateUtilities.GetSpacecraftOrientationUnityCS(spacecraftIndex));
-
-        if (!SpacecraftStateUtilities.SpacecraftMsgOnly) UpdatePrimaryBodies();
 
         UpdateSprite(scBeyondThresholdForSprites, scaleToUse);
 			
@@ -332,13 +331,12 @@ public class SpacecraftController : MonoBehaviour {
         transform.position = parentSpacecraft.transform.position + myOffset;
         float scaleToUse = GetDesiredSpacecraftScale();
 
-        UpdateHillFrame(); // Do i need this as effectors don't have orbit lines?
+        if (!SpacecraftStateUtilities.SpacecraftMsgOnly) UpdatePrimaryBodies();
+        UpdateHillFrame();
         UpdateVelocityFrame();
 		
         //Update spacecraft orientation
         transform.rotation = SpacecraftStateUtilities.GetSpacecraftOrientationUnityCS(spacecraftIndex);
-
-        if (!SpacecraftStateUtilities.SpacecraftMsgOnly) UpdatePrimaryBodies();
 
         UpdateSprite(parentController.GetSpriteOnLastFrame(), scaleToUse);
 			

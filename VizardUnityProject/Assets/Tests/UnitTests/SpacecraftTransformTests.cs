@@ -658,5 +658,53 @@ public class SpacecraftTransformTests : PlaybackTestFixture
             previous = depth;
         }
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AxesUseTheNewPrimaryOnTheFirstPoseAfterASeek(bool effector)
+    {
+        Settings.ShowHillFrame = Settings.ShowVelocityFrame = true;
+        var controller = effector ? panel : target;
+        Cameras.CameraTarget = controller.gameObject;
+        Cameras.CameraTargetName = controller.name;
+        Cameras.CameraTargetIndex = controller.spacecraftIndex;
+        void UpdatePose()
+        {
+            if (effector) updatePanel();
+            else target.UpdateSpacecraftPose();
+        }
+        UpdatePose();
+        var moon = new GameObject("moon");
+        moon.transform.SetParent(root.transform);
+        moon.AddComponent<PlanetController>().mu = (float)Bodies.GetMu("moon");
+        Bodies.CelestialBodiesList.Add(moon);
+        var msg = MessageList.CurrentMessage;
+        var body = msg.CelestialBodies[0].Clone();
+        body.BodyName = moon.name;
+        body.Position[0] = Center + 384400000; // [m]
+        body.Velocity[1] += 1000; // [m/s]
+        msg.CelestialBodies.Add(body);
+        var craft = msg.Spacecraft[controller.spacecraftIndex];
+        var original = craft.Clone();
+        craft.Position[0] = body.Position[0];
+        craft.Position[1] = 2000000; // [m]
+        craft.Position[2] = 0;
+        craft.Velocity[0] = body.Velocity[0] - 1500; // [m/s]
+        craft.Velocity[1] = body.Velocity[1];
+        craft.Velocity[2] = body.Velocity[2];
+        UpdatePose();
+        Assert.AreEqual(1, controller.spacecraftParentBodyIndex);
+        Assert.AreEqual(Vector3.right, controller.hillFrameAxes[0]);
+        var axes = controller.velocityFrameCoordinateAxes.GetComponent<DrawAxes>();
+        Assert.AreEqual(Vector3.forward, axes.axis2.normalized);
+        msg.Spacecraft[controller.spacecraftIndex] = original;
+        UpdatePose();
+        Assert.Zero(controller.spacecraftParentBodyIndex);
+        var radial = controller.hillFrameAxes[0];
+        var velocity = axes.axis2;
+        UpdatePose();
+        Assert.AreEqual(controller.hillFrameAxes[0], radial);
+        Assert.AreEqual(axes.axis2, velocity);
+    }
 }
 #endif

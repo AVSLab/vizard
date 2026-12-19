@@ -326,5 +326,51 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
             Object.DestroyImmediate(origin);
         }
     }
+
+    [TestCase(20)]
+    [TestCase(21)]
+    [TestCase(62)]
+    [TestCase(149)]
+    public void HeadlessHistoryReportsTheRetainedWindowToFrameConsumers(int count)
+    {
+        for (int i = 1; i <= count; i++)
+            MessageList.AddLiveMessage(new VizMessage { CurrentTime = new VizMessage.Types.TimeStamp { FrameNumber = i } });
+        MessageList.SetNextIndex(0);
+        Assert.AreEqual(count - 20, MessageList.FirstMessageIndexOfPlottedMessages);
+        Assert.AreEqual(count - 1, MessageList.LastMessageIndexOfPlottedMessages);
+        for (int i = count - 20; i < count; i++)
+            Assert.AreEqual(i + 1, MessageList.GetMessageAtIndex(i).CurrentTime.FrameNumber);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void StartupBurstKeepsInitializationAndSelectedFramesReadable(bool record)
+    {
+        DataManager.SaveMsgFileOnQuit = record;
+        VizardGUISettings.UseAtmosphereShaderIfAvailable = false;
+        var scene = root.AddComponent<CaptureScene>();
+        void Send(int first, int last)
+        {
+            for (int i = first; i <= last; i++)
+                MessageList.AddLiveMessage(new VizMessage
+                {
+                    CurrentTime = new VizMessage.Types.TimeStamp { FrameNumber = i }
+                });
+        }
+
+        Send(1, 62);
+        Assert.AreEqual(1, MessageList.CurrentMessage.CurrentTime.FrameNumber);
+        MessageList.SetNextIndex(0);
+        Assert.AreEqual(-1, MessageList.DesiredNextIndex, "Live startup must not load a playback file.");
+        scene.TryCaptureOpNavImage(0);
+        Assert.AreEqual(62, scene.Captured.CurrentTime.FrameNumber);
+        Send(63, 149);
+        Assert.AreSame(scene.Captured, MessageList.CurrentMessage);
+        Assert.AreEqual(record ? 149 : 20, MessageList.LoadedMessagesCount);
+        MessageList.SetNextIndex(0);
+        Assert.AreEqual(1, MessageList.CurrentMessage.CurrentTime.FrameNumber);
+        scene.TryCaptureOpNavImage(1);
+        Assert.AreEqual(149, scene.Captured.CurrentTime.FrameNumber);
+    }
 }
 #endif

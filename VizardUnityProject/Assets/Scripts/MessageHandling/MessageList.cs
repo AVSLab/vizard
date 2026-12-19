@@ -81,7 +81,34 @@ public static class MessageList
         set { timestepsTotal = value; }
     }
 
-    public static int CurrentIndex { get; set; }
+    private const int HeadlessHistoryLength = 20;
+    private static int currentIndex;
+    private static VizMessage selectedExposure;
+    private static bool RollingHeadless => DataManager.InNoDisplayMode && !DataManager.SaveMsgFileOnQuit;
+
+    public static int CurrentIndex
+    {
+        get => currentIndex;
+        set
+        {
+            if (!RollingHeadless)
+            {
+                currentIndex = value;
+                return;
+            }
+
+            // Only the main thread selects exposures. Pin its sample separately
+            // from the twenty-frame history pruned by the socket thread.
+            lock (liveHistoryLock)
+            {
+                if (value == 0) selectedExposure = null;
+                else if (value == currentIndex && selectedExposure != null) return;
+                else if (!messages.TryGetValue(value, out var sample)) return;
+                else selectedExposure = sample;
+                currentIndex = value;
+            }
+        }
+    }
 
     private static VizMessage firstMessage;
     internal static readonly object BroadcastSettingsLock = new object();
@@ -110,10 +137,13 @@ public static class MessageList
             {
                 return tempHoldMessage;
             }
-            else
+            if (RollingHeadless)
             {
-                return messages[CurrentIndex];
+                if (selectedExposure != null) return selectedExposure;
+                // Initialization can still read frame zero after it leaves the window.
+                if (CurrentIndex == 0) return messages.TryGetValue(0, out var initial) ? initial : FirstMessage;
             }
+            return messages[CurrentIndex];
         }
     }
 
@@ -133,7 +163,7 @@ public static class MessageList
             nextIndex = 0;
         }
 
-        if (messages.Count == TimestepsTotal)
+        if (RollingHeadless || messages.Count == TimestepsTotal)
         {
             DesiredNextIndex = -1;
             CurrentIndex = nextIndex;
@@ -178,10 +208,8 @@ public static class MessageList
             firstMessageAdded = true;
         }
         
-        if ((!DataManager.SaveMsgFileOnQuit) && (DataManager.InNoDisplayMode) && (messages.Count >= 20))
-        {
-            messages.TryRemove(TimestepsTotal - 20, out var lastMsg);
-        }
+        if (RollingHeadless && messageIndex >= HeadlessHistoryLength)
+            messages.TryRemove(messageIndex - HeadlessHistoryLength, out _);
     }
 
     // A complete setup can arrive between Unity ticks. Keep its effective camera
@@ -221,6 +249,15 @@ public static class MessageList
     {
         int oldFirst = startMsgIndexToPlot;
         int oldLast = endMsgIndexToPlot;
+        if (RollingHeadless)
+        {
+            // The rolling window has no file buffer. Publish its actual bounds so
+            // consumers can advance over evicted samples during startup and bursts.
+            startMsgIndexToPlot = System.Math.Max(0, timestepsTotal - HeadlessHistoryLength);
+            endMsgIndexToPlot = timestepsTotal - 1;
+            if (oldFirst != startMsgIndexToPlot) VisibleHistoryUpdateCount++;
+            return;
+        }
         if (messages.Count == timestepsTotal) 
         {
             startMsgIndexToPlot = 0;
@@ -455,6 +492,7 @@ public static class MessageList
     private static void ClearBuffer()
     {
         // Snapshots reference the spacecraft rows in the buffer.
+        selectedExposure = null;
         groundTrackHistories.Clear();
         messages.Clear();
     }
@@ -716,18 +754,18 @@ public static class MessageList
 
     public static VizMessage GetMessageAtIndex(int desiredIndex)
     {
-        if (messages.ContainsKey(desiredIndex))
-        {
-            return messages[desiredIndex];
-        }
-        else
-        {
-            return null;
-        }
+        messages.TryGetValue(desiredIndex, out var message);
+        return message;
     }
+
+    // A lookup can race an eviction. Never send an advancing scan back to a
+    // missing index. The caller's for loop increments the returned index once.
+    internal static int SkipMissingSample(int index) =>
+        System.Math.Max(index, FirstMessageIndexOfPlottedMessages - 1);
 
     public static void ResetFirstMessage()
     {
+        selectedExposure = null;
         BroadcastSettingsExpired = false;
         SettingsMessageReceived = false;
         firstMessage = null;

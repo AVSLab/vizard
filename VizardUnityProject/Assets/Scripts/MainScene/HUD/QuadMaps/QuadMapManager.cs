@@ -57,9 +57,7 @@ public class QuadMapManager : MonoBehaviour
                     }
                     else
                     {
-                        //If buffered playback then desiredIndex may no longer be available 
-                        //in the current buffer, so 
-                        desiredIndex = MessageList.FirstMessageIndexOfPlottedMessages; 
+                        desiredIndex = MessageList.SkipMissingSample(desiredIndex);
                     }
                 }
         }

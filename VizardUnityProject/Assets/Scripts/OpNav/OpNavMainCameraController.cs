@@ -89,8 +89,10 @@ public class OpNavMainCameraController : MonoBehaviour
             GameObject scBody = CelestialBodyStateUtilities.GetGameObjectWithBodyName(spacecraftName);
             int scIndex = scBody.GetComponent<SpacecraftController>().spacecraftIndex;
             MainCameraUtilities.CameraTarget = scBody;
+            MainCameraUtilities.CameraTargetName = spacecraftName;
             MainCameraUtilities.CameraTargetIndex = scIndex;
             MainCameraUtilities.CameraTargetIsSpacecraftOrEffector = true;
+            CelestialBodyStateUtilities.CalculateSpacecraftLocalViewScale();
         }
 
         //Ensure world center camera rig stays at origin
@@ -154,8 +156,12 @@ public class OpNavMainCameraController : MonoBehaviour
 
 
             //Spacecraft relative camera position requires transformation to Left-handed Unity frame!
-            transform.localPosition = new Vector3((float) thisConfigMessage.CameraPosB[1],
-                (float) thisConfigMessage.CameraPosB[2], (float) -thisConfigMessage.CameraPosB[0]);
+            // Unlike the panel camera, this rig has no scaled spacecraft parent.
+            var mount = new Vector3((float) thisConfigMessage.CameraPosB[1],
+                (float) thisConfigMessage.CameraPosB[2], (float) -thisConfigMessage.CameraPosB[0]); // [m]
+            transform.localPosition = mount * (float)CelestialBodyStateUtilities.SpacecraftLocalViewScale;
+            MainCameraUtilities.TrueCameraDistanceToTargetMeters = mount.magnitude;
+            CameraMessageUtilities.SetLocalColorClippingPlanes(mainCamera);
 
             //Camera orientation provided in MRP, convert to quaternion in left-handed unity frame
             double[] providedCameraMRP =

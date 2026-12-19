@@ -37,6 +37,7 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
     private RenderTexture previousTarget;
     private (bool noDisplay, bool save, bool mostRecent) previousStream;
     private bool previousAtmosphere;
+    private double previousCameraRange;
 
     [SetUp]
     public void SetUpCapture()
@@ -46,6 +47,7 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
         DataManager.SaveMsgFileOnQuit = false;
         previousAtmosphere = VizardGUISettings.UseAtmosphereShaderIfAvailable;
         previousTarget = RenderTexture.active;
+        previousCameraRange = MainCameraUtilities.TrueCameraDistanceToTargetMeters;
         root = new GameObject("OpNav test");
         root.SetActive(false); // Drive capture explicitly without loading the startup scene.
     }
@@ -54,6 +56,7 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
     public void TearDownCapture()
     {
         RenderTexture.active = previousTarget;
+        MainCameraUtilities.TrueCameraDistanceToTargetMeters = previousCameraRange;
         if (camera) Object.DestroyImmediate(camera.transform.parent.gameObject);
         Object.DestroyImmediate(root);
         (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit, DataManager.DisplayMostRecentMessage) = previousStream;
@@ -140,6 +143,29 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
     }
 
     [Test]
+    public void ScaledCameraUsesMetersForMountAndProjectsDistantBodies()
+    {
+        CreateCamera();
+        double scale = CelestialBodyStateUtilities.SpacecraftLocalViewScale;
+        double wall = MainCameraUtilities.DistanceToProjectionWallUnityUnits;
+        try
+        {
+            CelestialBodyStateUtilities.SpacecraftLocalViewScale = 2000; // [Unity units/m]
+            MainCameraUtilities.DistanceToProjectionWallUnityUnits = 2000000; // [Unity units]
+            controller.ConfigureMainCameraToInstrumentCamera(1);
+            Assert.AreEqual(new Vector3(400, 4400, 0), camera.transform.localPosition);
+            Assert.Greater(camera.farClipPlane, 2100000);
+            Assert.AreEqual(new Vector3(0.2f, 2.2f, 0).magnitude, MainCameraUtilities.TrueCameraDistanceToTargetMeters,
+                1e-5, "World projection must use the camera mount offset in meters.");
+        }
+        finally
+        {
+            CelestialBodyStateUtilities.SpacecraftLocalViewScale = scale;
+            MainCameraUtilities.DistanceToProjectionWallUnityUnits = wall;
+        }
+    }
+
+    [Test]
     public void FirstImageContainsPixelsFromRequestedCamera()
     {
         CreateCamera();
@@ -171,6 +197,7 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
         finally
         {
             RenderTexture.active = previousTarget;
+        MainCameraUtilities.TrueCameraDistanceToTargetMeters = previousCameraRange;
             RenderTexture.ReleaseTemporary(other);
         }
     }

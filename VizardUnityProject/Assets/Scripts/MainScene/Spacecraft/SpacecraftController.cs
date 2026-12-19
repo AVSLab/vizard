@@ -262,7 +262,7 @@ public class SpacecraftController : MonoBehaviour {
         if (isTarget)
         {
             double displayedDistance = MainCameraUtilities.MainCamera.transform.position.magnitude / scale; // [m]
-            ratioProjectionToTrueDistanceFromCam = displayedDistance / distance;
+            ratioProjectionToTrueDistanceFromCam = distance > 0 ? displayedDistance / distance : 1;
             return double3.zero;
         }
 
@@ -661,19 +661,16 @@ public class SpacecraftController : MonoBehaviour {
 
     private void CalculateMeshDimension()
     {
-        Vector3
-            size = spacecraftModel.GetComponent<ModelBounds>()
-                .unitModelExtents; //(SpacecraftStateUtilities.CalculateModelBounds(spacecraftModel)).size;
-        minDimension = Mathf.Min(size.x, size.y, size.z) * 2f;
-        if (minDimension < 1f)
-        {
-            CelestialBodyStateUtilities.CalculateSpacecraftLocalViewScale();
-        }
+        var bounds = spacecraftModel.GetComponent<ModelBounds>();
+        Vector3 size = bounds.unitModelExtents;
+        minDimension = Mathf.Min(size.x, Mathf.Min(size.y, size.z)) * 2f;
+        meshDimension = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
+        meshCenter = bounds.unitModelCenter;
 
-        meshDimension = Mathf.Max(new float[] {size.x, size.y, size.z});
-        meshCenter = spacecraftModel.GetComponent<ModelBounds>().unitModelCenter;
-
-        if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
+        // Initialization frames the camera after all models have been registered.
+        // Only a later change to the target or its scale reference requires reframing.
+        if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal && MainCameraUtilities.CameraTarget &&
+            (MainCameraUtilities.CameraTarget == gameObject || CelestialBodyStateUtilities.SpacecraftScaleReference() == this))
         {
             askForCameraUpdate = true;
         }
@@ -1281,15 +1278,24 @@ public class SpacecraftController : MonoBehaviour {
         }
     }
 
+    // The middle axis ignores both a thin panel's thickness and a long boom's length.
+    // Keep the minimum dimension for physical colliders.
+    internal float ViewDimension
+    {
+        get
+        {
+            if (!spacecraftModel || !spacecraftModel.TryGetComponent<ModelBounds>(out var bounds))
+                return minDimension;
+
+            var half = bounds.unitModelExtents;
+            return 2f * Mathf.Clamp(half.z, Mathf.Min(half.x, half.y), Mathf.Max(half.x, half.y));
+        }
+    }
+
     public float GetMeshOffsetForMainCamera()
     {
-        float meshSize = meshDimension;
-        if (minDimension < 1f)
-        {
-            meshSize *= 1f / minDimension;
-        }
-
-        return meshSize;
+        float dimension = ViewDimension; // [m]
+        return dimension > 0 && dimension < 1 ? meshDimension / dimension : meshDimension;
     }
 
     public int GetParentSpacecraftIndex()

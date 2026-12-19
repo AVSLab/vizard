@@ -431,30 +431,33 @@ public static class CelestialBodyStateUtilities{
         return CelestialBodiesList[index];
     }
 
+    internal static SpacecraftController SpacecraftScaleReference()
+    {
+        // Inertial view is framed around the first vehicle. Otherwise use the focused
+        // vehicle, so separately simulated parts cannot change another vehicle's scale.
+        var reference = MainCameraUtilities.CameraTargetIsSpacecraftOrEffector
+            ? MainCameraUtilities.CameraTarget
+            : SpacecraftStateUtilities.GetSpacecraftObject(0);
+        if (!reference || !reference.TryGetComponent<SpacecraftController>(out var vehicle)) return null;
+        if (!vehicle.isEffector) return vehicle;
+        var parent = SpacecraftStateUtilities.GetSpacecraftObject(vehicle.GetParentSpacecraftIndex());
+        return parent ? parent.GetComponent<SpacecraftController>() : vehicle;
+    }
+
     public static void CalculateSpacecraftLocalViewScale()
     {
-        float minDim = 1f;
-        foreach (GameObject sc in SpacecraftStateUtilities.SpacecraftList)
+        var reference = SpacecraftScaleReference();
+        float dimension = reference ? reference.ViewDimension : 1f; // [m]
+        double scale = dimension > 0 && dimension < 1 ? 2.0 / dimension : 1.0; // [Unity units/m]
+        if (SpacecraftLocalViewScale != scale) MainCameraUtilities.SpacecraftLocalViewScaleChanged = true;
+        SpacecraftLocalViewScale = scale;
+        MainCameraUtilities.DistanceToProjectionWallUnityUnits = 1000 * scale; // [Unity units]
+        foreach (var spacecraft in SpacecraftStateUtilities.SpacecraftList)
         {
-            float minDimToCompare = sc.GetComponent<SpacecraftController>().minDimension;
-            if (minDimToCompare < minDim)
-            {
-                minDim = minDimToCompare;
-            }
-        }
-        SpacecraftLocalViewScale = 1f;
-        if (minDim < 1f)
-        {
-            SpacecraftLocalViewScale /= (minDim/2f);
-            foreach (GameObject sc in SpacecraftStateUtilities.SpacecraftList)
-            {
-                sc.transform.localScale = Vector3.one * (float) SpacecraftLocalViewScale;
-            }
-            MainCameraUtilities.SpacecraftLocalViewScaleChanged = true;
-            MainCameraUtilities.DistanceToProjectionWallUnityUnits = 1000 * SpacecraftLocalViewScale;
+            spacecraft.transform.localScale = Vector3.one * (float)scale;
         }
     }
-	
+
     public static void CalculateLocalPlanetViewScale(GameObject targetObject){
         float largestDimInUnits=1;
         GameObject bodyToCheck = targetObject;

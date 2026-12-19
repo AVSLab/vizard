@@ -84,7 +84,7 @@ public class InstrumentCameraPanelMethods : MonoBehaviour
 		int reqHeight = instCamera.GetComponent<InstrumentCameraMethods>().reqHeight;
 
 		myOutputImage.SetActive(true);
-		myOutputImage.GetComponent<CameraViewImageMethods>().InitializeCameraViewImage(myCamera.GetComponent<Camera>(), false,  reqWidth, reqHeight, 24);
+		myOutputImage.GetComponent<CameraViewImageMethods>().InitializeCameraViewImage(myCamera.GetComponent<Camera>(), false, reqWidth, reqHeight, CameraMessageUtilities.DefaultCameraDepth);
 		outputImageDimensions.text = $"{reqWidth} x {reqHeight}";
 		myOutputImage.SetActive(false);
 		GetComponentInChildren<ResizePanel>().maxSize= new Vector2(reqWidth+10, reqHeight+75);
@@ -120,6 +120,6 @@ public class InstrumentCameraPanelMethods : MonoBehaviour
 	/// <param name="newPanelDimensions">new panel extents</param>
 	public void ApplyPanelResize(Vector2 newPanelDimensions){
 		Vector2 displayDims= new Vector2(newPanelDimensions.x-10, newPanelDimensions.y-75);
-		myDisplayImage.GetComponent<CameraViewImageMethods> ().InitializeCameraViewImage (myCamera.GetComponent<Camera>(), true, (int) displayDims.x, (int) displayDims.y);
+		myDisplayImage.GetComponent<CameraViewImageMethods> ().InitializeCameraViewImage (myCamera.GetComponent<Camera>(), true, (int) displayDims.x, (int) displayDims.y, CameraMessageUtilities.DefaultCameraDepth);
 	}
 }

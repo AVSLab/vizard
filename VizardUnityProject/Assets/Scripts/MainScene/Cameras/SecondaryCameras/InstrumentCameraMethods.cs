@@ -80,6 +80,29 @@ public class InstrumentCameraMethods : MonoBehaviour {
 		
 	}
 
+	// Main camera zoom can change all secondary cameras between Update and a
+	// manual capture. Apply the instrument's physical range at render time.
+	private void OnPreCull()
+	{
+		if (!isInstrumentCamera) return;
+		if (takeDepthImage)
+		{
+			float scale = (float)CelestialBodyStateUtilities.SpacecraftLocalViewScale;
+			myCamera.farClipPlane = farClipPlane * scale;
+			myCamera.nearClipPlane = nearClipPlane * scale;
+		}
+		else if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
+		{
+			CameraMessageUtilities.SetLocalColorClippingPlanes(myCamera);
+		}
+		else if (MainCameraUtilities.MainCamera)
+		{
+			// Restore the main camera range even if the view changed without a zoom step.
+			myCamera.farClipPlane = MainCameraUtilities.MainCamera.farClipPlane;
+			myCamera.nearClipPlane = MainCameraUtilities.MainCamera.nearClipPlane;
+		}
+	}
+
 	void Update()
 	{
 		if (isInstrumentCamera) //otherwise is being used as AdjustModelPanel's camera and does not require update
@@ -107,13 +130,6 @@ public class InstrumentCameraMethods : MonoBehaviour {
 				}
 			}
 
-
-			if (takeDepthImage)
-			{
-				myCamera.farClipPlane = farClipPlane * scLocalScaleInUse;
-				myCamera.nearClipPlane = nearClipPlane * scLocalScaleInUse;
-			}
-			
 			if (takeTestImage)
 			{
 
@@ -163,6 +179,7 @@ public class InstrumentCameraMethods : MonoBehaviour {
 	public void ConfigureInstrumentCamera(VizProtobufferMessage.VizMessage.Types.CameraConfig thisConfigMessage){
 		if (thisConfigMessage != null)
 		{
+			if (!isInstrumentCamera) myCamera.gameObject.AddComponent<SpacecraftCameraShadows>();
 			isInstrumentCamera = true;
 			cameraID = (int) thisConfigMessage.CameraID;
 
@@ -185,8 +202,7 @@ public class InstrumentCameraMethods : MonoBehaviour {
 			reqWidth = Mathf.Clamp((int) thisConfigMessage.Resolution[0], minTextureDimension, maxTextureDimension);
 			reqHeight = Mathf.Clamp((int) thisConfigMessage.Resolution[1], minTextureDimension, maxTextureDimension);
 
-			//Camera position is in mm so divide by 1000 to get it into meters
-			// also have to perform the transformation to Left-handed Unity frame!
+			// The scaled parent converts this mount offset from meters into Unity units.
 			cameraPosition = new Vector3((float) thisConfigMessage.CameraPosB[1],
 				(float) thisConfigMessage.CameraPosB[2], (float) -thisConfigMessage.CameraPosB[0]);
 			//Camera orientation provided in MRP, convert to quaternion in left-handed unity frame
@@ -263,11 +279,10 @@ public class InstrumentCameraMethods : MonoBehaviour {
 
 	private void ApplyDepthModeSettings(VizMessage.Types.CameraConfig thisConfigMessage)
 	{
-		if (thisConfigMessage.RenderMode == 1)
+		takeDepthImage = thisConfigMessage.RenderMode == 1;
+		GetComponent<EnableDepthLayer>().enabled = takeDepthImage;
+		if (takeDepthImage)
 		{
-			takeDepthImage = true;
-			GetComponent<EnableDepthLayer>().enabled = true;
-			//myDepthLens.SetActive(true);
 			if (thisConfigMessage.DepthMapClippingPlanes.Count >= 2)
 			{
 				float proposedNearClip = (float) thisConfigMessage.DepthMapClippingPlanes[0];
@@ -435,6 +450,13 @@ public class InstrumentCameraMethods : MonoBehaviour {
 
 	public void UpdateCameraParametersForScaleChange()
 	{
-		scLocalScaleInUse = (float) CelestialBodyStateUtilities.SpacecraftLocalViewScale;
+		float scale = (float)CelestialBodyStateUtilities.SpacecraftLocalViewScale;
+		if (dof && scale != scLocalScaleInUse)
+		{
+			float ratio = scale / scLocalScaleInUse;
+			dof.focalLength.value *= ratio;
+			dof.focusDistance.value *= ratio;
+		}
+		scLocalScaleInUse = scale;
 	}
 }

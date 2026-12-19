@@ -84,7 +84,9 @@ public static class MessageList
     public static int CurrentIndex { get; set; }
 
     private static VizMessage firstMessage;
-    public static bool SettingsMessageReceived = true;
+    internal static readonly object BroadcastSettingsLock = new object();
+    public static volatile bool SettingsMessageReceived = true;
+    internal static bool BroadcastSettingsExpired { get; private set; }
     private static VizMessage tempHoldMessage;
     public static VizMessage FirstMessage
     {
@@ -491,20 +493,26 @@ public static class MessageList
         return saveFilepath;
     }
 
-    public static void AddSettingsMessageToFirstMessage(VizMessage vizMessage)
+    internal static bool TryExpireBroadcastSettings()
     {
-        if (firstMessage == null)
+        lock (BroadcastSettingsLock)
         {
-            firstMessage = vizMessage;
+            if (SettingsMessageReceived) return false;
+            BroadcastSettingsExpired = true;
+            return true;
         }
-        else
-        {
-            firstMessage.Settings = vizMessage.Settings;
-        }
-
-        SettingsMessageReceived = true;
     }
 
+    public static void AddSettingsMessageToFirstMessage(VizMessage vizMessage)
+    {
+        lock (BroadcastSettingsLock)
+        {
+            if (BroadcastSettingsExpired || vizMessage.Settings == null) return;
+            firstMessage ??= vizMessage;
+            firstMessage.Settings = vizMessage.Settings;
+            SettingsMessageReceived = true;
+        }
+    }
 
     public static double[,] GetPositionHistoryBSK(bool isSpacecraft, int objectIndex)
     {
@@ -694,6 +702,7 @@ public static class MessageList
 
     public static void ResetFirstMessage()
     {
+        BroadcastSettingsExpired = false;
         SettingsMessageReceived = false;
         firstMessage = null;
         firstMessageAdded = false;

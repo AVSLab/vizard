@@ -55,6 +55,8 @@ public class StartUpScreenManager : MonoBehaviour
     [Header("Streaming")] [Tooltip("Provides the direct comm streaming connection and message handling.")]
     public DirectCommunicationController directCommController;
 
+    // Allow one normal two-second publisher interval plus scheduling jitter.
+    private const double BroadcastSettingsTimeoutSeconds = 3.0; // [s]
     private const double FirstFrameTimeoutSeconds = 10.0; // [s]
     private bool waitingForLiveData;
     private Save lastSave; // Vizard Configuration data from last use (used to set up Startup Screen GUI)
@@ -379,11 +381,12 @@ public class StartUpScreenManager : MonoBehaviour
 
         if (DataManager.SocketIsReceiveOnly)
         {
+            double firstFrameTime = RealtimeSeconds;
             while (!MessageList.SettingsMessageReceived)
             {
-                if (RealtimeSeconds - startTime > 0.5)
+                if (RealtimeSeconds - firstFrameTime >= BroadcastSettingsTimeoutSeconds &&
+                    MessageList.TryExpireBroadcastSettings())
                 {
-                    MessageList.SettingsMessageReceived = true;
                     VizardGUISettings.UpdateErrorMessages(
                         "Broadcast settings did not arrive in time and could not be applied.",
                         true);

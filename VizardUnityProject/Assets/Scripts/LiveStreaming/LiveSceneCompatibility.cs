@@ -83,9 +83,11 @@ internal sealed class LiveSceneCompatibility
                 return $"The celestial body model at index {i} changed.";
         }
 
-        // CameraMessageUtilities looks up cameras by ID and can reuse first-frame configuration.
         // Custom geometry is imported once. ModelDictionaryKey can be empty for
         // both runs even when a different mesh or transform was supplied.
+        if (initial && first.Settings == null && MessageList.BroadcastSettingsExpired &&
+            frame.Settings.CustomModels.Count != 0)
+            return "Broadcast settings expired before custom models were loaded.";
         if (initial && first.Settings != null)
         {
             var original = first.Settings.CustomModels;
@@ -97,6 +99,7 @@ internal sealed class LiveSceneCompatibility
                     return $"The custom model at index {i} changed.";
         }
 
+        // CameraMessageUtilities looks up cameras by ID and can reuse first-frame configuration.
         if (initial && first.Cameras.Count != frame.Cameras.Count)
             return $"Expected {first.Cameras.Count} cameras, received {frame.Cameras.Count}.";
         seenCameras.Clear();

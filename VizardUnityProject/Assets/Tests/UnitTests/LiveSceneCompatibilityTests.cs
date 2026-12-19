@@ -343,5 +343,34 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         Broadcast(CustomScene());
         Assert.AreEqual(3, MessageList.TimestepsTotal);
     }
+
+    [Test]
+    public void ExpiredBroadcastCannotIntroduceGeometryAfterSceneLoad()
+    {
+        MessageList.SettingsMessageReceived = false;
+        var telemetry = Frame(2);
+        telemetry.Settings = null;
+        Broadcast(telemetry);
+        Assert.IsTrue(MessageList.TryExpireBroadcastSettings());
+        Broadcast(CustomScene());
+        Assert.AreEqual(1, MessageList.TimestepsTotal);
+        Assert.IsNull(MessageList.FirstMessage.Settings);
+        Broadcast(Frame(2));
+        Assert.AreEqual(2, MessageList.TimestepsTotal);
+        Assert.IsFalse(MessageList.SettingsMessageReceived);
+
+        MessageList.ResetFirstMessage();
+        Assert.IsFalse(MessageList.BroadcastSettingsExpired);
+    }
+
+    [Test]
+    public void FirstBroadcastWithSettingsCannotExpire()
+    {
+        MessageList.SettingsMessageReceived = false;
+        Broadcast(CustomScene());
+        Assert.IsFalse(MessageList.TryExpireBroadcastSettings());
+        Assert.IsTrue(MessageList.SettingsMessageReceived);
+        Assert.AreEqual(1, MessageList.FirstMessage.Settings.CustomModels.Count);
+    }
 }
 #endif

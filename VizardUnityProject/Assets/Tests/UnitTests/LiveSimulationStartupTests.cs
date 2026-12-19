@@ -214,19 +214,23 @@ public class LiveSimulationStartupTests : PlaybackTestFixture
     }
 
     [Test]
-    public void MissingBroadcastSettingsExpireHalfASecondFromStartup()
+    public void MissingBroadcastSettingsExpireWithoutReportingReceipt()
     {
         screen.rxOnlyToggle.isOn = true;
         screen.StartVisualizationButtonClicked();
         screen.Advance(0.25); // [s]
         MessageList.AddLiveMessage(new VizMessage());
-        screen.Advance(0.25); // [s] Exactly at the settings deadline.
+        screen.Advance(0.25); // [s] First observed frame.
         Assert.Zero(screen.Loads);
         Assert.IsFalse(MessageList.SettingsMessageReceived);
 
-        screen.Advance(0.001); // [s]
+        screen.Advance(3.0); // [s]
         Assert.AreEqual(1, screen.Loads);
-        Assert.IsTrue(MessageList.SettingsMessageReceived);
+        Assert.IsFalse(MessageList.SettingsMessageReceived);
+        var late = new VizMessage { Settings = new VizMessage.Types.VizSettingsPb() };
+        MessageList.AddSettingsMessageToFirstMessage(late);
+        Assert.IsFalse(MessageList.SettingsMessageReceived);
+        Assert.IsNull(MessageList.FirstMessage.Settings);
         StringAssert.Contains("Broadcast settings", VizardGUISettings.ConsoleMsgText);
         Assert.Zero(screen.Stops);
     }
@@ -252,6 +256,28 @@ public class LiveSimulationStartupTests : PlaybackTestFixture
         Assert.AreEqual(595, MessageList.TimestepsTotal);
         Assert.Zero(screen.Starts);
         Assert.AreEqual(1, screen.Loads);
+    }
+
+    [TestCase(0.75)]
+    [TestCase(9.75)]
+    public void DelayedBroadcastAllowsAFullSettingsInterval(double delaySeconds)
+    {
+        screen.rxOnlyToggle.isOn = true;
+        screen.StartVisualizationButtonClicked();
+        screen.Advance(delaySeconds);
+        MessageList.AddLiveMessage(new VizMessage());
+        screen.Advance(0);
+        Assert.Zero(screen.Loads);
+        screen.Advance(2.0); // [s] Default publisher interval.
+        Assert.Zero(screen.Loads);
+
+        var settings = new VizMessage { Settings = new VizMessage.Types.VizSettingsPb() };
+        MessageList.AddSettingsMessageToFirstMessage(settings);
+        screen.Advance(0.1); // [s]
+        Assert.AreEqual(1, screen.Loads);
+        Assert.IsTrue(MessageList.SettingsMessageReceived);
+        Assert.AreSame(settings.Settings, MessageList.FirstMessage.Settings);
+        Assert.IsEmpty(VizardGUISettings.ConsoleMsgText);
     }
 }
 #endif

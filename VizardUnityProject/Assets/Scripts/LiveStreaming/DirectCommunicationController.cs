@@ -359,12 +359,18 @@ public class DirectCommunicationController : MonoBehaviour
             // After a mismatch, wait for the next periodic settings frame. A partial
             // update may omit the parent or model that made the scene incompatible.
             if (rejectedUpdate && vizMessage.Settings == null) return;
-            if (AcceptLiveUpdate(vizMessage) != null) return;
-            //If the settings message has not been received yet and this message includes VizMessage.Settings
-            if ((!MessageList.SettingsMessageReceived) && (vizMessage.Settings != null))
+            if (vizMessage.Settings == null)
             {
-                //Set the included Settings to be part of the first message in the dictionary
-                MessageList.AddSettingsMessageToFirstMessage(vizMessage);
+                AcceptLiveUpdate(vizMessage);
+                return;
+            }
+
+            // A settings packet must either finish validation and bind before startup
+            // expires, or be checked against the scene that loaded without settings.
+            lock (MessageList.BroadcastSettingsLock)
+            {
+                if (AcceptLiveUpdate(vizMessage) == null && !MessageList.SettingsMessageReceived)
+                    MessageList.AddSettingsMessageToFirstMessage(vizMessage);
             }
         }
         //If receiving settings that should be applied to keep broadcast viewers in-sync with the

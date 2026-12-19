@@ -756,6 +756,14 @@ public static class MessageList
         Debug.Log($"Wrote CSV file to {saveFilePath}");
     }
 
+    internal static bool PreserveCameraSample
+    {
+        get
+        {
+            lock (liveHistoryLock) return !DataManager.SocketIsReceiveOnly && liveCameraSettings.Count != 0;
+        }
+    }
+
     public static void CompressLiveMessages(int numerator, int denominator)
     {
         if (!DataManager.IsLiveSim || numerator <= 0 || numerator >= denominator) return;
@@ -770,10 +778,13 @@ public static class MessageList
 
             // Keep the requested prefix of each block, including a short final block.
             // Compact toward the front so no unread sample is overwritten.
+            // A two-way client may request an image of the latest acknowledged frame
+            // at any time before its next update, including just after compression.
+            int pinned = PreserveCameraSample ? count - 1 : -1;
             int selected = 0;
             for (int i = 0; i < count; i++)
             {
-                if (i % denominator >= numerator) continue;
+                if (i != pinned && i % denominator >= numerator) continue;
                 if (i <= CurrentIndex) selected = retained;
                 if (retained != i) messages[retained] = messages[i];
                 retained++;

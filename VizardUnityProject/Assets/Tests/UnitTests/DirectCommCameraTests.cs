@@ -206,5 +206,47 @@ public class DirectCommCameraTests : PlaybackTestFixture
         Assert.IsTrue(AtomicImageBuffer.IsRequestPending);
         Assert.IsFalse(reply.IsCompleted);
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void CompressionKeepsLatestCameraFrameThroughExposure(bool requestFirst)
+    {
+        var previous = (DataManager.IsLiveSim, DataManager.SocketIsReceiveOnly);
+        DataManager.IsLiveSim = true;
+        DataManager.SocketIsReceiveOnly = false;
+        try
+        {
+            if (requestFirst) Request();
+            MessageList.CompressLiveMessages(1, 2);
+            if (!requestFirst) Request();
+            controller.SendMessage("FixedUpdate");
+            int frame = (int)MessageList.CurrentMessage.CurrentTime.FrameNumber;
+            instrument.myCamera.backgroundColor = frame == 2 ? Color.green : Color.red;
+            RenderStep();
+            Assert.IsTrue(reply.Wait(2000));
+            Assert.AreEqual(2, frame, "Compression discarded the acknowledged sample.");
+            Assert.Greater(reply.Result[1].MessageSize, 8);
+        }
+        finally { (DataManager.IsLiveSim, DataManager.SocketIsReceiveOnly) = previous; }
+    }
+
+    [TestCase(true, 2)]
+    [TestCase(false, 3)]
+    public void OnlyTwoWayCamerasPinTheLastSample(bool broadcast, int expectedCount)
+    {
+        var previous = (DataManager.IsLiveSim, DataManager.SocketIsReceiveOnly);
+        DataManager.IsLiveSim = true;
+        DataManager.SocketIsReceiveOnly = broadcast;
+        try
+        {
+            MessageList.AddLiveMessage(Frame(3));
+            MessageList.AddLiveMessage(Frame(4));
+            MessageList.CompressLiveMessages(1, 2);
+            Assert.AreEqual(expectedCount, MessageList.TimestepsTotal);
+            Assert.AreEqual(3, MessageList.GetMessageAtIndex(1).CurrentTime.FrameNumber);
+            if (!broadcast) Assert.AreEqual(4, MessageList.GetMessageAtIndex(2).CurrentTime.FrameNumber);
+        }
+        finally { (DataManager.IsLiveSim, DataManager.SocketIsReceiveOnly) = previous; }
+    }
 }
 #endif

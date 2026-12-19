@@ -290,6 +290,7 @@ public class DirectCommunicationController : MonoBehaviour
         return null;
     }
 
+    private readonly CameraAtmosphereWait atmosphereWait = new CameraAtmosphereWait();
     private VizMessage preparedFrame;
     private AtomicImageBuffer preparedRequest;
 
@@ -298,7 +299,8 @@ public class DirectCommunicationController : MonoBehaviour
         preparedFrame = null;
         preparedRequest = AtomicImageBuffer.Pending;
         if (DataManager.InNoDisplayMode || preparedRequest == null ||
-            !VizardGUISettings.AssetLoadingComplete || !DataManager.FirstMessageDisplayed) return;
+            !VizardGUISettings.AssetLoadingComplete || !DataManager.FirstMessageDisplayed ||
+            !atmosphereWait.Ready(Time.realtimeSinceStartupAsDouble)) return;
 
         // The REQ/REP peer cannot append another frame until we return the PNG.
         // Leave playback selection on the main thread, before this physics step.

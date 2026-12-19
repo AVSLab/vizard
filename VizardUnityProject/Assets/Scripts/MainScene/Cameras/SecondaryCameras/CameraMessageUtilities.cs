@@ -145,3 +145,25 @@ public static class CameraMessageUtilities{
 	}
 	
 }
+
+/// <summary>Hold the first requested image while the selected HD materials are still loading.</summary>
+internal sealed class CameraAtmosphereWait
+{
+    private const double TimeoutSeconds = 5; // [s] from the first pending exposure
+    private double? start;
+    private bool ready;
+
+    internal bool Ready(double now)
+    {
+        if (ready || !VizardGUISettings.UseAtmosphereShaderIfAvailable) return true;
+        start ??= now;
+        bool timedOut = now - start.Value >= TimeoutSeconds;
+        foreach (var body in CelestialBodyStateUtilities.CelestialBodiesList)
+        {
+            if (body && body.TryGetComponent<PlanetController>(out var planet) &&
+                planet.WaitForCameraAtmosphere(timedOut)) return false;
+        }
+        ready = true;
+        return true;
+    }
+}

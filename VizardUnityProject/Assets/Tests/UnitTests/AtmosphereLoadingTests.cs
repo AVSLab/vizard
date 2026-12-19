@@ -19,6 +19,8 @@
 #if UNITY_INCLUDE_TESTS
 using System.Collections.Generic;
 using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
@@ -33,7 +35,7 @@ using Bodies = CelestialBodyStateUtilities;
 /// Play Mode tests for the relative order of planet creation, camera selection and HD loading.
 /// Supply small materials through the real Addressables callback without installing an HD catalog.
 /// </summary>
-public class AtmosphereLoadingTests
+public class AtmosphereLoadingTests : PlaybackTestFixture
 {
     private sealed class OpNavScene : ScenarioSceneManager
     {
@@ -525,6 +527,45 @@ public class AtmosphereLoadingTests
         Assert.That(customMaterial, Is.Not.Null);
         Assert.That(RenderedMaterial(planet), Is.SameAs(customMaterial));
         Assert.That(replacement.GetComponent<AtmosphereShaderHelper>(), Is.Null);
+    }
+
+    [TestCase("earth")]
+    [TestCase("mars")]
+    [TestCase("venus")]
+    public void DirectCommWaitsForTheSelectedAtmosphereBeforePreparingTheCapture(string name)
+    {
+        var previous = (DataManager.InNoDisplayMode, DataManager.FirstMessageDisplayed,
+            VizardGUISettings.AssetLoadingComplete, DataManager.DisplayMostRecentMessage);
+        var listener = new GameObject("DirectComm").AddComponent<DirectCommunicationController>();
+        Task<byte[]> pending = null;
+        try
+        {
+            DataManager.InNoDisplayMode = false;
+            DataManager.FirstMessageDisplayed = VizardGUISettings.AssetLoadingComplete = true;
+            MessageList.AddLiveMessage(new VizMessage());
+            MessageList.AddLiveMessage(new VizMessage());
+            MessageList.CurrentIndex = 0;
+            StartLoads();
+            CreatePlanet(name == "earth" ? "mars" : "earth");
+            var planet = CreatePlanet(name);
+            Select(planet);
+            pending = Task.Run(() => AtomicImageBuffer.RequestScreenshot(1, CancellationToken.None));
+            Assert.IsTrue(SpinWait.SpinUntil(() => AtomicImageBuffer.IsRequestPending, 2000));
+            listener.SendMessage("FixedUpdate");
+            Assert.Zero(MessageList.CurrentIndex, "The sensor must wait for its selected material.");
+            Complete(name);
+            AssertAtmosphere(planet);
+            listener.SendMessage("FixedUpdate");
+            Assert.AreEqual(1, MessageList.CurrentIndex, "Unrelated downloads must not delay the exposure.");
+        }
+        finally
+        {
+            AtomicImageBuffer.Pending?.Complete(null);
+            pending?.Wait(2000);
+            Object.DestroyImmediate(listener.gameObject);
+            (DataManager.InNoDisplayMode, DataManager.FirstMessageDisplayed,
+                VizardGUISettings.AssetLoadingComplete, DataManager.DisplayMostRecentMessage) = previous;
+        }
     }
 }
 #endif

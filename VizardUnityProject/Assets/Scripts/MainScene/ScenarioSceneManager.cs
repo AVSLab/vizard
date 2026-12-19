@@ -61,9 +61,7 @@ public class ScenarioSceneManager : MonoBehaviour
 	private GameObject worldCenterObject; //Parent to main camera in -NoDisplay Mode
 	private OpNavMainCameraController opNavCameraController; //Controls main camera in -NoDisplay mode
 
-	private const double AtmosphereTimeoutSeconds = 5.0; // [s] From the first pending OpNav capture.
-	private double? atmosphereWaitStart;
-	private bool opNavAtmospheresReady;
+	private readonly CameraAtmosphereWait atmosphereWait = new CameraAtmosphereWait();
 
 /// <summary>
 /// Monodevelop method called before all Start methods
@@ -175,20 +173,7 @@ public class ScenarioSceneManager : MonoBehaviour
 	// Leave the request pending so Addressables can finish on the Unity main thread.
 	internal void TryCaptureOpNavImage(double now)
 	{
-		if (!opNavAtmospheresReady && VizardGUISettings.UseAtmosphereShaderIfAvailable)
-		{
-			atmosphereWaitStart ??= now;
-			bool timedOut = now - atmosphereWaitStart.Value >= AtmosphereTimeoutSeconds;
-			foreach (GameObject body in CelestialBodyStateUtilities.CelestialBodiesList)
-			{
-				if (body && body.TryGetComponent<PlanetController>(out var planet) &&
-				    planet.WaitForOpNavAtmosphere(timedOut))
-				{
-					return;
-				}
-			}
-			opNavAtmospheresReady = true;
-		}
+		if (!atmosphereWait.Ready(now)) return;
 
 		// Scene startup can rewind playback after the socket selects the frame.
 		// Basilisk waits for this reply before it can send another SIM_UPDATE.

@@ -682,7 +682,7 @@ public class PlanetController : MonoBehaviour {
         }
     }
 
-    internal bool WaitForOpNavAtmosphere(bool timedOut)
+    internal bool WaitForCameraAtmosphere(bool timedOut)
     {
         if (!waitingForAtmosphereMaterial || !atmosphereRequested || !planetModel ||
             ellipticity > 0.01f || !CelestialBodyStateUtilities.AtmosphereLoadPending(bodyDictionaryKey))

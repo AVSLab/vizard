@@ -87,6 +87,7 @@ public class SpacecraftController : MonoBehaviour {
     private bool usingHillFrame;
 
     private bool inNoDisplayMode;
+    private bool visibilityPending;
 
     private bool needRemoteModel;
     private bool inLoad;
@@ -193,33 +194,35 @@ public class SpacecraftController : MonoBehaviour {
         return parentSpacecraftName;
     }
 
-    // Update is called once per frame
-    void FixedUpdate () {
+    private void FixedUpdate()
+    {
+        if (needRemoteModel && GoodEnoughAddressables.AllRemoteCatalogsLoaded && !inLoad)
+        {
+            ApplyModelKeySetting(modelKey);
+        }
 
-            if ((needRemoteModel) && (GoodEnoughAddressables.AllRemoteCatalogsLoaded) && (!inLoad))
-            {
-                ApplyModelKeySetting(modelKey);
-            }
+        if (askForCameraUpdate)
+        {
+            MainCameraUtilities.MainCamera.GetComponent<MainCameraViewManager>()
+                .SetupChangeOfMainCameraTarget(MainCameraUtilities.CameraTarget);
+            askForCameraUpdate = false;
+        }
 
-            if (askForCameraUpdate)
-            {
-                MainCameraUtilities.MainCamera.GetComponent<MainCameraViewManager>()
-                    .SetupChangeOfMainCameraTarget(MainCameraUtilities.CameraTarget);
-                askForCameraUpdate = false;
-            }
+        if (inNoDisplayMode) return;
 
-            if (!inNoDisplayMode)
-            {
-                if (isEffector)
-                {
-                    UpdateEffector();
-                }
-                else
-                {
-                    UpdateSpacecraft();
-                }
-            }
-        
+        if (isEffector) UpdateEffector();
+        else UpdateSpacecraftPose();
+        visibilityPending = true;
+    }
+
+    // The physics step has synchronized all spacecraft and planets by Update. Raycasting
+    // between pose writes would repeatedly flush moved colliders and mix two timesteps.
+    private void Update()
+    {
+        if (!visibilityPending) return;
+        visibilityPending = false;
+        if (isEffector) UpdateEffectorVisibility();
+        else UpdateSpacecraftVisibility();
     }
 
     private void UpdatePrimaryBodies()
@@ -279,29 +282,14 @@ public class SpacecraftController : MonoBehaviour {
 
     public void UpdateSpacecraft()
     {
+        UpdateSpacecraftPose();
+        UpdateSpacecraftVisibility();
+    }
+
+    internal void UpdateSpacecraftPose()
+    {
         Vector3 proposedPosition = (float3)CalculatePosition(out bool scBeyondThresholdForSprites);
-        if (CelestialBodyStateUtilities.ViewIsLocal)
-        {
-            CheckForEclipsed();
-        }
-
         float scaleToUse = GetDesiredSpacecraftScale();
-
-        if (VizardGUISettings.SomeSpacecraftLabelsAreOn){
-            int scVisible = CheckForVisibleInCamera();
-            if ((scVisible==1)|(scVisible==2)){
-                if ((scVisible==1)&&(!isVisible)){
-                    isVisible = true;
-                }else if((scVisible ==2)&&(isVisible)){
-                    isVisible = false;
-                }
-                UpdateLabelVisibility();
-            }
-        }
-        else
-        {
-            isVisible = false;
-        }
 
         UpdateHillFrame();
         UpdateVelocityFrame();
@@ -345,23 +333,6 @@ public class SpacecraftController : MonoBehaviour {
         transform.position = parentSpacecraft.transform.position + myOffset;
         float scaleToUse = GetDesiredSpacecraftScale();
 
-        if (VizardGUISettings.SomeSpacecraftLabelsAreOn){
-            int scVisible = CheckForVisibleInCamera();
-            if ((scVisible==1)|(scVisible==2)){
-                if ((scVisible==1)&&(!isVisible)){
-                    isVisible = true;
-                    UpdateLabelVisibility();
-                }else if((scVisible ==2)&&(isVisible)){
-                    isVisible = false;
-                    UpdateLabelVisibility();
-                }
-            }
-            else
-            {
-                isVisible = false;
-            }
-        }
-
         UpdateHillFrame(); // Do i need this as effectors don't have orbit lines?
         UpdateVelocityFrame();
 		
@@ -373,6 +344,32 @@ public class SpacecraftController : MonoBehaviour {
         UpdateSprite(parentController.GetSpriteOnLastFrame(), scaleToUse);
 			
         SetScale (scaleToUse);
+    }
+
+    internal void UpdateSpacecraftVisibility()
+    {
+        if (CelestialBodyStateUtilities.ViewIsLocal) CheckForEclipsed();
+
+        if (!VizardGUISettings.SomeSpacecraftLabelsAreOn)
+        {
+            isVisible = false;
+            return;
+        }
+
+        int visibility = CheckForVisibleInCamera();
+        if (visibility == 0) return;
+        isVisible = visibility == 1;
+        UpdateLabelVisibility();
+    }
+
+    private void UpdateEffectorVisibility()
+    {
+        if (!VizardGUISettings.SomeSpacecraftLabelsAreOn) return;
+
+        int visibility = CheckForVisibleInCamera();
+        bool wasVisible = isVisible;
+        isVisible = visibility == 1;
+        if (visibility != 0 && wasVisible != isVisible) UpdateLabelVisibility();
     }
 
     public float GetDesiredSpacecraftScale()

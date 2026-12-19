@@ -34,9 +34,12 @@ public class SpacecraftTransformTests : PlaybackTestFixture
     private const float Wall = 1000; // [m]
     private GameObject root;
     private Camera previousCamera;
+    private Transform previousSun;
     private bool previousLive;
+    private bool previousAutoSync;
     private Random.State previousRandom;
     private PlanetController planet;
+    private SpacecraftFactory factory;
     private SpacecraftController target, deputy, panel;
     private System.Action updatePanel;
 
@@ -52,7 +55,9 @@ public class SpacecraftTransformTests : PlaybackTestFixture
     public void SetUpScene()
     {
         previousCamera = Cameras.MainCamera;
+        previousSun = Bodies.SunTransform;
         previousLive = DataManager.IsLiveSim;
+        previousAutoSync = Physics.autoSyncTransforms;
         previousRandom = Random.state;
         ResetScene();
         DataManager.IsLiveSim = true;
@@ -89,6 +94,7 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         });
         MessageList.SetNextIndex(0);
         root = new GameObject("Transform test");
+        factory = root.AddComponent<SpacecraftFactory>();
         var camera = new GameObject("Camera").AddComponent<Camera>();
         camera.transform.SetParent(root.transform);
         camera.tag = "MainCamera";
@@ -126,9 +132,11 @@ public class SpacecraftTransformTests : PlaybackTestFixture
     [TearDown]
     public void TearDownScene()
     {
+        Physics.autoSyncTransforms = previousAutoSync;
         Object.DestroyImmediate(root);
         ResetScene();
         Cameras.MainCamera = previousCamera;
+        Bodies.SunTransform = previousSun;
         DataManager.IsLiveSim = previousLive;
         Random.state = previousRandom;
     }
@@ -234,6 +242,185 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         MessageList.CurrentMessage.Spacecraft[1].Position[0] = double.NaN;
         deputy.UpdateSpacecraft();
         Assert.AreEqual(Vector3.zero, deputy.transform.position);
+    }
+
+    // Keep the same BSK origin and camera scaling as the projection tests above.
+    private static void Place(SpacecraftController craft, Vector3 position)
+    {
+        var state = MessageList.CurrentMessage.Spacecraft[craft.spacecraftIndex];
+        state.Position[0] = TargetX - position.z / Scale;
+        state.Position[1] = position.x / Scale;
+        state.Position[2] = position.y / Scale;
+        state.Rotation[0] = state.Rotation[1] = state.Rotation[2] = 0;
+    }
+
+    private Transform CreateBlocker(Vector3 position)
+    {
+        var body = new GameObject("Occluding body");
+        body.transform.SetParent(root.transform);
+        var surface = new GameObject("Surface") { layer = 9 };
+        surface.transform.SetParent(body.transform);
+        surface.AddComponent<SphereCollider>().radius = 2; // [Unity units]
+        body.transform.position = position;
+        return body.transform;
+    }
+
+    private void DisplayStep()
+    {
+        // Drive one deterministic physics tick, then the render frame. A second tick
+        // before the assertions would hide a one-step lag.
+        foreach (GameObject craft in Craft.SpacecraftList) craft.SendMessage("FixedUpdate");
+        Physics.SyncTransforms();
+        foreach (GameObject craft in Craft.SpacecraftList) craft.SendMessage("Update", SendMessageOptions.DontRequireReceiver);
+    }
+
+    [Test]
+    public void EclipseUsesCurrentPoseAndClearsOnExit()
+    {
+        // Without a Sun message, the light is along Unity +X.
+        CreateBlocker(new Vector3(20, 15, 0)); // [Unity units]
+        Place(deputy, Vector3.up * 15); // [Unity units]
+        DisplayStep();
+        Assert.AreEqual(7, deputy.spacecraftModel.layer, "Enter shadow on the first tick.");
+        Assert.AreEqual(11, target.spacecraftModel.layer);
+        Place(deputy, Vector3.down * 15); // [Unity units]
+        DisplayStep();
+        Assert.AreEqual(11, deputy.spacecraftModel.layer, "Restore lighting on the first clear tick.");
+    }
+
+    [Test]
+    public void DisplayChecksEclipseAfterTheLastPoseWriteOnly()
+    {
+        var blocker = CreateBlocker(Vector3.up * 30); // [Unity units]
+        Bodies.SunMsgAvailable = true;
+        Bodies.SunTransform = blocker;
+        blocker.tag = "Sun";
+        DisplayStep();
+        Assert.AreEqual(11, target.spacecraftModel.layer, "The Sun does not eclipse itself.");
+
+        target.SendMessage("FixedUpdate");
+        CreateBlocker(Vector3.up * 15); // [Unity units]
+        Physics.SyncTransforms();
+        target.SendMessage("Update", SendMessageOptions.DontRequireReceiver);
+        Assert.AreEqual(7, target.spacecraftModel.layer, "Use the body added later in the same physics tick.");
+        blocker.position = Vector3.right * 30; // [Unity units]
+        target.SendMessage("Update", SendMessageOptions.DontRequireReceiver);
+        Assert.AreEqual(7, target.spacecraftModel.layer, "Do not repeat checks without a physics tick.");
+        DisplayStep();
+        Assert.AreEqual(11, target.spacecraftModel.layer);
+    }
+
+#if !VIZARD_OPENXR
+    private TMPro.TextMeshProUGUI AddLabel(SpacecraftController craft)
+    {
+        Settings.SomeSpacecraftLabelsAreOn = true;
+        var label = new GameObject("Test label");
+        label.transform.SetParent(root.transform);
+        label.SetActive(false);
+        var text = label.AddComponent<TMPro.TextMeshProUGUI>();
+        var labels = typeof(SpacecraftController).GetField("allMyLabels",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        ((System.Collections.Generic.List<GameObject>)labels.GetValue(craft)).Add(label);
+        return text;
+    }
+
+    private static void UseSphereColliders()
+    {
+        // Use simple colliders for a predictable line of sight independent of model details.
+        foreach (GameObject craft in Craft.SpacecraftList)
+        {
+            foreach (var collider in craft.GetComponentsInChildren<Collider>()) collider.enabled = false;
+            var surface = new GameObject("Model") { layer = 11 };
+            surface.transform.SetParent(craft.transform, false);
+            surface.AddComponent<SphereCollider>().radius = 1; // [model units]
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void LabelSeesBlockerThatMovesAfterTarget(bool useEffector)
+    {
+        var text = AddLabel(target);
+        UseSphereColliders();
+        Place(deputy, Vector3.left * 25); // [Unity units]
+        Place(panel, Vector3.right * 25); // [Unity units]
+        // Establish the initial collider positions before testing a single moving blocker.
+        DisplayStep();
+        DisplayStep();
+        Assert.IsTrue(text.enabled);
+        var blocker = useEffector ? panel : deputy;
+        Place(blocker, Vector3.back * 25); // [Unity units]
+        DisplayStep();
+        Assert.IsFalse(text.enabled, "The new position blocks the label immediately.");
+        Place(blocker, Vector3.up * 25); // [Unity units]
+        DisplayStep();
+        Assert.IsTrue(text.enabled, "The previous position no longer blocks the label.");
+    }
+
+    [Test]
+    public void EffectorLabelTracksOcclusionAfterTheParentMoves()
+    {
+        var text = AddLabel(panel);
+        UseSphereColliders();
+        Place(deputy, Vector3.left * 25); // [Unity units]
+        Place(panel, Vector3.right * 25); // [Unity units]
+        DisplayStep();
+        Assert.IsTrue(text.enabled);
+        Place(deputy, new Vector3(12.5f, 0, -25)); // [Unity units] halfway to the panel
+        DisplayStep();
+        Assert.IsFalse(text.enabled);
+        Place(deputy, Vector3.left * 25); // [Unity units]
+        DisplayStep();
+        Assert.IsTrue(text.enabled);
+    }
+#endif
+
+    private sealed class Picker : MainCameraMovementController
+    {
+        public GameObject Pick(Vector3 point)
+        {
+            var eye = transform.position;
+            return FindCameraTarget(new Ray(eye, point - eye), 1 << 1);
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void SelectionFollowsMovingClickableCollider(bool autoSync)
+    {
+        Physics.autoSyncTransforms = autoSync;
+        var picker = Cameras.MainCamera.gameObject.AddComponent<Picker>();
+        Vector3 left = Vector3.left * 25; // [Unity units]
+        Vector3 right = Vector3.right * 25; // [Unity units]
+        Place(panel, Vector3.up * 25); // [Unity units]
+        Place(deputy, left);
+        DisplayStep();
+        Assert.AreSame(deputy.gameObject, picker.Pick(left));
+        Assert.IsNull(picker.Pick(right));
+
+        Place(deputy, right);
+        DisplayStep();
+        Assert.IsNull(picker.Pick(left));
+        Assert.AreSame(deputy.gameObject, picker.Pick(right));
+        Assert.AreEqual(autoSync, Physics.autoSyncTransforms);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ImmediateCaptureSeesMovingBodyWithoutWaitingForPhysics(bool autoSync)
+    {
+        Physics.autoSyncTransforms = autoSync;
+        var body = CreateBlocker(Vector3.right * 20); // [Unity units]
+        Place(deputy, Vector3.up * 15); // [Unity units]
+        Physics.SyncTransforms();
+        factory.UpdateAllSpacecraft();
+        Assert.AreEqual(7, target.spacecraftModel.layer);
+        Assert.AreEqual(11, deputy.spacecraftModel.layer);
+        body.position += Vector3.up * 15; // [Unity units]
+        factory.UpdateAllSpacecraft();
+        Assert.AreEqual(11, target.spacecraftModel.layer);
+        Assert.AreEqual(7, deputy.spacecraftModel.layer);
+        Assert.AreEqual(autoSync, Physics.autoSyncTransforms);
     }
 
     [Test]

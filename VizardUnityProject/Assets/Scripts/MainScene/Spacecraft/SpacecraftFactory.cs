@@ -103,11 +103,20 @@ public class SpacecraftFactory : MonoBehaviour
 		}
 	}
 	
-	public void UpdateAllSpacecraft(){
-		foreach(GameObject sc in SpacecraftStateUtilities.SpacecraftList){
-			sc.GetComponent<SpacecraftController>().UpdateSpacecraft();
+	// OpNav renders immediately, outside the normal FixedUpdate / physics / Update sequence.
+	public void UpdateAllSpacecraft()
+	{
+		var spacecraft = SpacecraftStateUtilities.SpacecraftList;
+		foreach (GameObject sc in spacecraft)
+		{
+			sc.GetComponent<SpacecraftController>().UpdateSpacecraftPose();
+		}
+
+		// Synchronize once before any eclipse or label raycast, including in manual sync mode.
+		Physics.SyncTransforms();
+		foreach (GameObject sc in spacecraft)
+		{
+			sc.GetComponent<SpacecraftController>().UpdateSpacecraftVisibility();
 		}
 	}
-	
 }
-

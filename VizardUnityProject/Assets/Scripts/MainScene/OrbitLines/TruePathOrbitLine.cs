@@ -40,6 +40,8 @@ public class TruePathOrbitLine : MonoBehaviour
     private int visibleHistoryUpdateCount = -1; //Tracks message buffer updates
     private int relativeTruePathChangeCount = -1; //Tracks changes in true path trajectory settings
 
+    // All active histories contain this many valid rows, independent of their capacity.
+    private int historyCount;
     private double[,] mySpacecraftPositionHistoryBSK;
     private double[,] relativeToBodyPositionsUnity;
 
@@ -89,7 +91,7 @@ public class TruePathOrbitLine : MonoBehaviour
         // A broadcast can add messages while we draw. Use one range for every array on this line.
         int firstMessage = MessageList.FirstMessageIndexOfPlottedMessages;
         int count = MessageList.LastMessageIndexOfPlottedMessages - firstMessage + 1;
-        int previousCount = mySpacecraftPositionHistoryBSK?.GetLength(0) ?? 0;
+        int previousCount = historyCount;
         bool rebuild = visibleHistoryUpdateCount != MessageList.VisibleHistoryUpdateCount || count < previousCount;
         bool append = !rebuild && DataManager.IsLiveSim && count > previousCount;
         int referenceBody = GetReferenceBodyIndex();
@@ -106,6 +108,7 @@ public class TruePathOrbitLine : MonoBehaviour
         {
             mySpacecraftPositionHistoryBSK = ReadPositions(true, SpacecraftIndex, firstMessage, count,
                 mySpacecraftPositionHistoryBSK, rebuild ? 0 : previousCount);
+            historyCount = count;
             if (rebuild) truePathLinePlotter.BuildTrajectoryColorHistory(SpacecraftIndex);
         }
 
@@ -116,7 +119,7 @@ public class TruePathOrbitLine : MonoBehaviour
             // Reuse transformed samples only while the reference frame stays the same.
             BuildRelativePositionHistory(firstMessage, rebuild || changeFrame ? 0 : previousCount);
             // Replaced buffers can have exactly the same length, origin and rotation.
-            lastProjection = default;
+            if (rebuild || changeFrame) lastProjection = default;
         }
 
         UpdateAllCounters();
@@ -144,17 +147,10 @@ public class TruePathOrbitLine : MonoBehaviour
         }
     }
 
-    private static double[,] ResizeHistory(double[,] previous, int count, int columns, int firstRow)
-    {
-        var history = new double[count, columns];
-        if (firstRow > 0) System.Array.Copy(previous, history, firstRow * columns);
-        return history;
-    }
-
     private static double[,] ReadPositions(bool spacecraft, int index, int firstMessage, int count,
         double[,] previous, int firstRow)
     {
-        var positions = ResizeHistory(previous, count, 3, firstRow);
+        var positions = OrbitHistory.Resize(previous, count, 3, firstRow);
         if (index == -1) return positions;
 
         for (int i = firstRow; i < count; i++)
@@ -168,7 +164,6 @@ public class TruePathOrbitLine : MonoBehaviour
 
     private void BuildRelativePositionHistory(int firstMessage, int firstRow)
     {
-        int count = mySpacecraftPositionHistoryBSK.GetLength(0);
         switch (VizardGUISettings.TruePathLineMode)
         {
             case 1: // Uncorrected inertial positions need no reference history.
@@ -181,7 +176,7 @@ public class TruePathOrbitLine : MonoBehaviour
                 else
                 {
                     SpacecraftStateUtilities.EnsureChiefHistory(indexOfRelativeSpacecraft, indexOfRelativeBody,
-                        firstMessage, count);
+                        firstMessage, historyCount);
                     BuildRotationFrameData(SpacecraftStateUtilities.ChiefPositions,
                         SpacecraftStateUtilities.ChiefDCMs, firstRow);
                 }
@@ -190,12 +185,7 @@ public class TruePathOrbitLine : MonoBehaviour
                 BuildRelativeBodyData(false, indexOfRelativeBody, firstMessage, firstRow);
                 break;
             case 4:
-                if (DataManager.IsLiveSim) CelestialBodyStateUtilities.AppendCOMData(count);
-                // A replaced or shortened buffer requires a fresh two-body history.
-                if (CelestialBodyStateUtilities.CenterOfMassPositions.GetLength(0) != count)
-                {
-                    CelestialBodyStateUtilities.CalculateRotatingFramePositionAndVelocityHistories();
-                }
+                CelestialBodyStateUtilities.EnsureRotatingFrameHistory(firstMessage, historyCount);
                 BuildRotationFrameData(CelestialBodyStateUtilities.CenterOfMassPositions,
                     CelestialBodyStateUtilities.CenterOfMassDCMs, firstRow);
                 break;
@@ -207,7 +197,7 @@ public class TruePathOrbitLine : MonoBehaviour
 
     private void BuildRelativeBodyData(bool spacecraft, int index, int firstMessage, int firstRow)
     {
-        int count = mySpacecraftPositionHistoryBSK.GetLength(0);
+        int count = historyCount;
         relativeToBodyPositionsUnity = ReadPositions(spacecraft, index, firstMessage, count,
             relativeToBodyPositionsUnity, firstRow);
         for (int i = firstRow; i < count; i++)
@@ -227,18 +217,18 @@ public class TruePathOrbitLine : MonoBehaviour
         // Another spacecraft may already have extended the shared frame histories.
         rotatingFramePositions = origins;
         rotatingFrameDCMs = rotations;
-        relativeToRotatingFrameBodyPositionsBSK = ResizeHistory(relativeToRotatingFrameBodyPositionsBSK,
-            mySpacecraftPositionHistoryBSK.GetLength(0), 3, firstRow);
+        relativeToRotatingFrameBodyPositionsBSK = OrbitHistory.Resize(relativeToRotatingFrameBodyPositionsBSK,
+            historyCount, 3, firstRow);
         TransformRelativePositions(origins, rotations, relativeToRotatingFrameBodyPositionsBSK, firstRow);
     }
 
     private void BuildFixedFrameData(int firstMessage, int firstRow)
     {
-        int count = mySpacecraftPositionHistoryBSK.GetLength(0);
+        int count = historyCount;
         bool spacecraft = VizardGUISettings.FixedBodyIsSpacecraft;
         scRelativeToFixedBodyPositionsFixedBSK = ReadPositions(spacecraft, indexOfRelativeBody, firstMessage,
             count, scRelativeToFixedBodyPositionsFixedBSK, firstRow);
-        fixedFrameDCMs = ResizeHistory(fixedFrameDCMs, count, 9, firstRow);
+        fixedFrameDCMs = OrbitHistory.Resize(fixedFrameDCMs, count, 9, firstRow);
         System.Span<double> rotation = stackalloc double[9];
         for (int i = firstRow; i < count; i++)
         {
@@ -252,7 +242,7 @@ public class TruePathOrbitLine : MonoBehaviour
 
     private void TransformRelativePositions(double[,] origins, double[,] rotations, double[,] positions, int firstRow)
     {
-        for (int i = firstRow; i < positions.GetLength(0); i++)
+        for (int i = firstRow; i < historyCount; i++)
         {
             // In a fixed frame the output replaces the origin, so read all three components first.
             double x = mySpacecraftPositionHistoryBSK[i, 0] - origins[i, 0];
@@ -296,10 +286,13 @@ public class TruePathOrbitLine : MonoBehaviour
 
     private void UpdatePointsToDraw()
     {
-        int count = mySpacecraftPositionHistoryBSK.GetLength(0);
+        int count = historyCount;
         if (!TryGetProjection(count, out var projection)) return;
 
-        bool changed = !lastProjection.Matches(projection);
+        if (projection.kind == ProjectionKind.Hidden) count = 0;
+        int previousCount = truePathLinePlotter.PointCount;
+        bool sameProjection = lastProjection.Matches(projection);
+        bool changed = !sameProjection || count != previousCount;
         bool useRenderer = truePathLinePlotter.plotWithLineRenderers;
         bool needsUpload = useRenderer && uploadPending;
         if (!changed && !needsUpload) return;
@@ -308,13 +301,10 @@ public class TruePathOrbitLine : MonoBehaviour
         {
             if (changed)
             {
-                if (projection.kind == ProjectionKind.Hidden) count = 0;
-                if (truePathLinePlotter.pointsToDrawOnscreen.Length != count)
-                {
-                    truePathLinePlotter.pointsToDrawOnscreen = count == 0
-                        ? System.Array.Empty<Vector3>() : new Vector3[count];
-                }
-                ProjectPoints(projection, truePathLinePlotter.pointsToDrawOnscreen);
+                // Only project the new suffix if the existing points are still in the same frame.
+                int firstRow = sameProjection && count > previousCount ? previousCount : 0;
+                truePathLinePlotter.SetOrbitPointCount(count, firstRow);
+                ProjectPoints(projection, truePathLinePlotter.pointsToDrawOnscreen, firstRow, count);
                 lastProjection = projection;
                 uploadPending = true;
             }
@@ -432,7 +422,7 @@ public class TruePathOrbitLine : MonoBehaviour
         }
     }
 
-    private void ProjectPoints(in Projection projection, Vector3[] points)
+    private void ProjectPoints(in Projection projection, Vector3[] points, int firstRow, int count)
     {
         double scale = projection.scale;
         var origin = projection.origin;
@@ -445,7 +435,7 @@ public class TruePathOrbitLine : MonoBehaviour
             case ProjectionKind.Hidden:
                 return;
             case ProjectionKind.SolarInertial:
-                for (int i = 0; i < points.Length; i++)
+                for (int i = firstRow; i < count; i++)
                 {
                     ref var point = ref points[i];
                     point.x = (float)(scale * positions[i, 1]);
@@ -455,7 +445,7 @@ public class TruePathOrbitLine : MonoBehaviour
                 return;
             case ProjectionKind.LocalInertial:
                 // Subtract in double precision before converting Basilisk axes to Unity (y, z, -x).
-                for (int i = 0; i < points.Length; i++)
+                for (int i = firstRow; i < count; i++)
                 {
                     ref var point = ref points[i];
                     point.x = (float)(origin.x + scale * (positions[i, 1] - offset.y));
@@ -467,7 +457,7 @@ public class TruePathOrbitLine : MonoBehaviour
                 var toInertial = projection.rotation;
                 positions = lastFrameTruePathLineMode == 5
                     ? scRelativeToFixedBodyPositionsFixedBSK : relativeToRotatingFrameBodyPositionsBSK;
-                for (int i = 0; i < points.Length; i++)
+                for (int i = firstRow; i < count; i++)
                 {
                     var inertial = OrbitVectorMath.InertialPosition(in toInertial, positions, i);
                     ref var point = ref points[i];
@@ -478,7 +468,7 @@ public class TruePathOrbitLine : MonoBehaviour
                 break;
             case ProjectionKind.LocalRelative:
                 // Keep both terms in double precision until the large distances cancel.
-                for (int i = 0; i < points.Length; i++)
+                for (int i = firstRow; i < count; i++)
                 {
                     ref var point = ref points[i];
                     point.x = (float)(origin.x + offsets[i, 0] * scale);
@@ -488,14 +478,14 @@ public class TruePathOrbitLine : MonoBehaviour
                 break;
             case ProjectionKind.SpacecraftRelative:
                 float factor = (float)scale;
-                for (int i = 0; i < points.Length; i++)
+                for (int i = firstRow; i < count; i++)
                 {
                     var relative = new Vector3((float)offsets[i, 0], (float)offsets[i, 1], (float)offsets[i, 2]);
                     points[i] = center + relative * factor;
                 }
                 break;
             case ProjectionKind.SolarRelative:
-                for (int i = 0; i < points.Length; i++)
+                for (int i = firstRow; i < count; i++)
                 {
                     points[i] = center + new Vector3((float)(offsets[i, 0] * scale),
                         (float)(offsets[i, 1] * scale), (float)(offsets[i, 2] * scale));
@@ -503,7 +493,7 @@ public class TruePathOrbitLine : MonoBehaviour
                 return;
         }
 
-        OrbitLineProjection.ProjectDistantVertices(projection.depth, points, points.Length);
+        OrbitLineProjection.ProjectDistantVertices(projection.depth, points, count, firstRow);
         if (projection.anchorRow >= 0) points[projection.anchorRow] = projection.anchor;
     }
 
@@ -532,7 +522,7 @@ public class TruePathOrbitLine : MonoBehaviour
 
     public int GetCount_pointsToDrawOnscreen()
     {
-        return truePathLinePlotter.pointsToDrawOnscreen.Length;
+        return truePathLinePlotter.PointCount;
     }
     public List<Vector3> Sample_pointsToDrawOnscreen(int startingIndex, int sizeOfSample)
     {

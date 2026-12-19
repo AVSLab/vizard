@@ -432,8 +432,8 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         MessageList.SetNextIndex(4);
         line2.CallTruePathUpdate();
         line1.CallTruePathUpdate();
-        var first = line1.truePathLinePlotter.pointsToDrawOnscreen.ToArray();
-        var second = line2.truePathLinePlotter.pointsToDrawOnscreen.ToArray();
+        var first = PlottedPoints(line1);
+        var second = PlottedPoints(line2);
         Assert.AreEqual(frames.Length, first.Length);
         Assert.AreEqual(mode == 2 || fixedToSpacecraft ? 0 : frames.Length, second.Length);
         CheckLatestLivePoint();
@@ -444,8 +444,97 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         if (mode == 4) Bodies.CalculateRotatingFramePositionAndVelocityHistories();
         UpdateLines();
         Assert.AreNotEqual(Vector3.zero, line1.truePathLinePlotter.pointsToDrawOnscreen[3]);
-        Assert.AreEqual(line1.truePathLinePlotter.pointsToDrawOnscreen, first);
-        Assert.AreEqual(line2.truePathLinePlotter.pointsToDrawOnscreen, second);
+        Assert.AreEqual(first, PlottedPoints(line1));
+        Assert.AreEqual(second, PlottedPoints(line2));
+    }
+
+    private static Vector3[] PlottedPoints(TruePathOrbitLine line)
+    {
+        return line.truePathLinePlotter.pointsToDrawOnscreen.Take(line.GetCount_pointsToDrawOnscreen()).ToArray();
+    }
+
+    [TestCase(1, 1, false)]
+    [TestCase(2, 1, false)]
+    [TestCase(2, 2, false)]
+    [TestCase(2, 3, false)]
+    [TestCase(3, 1, false)]
+    [TestCase(4, 1, false)]
+    [TestCase(5, 1, false)]
+    [TestCase(5, 1, true)]
+    public void LiveAppendReusesSpareHistoryRows(int mode, int relativeMode, bool fixedToSpacecraft)
+    {
+        var frames = StartLiveTrajectory();
+        ConfigureTrajectory(mode, relativeMode, true, fixedToSpacecraft);
+        UpdateLines();
+        MessageList.AddLiveMessage(frames[2]);
+        MessageList.SetNextIndex(2);
+        UpdateLines();
+        var vertices = line1.truePathLinePlotter.pointsToDrawOnscreen;
+
+        // Queue two messages within the newly reserved capacity. Include shared frame updates.
+        MessageList.AddLiveMessage(frames[3]);
+        MessageList.AddLiveMessage(frames[4]);
+        MessageList.SetNextIndex(4);
+        AllocationAssert.NoManagedAllocations(UpdateLines);
+        Assert.AreSame(vertices, line1.truePathLinePlotter.pointsToDrawOnscreen);
+        Assert.AreEqual(5, line1.GetCount_pointsToDrawOnscreen());
+        CheckLatestLivePoint();
+    }
+
+    [Test]
+    public void LiveHistoryGrowsGeometricallyAndRendersOnlyValidPoints()
+    {
+        var frames = StartLiveTrajectory();
+        var path = CreateLiveOrbit().truePathOrbitLine;
+        var renderer = path.GetComponentInChildren<LineRenderer>(true);
+        MainCameraUtilities.SolarSystemViewRequested();
+        path.CallTruePathUpdate();
+        var vertices = path.truePathLinePlotter.pointsToDrawOnscreen;
+        int replacements = 0;
+        for (int i = 2; i < 130; i++)
+        {
+            MessageList.AddLiveMessage(frames[i % frames.Length]);
+            MessageList.SetNextIndex(i);
+            path.CallTruePathUpdate();
+            var current = path.truePathLinePlotter.pointsToDrawOnscreen;
+            if (!ReferenceEquals(vertices, current)) replacements++;
+            vertices = current;
+            Assert.AreEqual(i + 1, path.GetCount_pointsToDrawOnscreen());
+            Assert.AreEqual(i + 1, renderer.positionCount);
+            Assert.AreEqual(vertices[i], renderer.GetPosition(i));
+        }
+        Assert.LessOrEqual(replacements, 12, "128 single appends should need only logarithmically many resizes");
+        CheckSolarOrbit(path, 0);
+
+        MessageList.CompressLiveMessages(1, 4);
+        path.CallTruePathUpdate();
+        Assert.AreEqual(33, renderer.positionCount);
+        Assert.Less(path.truePathLinePlotter.pointsToDrawOnscreen.Length, 130);
+        CheckSolarOrbit(path, 0);
+    }
+
+    [Test]
+    public void LiveRotatingHistoryRebuildsAfterCompressionAndQueuedMessages()
+    {
+        var frames = StartLiveTrajectory();
+        for (int i = 2; i < frames.Length; i++) MessageList.AddLiveMessage(frames[i]);
+        ConfigureTrajectory(4, 1, true, false);
+        UpdateLines();
+        var retained = line1.Sample_rotatingFramePositions(2);
+        Assert.AreNotEqual(line1.Sample_rotatingFramePositions(1), retained);
+
+        MessageList.CompressLiveMessages(1, 2);
+        MessageList.AddLiveMessage(frames[0]);
+        MessageList.AddLiveMessage(frames[1]);
+        Assert.AreEqual(5, MessageList.TimestepsTotal);
+        MessageList.SetNextIndex(4);
+        UpdateLines();
+        Assert.AreEqual(retained, line1.Sample_rotatingFramePositions(1));
+        var projected = PlottedPoints(line1);
+        MessageList.VisibleHistoryUpdateCount++;
+        Bodies.CalculateRotatingFramePositionAndVelocityHistories();
+        UpdateLines();
+        Assert.AreEqual(projected, PlottedPoints(line1));
     }
 
     private static VizProtobufferMessage.VizMessage[] StartLiveTrajectory()
@@ -580,9 +669,10 @@ public class TestTruePathTrajectory : PlaybackTestFixture
     {
         // Inspect the last update directly. The sampling helpers can trigger another projection.
         var points = line.truePathLinePlotter.pointsToDrawOnscreen;
-        Assert.AreEqual(MessageList.TimestepsTotal, points.Length);
+        int count = line.GetCount_pointsToDrawOnscreen();
+        Assert.AreEqual(MessageList.TimestepsTotal, count);
         double unitsPerMeter = 1 / Bodies.HelioCenteredViewScale;
-        for (int i = 0; i < points.Length; i++)
+        for (int i = 0; i < count; i++)
         {
             var position = MessageList.GetMessageAtIndex(i).Spacecraft[spacecraft].Position;
             var expected = new Vector3((float)(position[1] * unitsPerMeter), (float)(position[2] * unitsPerMeter),
@@ -739,7 +829,7 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         plot.ToggleLinePlotters(true, false);
         MessageList.AddLiveMessage(frames[2]);
         path.CallTruePathUpdate();
-        Assert.AreEqual(3, plot.pointsToDrawOnscreen.Length);
+        Assert.AreEqual(3, path.GetCount_pointsToDrawOnscreen());
         Assert.AreEqual(2, renderer.positionCount);
         plot.ToggleLinePlotters(false, true);
         AssertRedraws(1, () =>

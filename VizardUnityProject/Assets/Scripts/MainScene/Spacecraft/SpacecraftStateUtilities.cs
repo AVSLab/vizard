@@ -18,6 +18,7 @@
  */
 using System.Collections.Generic;
 using UnityEngine;
+using Unity.Mathematics;
 using VizProtobufferMessage;
 /// <summary>
 /// Static class providing methods and object references for spacecraft instantiated for the current scenario.
@@ -32,6 +33,7 @@ public static class SpacecraftStateUtilities{
     private static List<string> instrumentsList;
     private static List<string> actuatorsList;
 	
+    private static int chiefHistoryCount;
     public static double[,] ChiefPositions;
     public static double[,] ChiefDCMs;
     private static (int chief, int parent, int mode, int historyVersion, int firstMessage)? chiefHistoryKey;
@@ -162,21 +164,14 @@ public static class SpacecraftStateUtilities{
         int firstRow = 0;
         if (chiefHistoryKey == key)
         {
-            int previousCount = ChiefPositions.GetLength(0);
-            if (count == previousCount) return;
-            if (DataManager.IsLiveSim && count > previousCount) firstRow = previousCount;
+            if (count == chiefHistoryCount) return;
+            if (DataManager.IsLiveSim && count > chiefHistoryCount) firstRow = chiefHistoryCount;
         }
 
-        var positions = new double[count, 3];
-        var rotations = new double[count, 9];
-        if (firstRow > 0)
-        {
-            System.Array.Copy(ChiefPositions, positions, firstRow * 3);
-            System.Array.Copy(ChiefDCMs, rotations, firstRow * 9);
-        }
-
-        var relativePosition = new double[3];
-        var relativeVelocity = new double[3];
+        var positions = OrbitHistory.Resize(ChiefPositions, count, 3, firstRow);
+        var rotations = OrbitHistory.Resize(ChiefDCMs, count, 9, firstRow);
+        double3 relativePosition = default;
+        double3 relativeVelocity = default;
         for (int i = firstRow; i < count; i++)
         {
             var message = MessageList.GetMessageAtIndex(firstMessage + i);
@@ -189,12 +184,10 @@ public static class SpacecraftStateUtilities{
                 relativeVelocity[j] = spacecraft.Velocity[j] - (body?.Velocity[j] ?? 0);
             }
 
-            double[] rotation = mode == 2
-                ? OrbitVectorMath.CalculateVelocityFrame(relativePosition, relativeVelocity)
-                : OrbitVectorMath.CalculateHillFrame(relativePosition, relativeVelocity);
-            for (int j = 0; j < 9; j++) rotations[i, j] = rotation[j];
+            OrbitHistory.StoreFrame(rotations, i, relativePosition, relativeVelocity, hill: mode != 2);
         }
 
+        chiefHistoryCount = count;
         ChiefPositions = positions;
         ChiefDCMs = rotations;
         chiefHistoryKey = key;
@@ -422,6 +415,7 @@ public static class SpacecraftStateUtilities{
         actuatorsList = null;
         ChiefPositions = new double[,]{};
         ChiefDCMs = new double[,]{};
+        chiefHistoryCount = 0;
         chiefHistoryKey = null;
         OsculatingOrbitLine.ResetChiefOrbit();
 

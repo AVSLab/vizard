@@ -21,6 +21,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using Unity.Mathematics;
 using VizProtobufferMessage;
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.AsyncOperations;
@@ -53,6 +54,9 @@ public static class CelestialBodyStateUtilities{
     public static List<GameObject> MoonsList = new List<GameObject>();
     public static List<GameObject> CelestialBodyOrbitLines = new List<GameObject>();
 
+    private static int rotatingHistoryCount;
+    private static (double first, double second) rotatingBodyMu; // [km^3/s^2]
+    private static (int firstBody, int secondBody, int version, int firstMessage)? rotatingHistoryKey;
     public static double[,] CenterOfMassPositions;
     public static double[,] CenterOfMassDCMs;
 
@@ -572,109 +576,60 @@ public static class CelestialBodyStateUtilities{
 
     public static void CalculateRotatingFramePositionAndVelocityHistories()
     {
-        double[,] body1Positions = MessageList.GetPositionHistoryBSK(false, VizardGUISettings.RotatingFrameBody1Index);
-        double[,] body2Positions = MessageList.GetPositionHistoryBSK(false, VizardGUISettings.RotatingFrameBody2Index);
-        double[,] body1Velocities = MessageList.GetVelocityHistoryBSK(false, VizardGUISettings.RotatingFrameBody1Index);
-        double[,] body2Velocities = MessageList.GetVelocityHistoryBSK(false, VizardGUISettings.RotatingFrameBody2Index);
-		
-        CenterOfMassPositions = new double[body1Positions.GetLength(0),3];
-        CenterOfMassDCMs = new double[body1Positions.GetLength(0),9];
-		
-        double body1Mu = GetMu(IndexToBodyDictionary[VizardGUISettings.RotatingFrameBody1Index]);
-        double body2Mu = GetMu(IndexToBodyDictionary[VizardGUISettings.RotatingFrameBody2Index]);
-
-        double[] body1Pos = {0 ,0, 0};
-        double[] body2Pos = {0, 0, 0};
-        double[] body1Vel = {0, 0, 0};
-        double[] body2Vel = {0, 0, 0};
-
-        double[] COMposition;
-        double[] COMvelocity;
-        double[] COM_DCM;
-        for (int i = 0; i < body1Positions.GetLength(0); i++)
-        {
-            for (int j = 0; j < 3; j++)
-            {
-                body1Pos[j] = body1Positions[i, j];
-                body2Pos[j] = body2Positions[i, j];
-                body1Vel[j] = body1Velocities[i, j];
-                body2Vel[j] = body2Velocities[i, j];
-            }
-
-            COMposition = OrbitVectorMath.CalculateCenterOfMass(body1Pos, body2Pos, body1Mu, body2Mu);
-            COMvelocity = OrbitVectorMath.CalculateCenterOfMass(body1Vel, body2Vel, body1Mu, body2Mu);
-
-            COM_DCM = OrbitVectorMath.CalculateRotatingFrame(COMposition, COMvelocity);
-            for (int j = 0; j < 3; j++)
-            {
-                CenterOfMassPositions[i, j] = COMposition[j];
-            }
-            for (int j = 0; j < 9; j++)
-            {
-                CenterOfMassDCMs[i, j] = COM_DCM[j];
-            }
-        }
+        int first = MessageList.FirstMessageIndexOfPlottedMessages;
+        rotatingHistoryKey = null;
+        EnsureRotatingFrameHistory(first, MessageList.LastMessageIndexOfPlottedMessages - first + 1);
     }
-	
-    public static void AppendCOMData(int currentMsgCount) //This only works because we don't buffer when running live
+
+    public static void AppendCOMData(int currentMsgCount)
     {
-        int oldArrayLength = CenterOfMassDCMs.GetLength(0);
-        if (oldArrayLength < currentMsgCount)
-        {
-            double[,] newCenterOfMassPos = new double[currentMsgCount, 3];
-            double[,] newCenterOfMassDCMs = new double[currentMsgCount, 9];
-
-            for (int i = 0; i < oldArrayLength; i++)
-            {
-                for (int j = 0; j < 3; j++)
-                {
-                    newCenterOfMassPos[i, j] = CenterOfMassPositions[i, j];
-                }
-
-                for (int j = 0; j < 9; j++)
-                {
-                    newCenterOfMassDCMs[i, j] = CenterOfMassDCMs[i, j];
-                }
-            }
-
-            double body1Mu = GetMu(IndexToBodyDictionary[VizardGUISettings.RotatingFrameBody1Index]);
-            double body2Mu = GetMu(IndexToBodyDictionary[VizardGUISettings.RotatingFrameBody2Index]);
-            for (int k = oldArrayLength; k < currentMsgCount; k++)
-            {
-                VizMessage message = MessageList.GetMessageAtIndex(k);
-                double[] body1Position = message.CelestialBodies[VizardGUISettings.RotatingFrameBody1Index].Position
-                    .ToArray();
-
-                double[] body2Position =
-                    message.CelestialBodies[VizardGUISettings.RotatingFrameBody2Index].Position.ToArray();
-
-                double[] body1Velocity = message.CelestialBodies[VizardGUISettings.RotatingFrameBody1Index].Velocity
-                    .ToArray();
-                double[] body2Velocity = message.CelestialBodies[VizardGUISettings.RotatingFrameBody2Index].Velocity
-                    .ToArray();
-				
-                double[] COMposition =
-                    OrbitVectorMath.CalculateCenterOfMass(body1Position, body2Position, body1Mu, body2Mu);
-                double[] COMvelocity =
-                    OrbitVectorMath.CalculateCenterOfMass(body1Velocity, body2Velocity, body1Mu, body2Mu);
-                double[] DCM = OrbitVectorMath.CalculateRotatingFrame(COMposition, COMvelocity);
-
-                for (int j = 0; j < 3; j++)
-                {
-                    newCenterOfMassPos[k, j] = COMposition[j];
-                }
-
-                for (int j = 0; j < 9; j++)
-                {
-                    newCenterOfMassDCMs[k, j] = DCM[j];
-                }
-            }
-
-            CenterOfMassPositions = newCenterOfMassPos;
-            CenterOfMassDCMs = newCenterOfMassDCMs;
-        }
+        EnsureRotatingFrameHistory(0, currentMsgCount);
     }
-	
+
+    internal static void EnsureRotatingFrameHistory(int firstMessage, int count)
+    {
+        int firstBody = VizardGUISettings.RotatingFrameBody1Index;
+        int secondBody = VizardGUISettings.RotatingFrameBody2Index;
+        // A compressed or replaced history can regain its old length before the next draw.
+        var key = (firstBody, secondBody, MessageList.VisibleHistoryUpdateCount, firstMessage);
+        int firstRow = 0;
+        if (rotatingHistoryKey == key)
+        {
+            if (rotatingHistoryCount == count) return;
+            if (DataManager.IsLiveSim && count > rotatingHistoryCount) firstRow = rotatingHistoryCount;
+        }
+
+        var positions = OrbitHistory.Resize(CenterOfMassPositions, count, 3, firstRow);
+        var rotations = OrbitHistory.Resize(CenterOfMassDCMs, count, 9, firstRow);
+        // Body names can require case conversion. Resolve their constants only on a rebuild.
+        if (firstRow == 0)
+        {
+            rotatingBodyMu = (GetMu(IndexToBodyDictionary[firstBody]), GetMu(IndexToBodyDictionary[secondBody]));
+        }
+        var (mu1, mu2) = rotatingBodyMu;
+        double inverseTotal = 1 / (mu1 + mu2);
+        double3 position = default;
+        double3 velocity = default;
+        for (int i = firstRow; i < count; i++)
+        {
+            var bodies = MessageList.GetMessageAtIndex(firstMessage + i).CelestialBodies;
+            var body1 = bodies[firstBody];
+            var body2 = bodies[secondBody];
+            for (int j = 0; j < 3; j++)
+            {
+                position[j] = (body1.Position[j] * mu1 + body2.Position[j] * mu2) * inverseTotal;
+                velocity[j] = (body1.Velocity[j] * mu1 + body2.Velocity[j] * mu2) * inverseTotal;
+                positions[i, j] = position[j];
+            }
+            OrbitHistory.StoreFrame(rotations, i, position, velocity, hill: true);
+        }
+
+        CenterOfMassPositions = positions;
+        CenterOfMassDCMs = rotations;
+        rotatingHistoryCount = count;
+        rotatingHistoryKey = key;
+    }
+
     public static void UpdateCelestialBodyOrbitLineWidth()
     {
         float newWidth = GetCurrentCelestialBodyOrbitLineWidth();
@@ -722,6 +677,8 @@ public static class CelestialBodyStateUtilities{
         CelestialBodyOrbitLines = new List<GameObject>();
         LocationsDictionary = new Dictionary<string, DrawLocationMarker>();
         MoonsList = new List<GameObject>();
+        rotatingHistoryCount = 0;
+        rotatingHistoryKey = null;
         CenterOfMassPositions = new double[,]{};
         CenterOfMassDCMs = new double[,]{};
         IndexToBodyDictionary = new Dictionary<int, string>();

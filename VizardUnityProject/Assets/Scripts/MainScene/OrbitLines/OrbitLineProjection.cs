@@ -74,7 +74,8 @@ internal static class OrbitLineProjection
         ProjectDistantVertices(GetDepthProjection(parentBodyIndex), points, count);
     }
 
-    internal static void ProjectDistantVertices(in DepthProjection depthProjection, Vector3[] points, int count)
+    internal static void ProjectDistantVertices(in DepthProjection depthProjection, Vector3[] points,
+        int count, int firstRow = 0)
     {
         double ratio = depthProjection.ratio;
         if (ratio <= 1) return;
@@ -86,7 +87,7 @@ internal static class OrbitLineProjection
 
         // Leave local points at their physical depth. Move distant points along their
         // sightlines, interpolating depth from the wall to the projected body center.
-        for (int i = 0; i < count; ++i)
+        for (int i = firstRow; i < count; ++i)
         {
             // Preserve Vector3 rounding between operations without copying vectors through
             // the subtraction, scaling and addition operators for every vertex.

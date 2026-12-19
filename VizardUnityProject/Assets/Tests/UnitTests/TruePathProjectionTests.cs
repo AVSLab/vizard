@@ -151,12 +151,10 @@ public class TruePathProjectionTests : PlaybackTestFixture
         if (mode == 4)
         {
             // Hold the axes fixed to isolate projection from rotation of the reference frame.
-            Bodies.CenterOfMassPositions = new double[3, 3];
-            Bodies.CenterOfMassDCMs = new double[3, 9];
+            Settings.RotatingFrameBody1Index = Settings.RotatingFrameBody2Index = 0;
             for (int i = 0; i < 3; i++)
             {
-                Bodies.CenterOfMassPositions[i, 0] = Center;
-                Bodies.CenterOfMassDCMs[i, 0] = Bodies.CenterOfMassDCMs[i, 4] = Bodies.CenterOfMassDCMs[i, 8] = 1;
+                MessageList.GetMessageAtIndex(i).CelestialBodies[0].Velocity[1] = 1; // [m/s]
             }
         }
 
@@ -190,6 +188,33 @@ public class TruePathProjectionTests : PlaybackTestFixture
         Assert.Less(Vector3.Cross(far.normalized, center).magnitude, bodyRadius, "The ray must cross the body.");
         Assert.Greater(far.magnitude, center.magnitude + bodyRadius, "The far arc must lie behind the surface.");
         Assert.That(Vector3.Distance(far, farRay * ratio), Is.LessThan(0.05f), "Projected position along the camera ray");
+    }
+
+    [Test]
+    public void LiveAppendProjectsOnlyNewPointsAcrossTheWall()
+    {
+        Settings.TruePathLineMode = 1;
+        Bodies.SpacecraftLocalViewScale = 1; // [Unity units/m]
+        Cameras.DistanceToProjectionWallUnityUnits = Wall;
+        Cameras.MainCamera.gameObject.AddComponent<ZoomController>().PlaceCamera(30); // [m]
+        planet.UpdateCelestialBody();
+        Assert.Greater(planet.GetRatioProjectionToTrueDistanceFromCam(), 1);
+        line.CallTruePathUpdate();
+        var original = line.truePathLinePlotter.pointsToDrawOnscreen[0];
+
+        // Stay on the selected sample while additional distant vertices arrive.
+        AddFrame(-Radius, 30); // [m]
+        line.CallTruePathUpdate();
+        AddFrame(-Radius, 60); // [m]
+        AllocationAssert.NoManagedAllocations(line.CallTruePathUpdate);
+        var points = line.truePathLinePlotter.pointsToDrawOnscreen;
+        Assert.AreEqual(original, points[0], "A retained vertex must not be projected twice");
+        Assert.AreEqual(5, line.GetCount_pointsToDrawOnscreen());
+        var appended = points[4];
+        Assert.AreNotEqual(Vector3.zero, appended);
+        MessageList.VisibleHistoryUpdateCount++;
+        line.CallTruePathUpdate();
+        Assert.AreEqual(appended, line.truePathLinePlotter.pointsToDrawOnscreen[4]);
     }
 
     [Test]

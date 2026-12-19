@@ -38,6 +38,24 @@ public class TruePathLinePlotter : MonoBehaviour
     [HideInInspector] public bool plotWithLineRenderers = true;
     // Orbit lines retain their projection for OpenGL. Ground tracks keep their history in the renderers.
     [HideInInspector] public Vector3[] pointsToDrawOnscreen = new Vector3[] { };
+    private int? orbitPointCount;
+    internal int PointCount => orbitPointCount ?? pointsToDrawOnscreen.Length;
+
+    internal void SetOrbitPointCount(int count, int preserve)
+    {
+        int capacity = pointsToDrawOnscreen.Length;
+        if (count > capacity || count < PointCount)
+        {
+            // Release spare capacity on compression or when this becomes the hidden reference line.
+            int size = DataManager.IsLiveSim && count > PointCount && PointCount > 0
+                ? OrbitHistory.Capacity(capacity, count) : count;
+            var points = size == 0 ? System.Array.Empty<Vector3>() : new Vector3[size];
+            if (preserve > 0) System.Array.Copy(pointsToDrawOnscreen, points, preserve);
+            pointsToDrawOnscreen = points;
+        }
+        orbitPointCount = count;
+    }
+
     public void InitializeDrawTruePathLine(bool isUnitTest=false)
     {
         lineColors.Add(defaultTruePathColor);
@@ -74,7 +92,8 @@ public class TruePathLinePlotter : MonoBehaviour
             //This is to draw the OpenGL true path lines
             if (VizardGUISettings.TruePathLinesVisible && plotWithOpenGL)
             {
-                if ((pointsToDrawOnscreen.Length > 2) && (Camera.current.CompareTag("MainCamera")))
+                int count = PointCount;
+                if ((count > 2) && (Camera.current.CompareTag("MainCamera")))
                 {
 
                     int changeIndex = 1;
@@ -88,7 +107,7 @@ public class TruePathLinePlotter : MonoBehaviour
                     GL.Begin(GL.LINES);
                     GL.Color(lineColors[0]);
                     for (int i = 0;
-                         i < (pointsToDrawOnscreen.Length - 1);
+                         i < (count - 1);
                          i++) // End at less than one because we need two points to draw line
                     {
                         if (applyLineColorChanges)
@@ -182,7 +201,7 @@ public class TruePathLinePlotter : MonoBehaviour
     public void PlotPointsTruePathLineRenderers()
     {
         PlotPointsTruePathLineRenderers(pointsToDrawOnscreen, MessageList.FirstMessageIndexOfPlottedMessages,
-            pointsToDrawOnscreen.Length);
+            PointCount);
     }
 
     internal void PlotPointsTruePathLineRenderers(Vector3[] points, int first, int count)

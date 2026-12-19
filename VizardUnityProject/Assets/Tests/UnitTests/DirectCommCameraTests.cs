@@ -29,6 +29,7 @@ using Cameras = MainCameraUtilities;
 public class DirectCommCameraTests : PlaybackTestFixture
 {
     private DirectCommunicationController controller;
+    private GameObject host;
     private InstrumentCameraMethods instrument;
     private Task<NetMQMessage> reply;
     private (bool loaded, bool displayed, bool noDisplay, bool recent) previous;
@@ -44,7 +45,8 @@ public class DirectCommCameraTests : PlaybackTestFixture
         previousCameras = Cameras.InstrumentCameras;
         DataManager.InNoDisplayMode = false;
         VizardGUISettings.AssetLoadingComplete = DataManager.FirstMessageDisplayed = true;
-        controller = new GameObject("DirectComm").AddComponent<DirectCommunicationController>();
+        host = new GameObject("DirectComm");
+        controller = host.AddComponent<DirectCommunicationController>();
         var prefab = Resources.Load<GameObject>("Prefabs/SpacecraftHUD/InstrumentCamera");
         instrument = Object.Instantiate(prefab, controller.transform).GetComponent<InstrumentCameraMethods>();
         Cameras.InstrumentCameras = new System.Collections.Generic.List<GameObject> { instrument.gameObject };
@@ -80,18 +82,14 @@ public class DirectCommCameraTests : PlaybackTestFixture
     [TearDown]
     public void TearDownCamera()
     {
-        if (AtomicImageBuffer.IsRequestPending)
-        {
-            AtomicImageBuffer.ImageBuffer = new byte[1];
-            AtomicImageBuffer.SignalScreenshotFulfilled();
-        }
-        reply?.Wait(2000);
+        AtomicImageBuffer.Pending?.Complete(null);
+        if (reply != null && !reply.IsFaulted) reply.Wait(2000);
         instrument.myCamera.targetTexture = null;
-        foreach (var image in controller.GetComponentsInChildren<CameraViewImageMethods>(true))
+        foreach (var image in host.GetComponentsInChildren<CameraViewImageMethods>(true))
             Object.DestroyImmediate(image.GetTargetTexture());
         Cameras.SecondaryCameras.Remove(instrument.myCamera);
         Cameras.InstrumentCameras = previousCameras;
-        Object.DestroyImmediate(controller.gameObject);
+        Object.DestroyImmediate(host);
         RenderTexture.active = previousTexture;
         (VizardGUISettings.AssetLoadingComplete, DataManager.FirstMessageDisplayed,
             DataManager.InNoDisplayMode, DataManager.DisplayMostRecentMessage) = previous;
@@ -154,6 +152,59 @@ public class DirectCommCameraTests : PlaybackTestFixture
         MessageList.CurrentIndex = 0;
         RenderStep();
         Assert.IsTrue(AtomicImageBuffer.IsRequestPending);
+    }
+
+    [TestCase("REQUEST_IMAGE_77")]
+    [TestCase("REQUEST_IMAGE_bad")]
+    [TestCase("REQUEST_IMAGE")]
+    public void InvalidCameraRequestReturnsAnErrorWithoutWaitingForAPose(string command)
+    {
+        var message = new NetMQMessage();
+        message.Append(command);
+        reply = Task.Run(() => controller.RequestCallback(message));
+        Assert.IsTrue(reply.Wait(1000));
+        Assert.AreEqual("IMAGE_ERROR", reply.Result[0].ConvertToString());
+        Assert.IsFalse(AtomicImageBuffer.IsRequestPending);
+    }
+
+    [Test]
+    public void DisabledCameraReleasesRequestAndAllowsRetry()
+    {
+        instrument.enabled = false;
+        Request();
+        controller.SendMessage("FixedUpdate");
+        controller.SendMessage("LateUpdate");
+        Assert.IsTrue(reply.Wait(1000));
+        Assert.AreEqual("IMAGE_ERROR", reply.Result[0].ConvertToString());
+        instrument.enabled = true;
+        Request();
+        controller.SendMessage("FixedUpdate");
+        RenderStep();
+        Assert.IsTrue(reply.Wait(1000));
+        Assert.Greater(reply.Result[1].MessageSize, 8);
+    }
+
+    [Test]
+    public void DestroyingListenerReleasesPendingCamera()
+    {
+        Request();
+        Object.DestroyImmediate(controller);
+        Assert.IsTrue(reply.Wait(1000));
+        Assert.AreEqual("IMAGE_ERROR", reply.Result[0].ConvertToString());
+    }
+
+    [Test]
+    public void TimedOutCaptureCannotCompleteTheNextRequest()
+    {
+        var timedOut = Task.Run(() => AtomicImageBuffer.RequestScreenshot(1, CancellationToken.None, 200));
+        Assert.IsTrue(SpinWait.SpinUntil(() => AtomicImageBuffer.IsRequestPending, 1000));
+        var expired = AtomicImageBuffer.Pending;
+        Assert.IsTrue(timedOut.Wait(2000));
+        Assert.IsNull(timedOut.Result);
+        Request();
+        expired.Complete(new byte[] { 0 });
+        Assert.IsTrue(AtomicImageBuffer.IsRequestPending);
+        Assert.IsFalse(reply.IsCompleted);
     }
 }
 #endif

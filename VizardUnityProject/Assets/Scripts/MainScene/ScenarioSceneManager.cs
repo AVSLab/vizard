@@ -202,13 +202,22 @@ public class ScenarioSceneManager : MonoBehaviour
 
 	internal virtual void CaptureOpNavImage()
 	{
-		string spacecraftName = CameraMessageUtilities.GetCameraParentName(AtomicImageBuffer.CameraID);
-		opNavCameraController.SetSpacecraftAsWorldCenterTarget_NoDisplayMode(spacecraftName);
-		// Project the scene from this instrument's pose, including its offset from the spacecraft.
-		opNavCameraController.ConfigureMainCameraToInstrumentCamera(AtomicImageBuffer.CameraID);
-		celestialBodyFactory.UpdateCelestialBodies();
-		spacecraftFactory.UpdateAllSpacecraft();
-		opNavCameraController.CaptureScreenshotToBuffer();
+		var request = AtomicImageBuffer.Pending;
+		if (request == null) return;
+		try
+		{
+			string spacecraftName = CameraMessageUtilities.GetCameraParentName(request.CameraID);
+			opNavCameraController.SetSpacecraftAsWorldCenterTarget_NoDisplayMode(spacecraftName);
+			opNavCameraController.ConfigureMainCameraToInstrumentCamera(request.CameraID);
+			celestialBodyFactory.UpdateCelestialBodies();
+			spacecraftFactory.UpdateAllSpacecraft();
+			request.Complete(opNavCameraController.CaptureScreenshot(request.CameraID));
+		}
+		catch (Exception error)
+		{
+			request.Complete(null);
+			Debug.LogException(error);
+		}
 	}
 
 	private void OnDestroy ()

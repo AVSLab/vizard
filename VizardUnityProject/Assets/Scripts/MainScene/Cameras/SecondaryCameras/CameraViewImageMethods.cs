@@ -162,22 +162,22 @@ public class CameraViewImageMethods : MonoBehaviour {
 		
 	}
 
-	public void CaptureScreenshotToBuffer()
+	internal byte[] RenderImage()
 	{
-		sourceCamera.Render ();
-		RenderTexture.active = cameraRenderTexture; 
-		Texture2D screenshot = new Texture2D (imageWidth, imageHeight, TextureFormat.RGB24, false);
-		screenshot.ReadPixels (new Rect(0,0, imageWidth, imageHeight),0,0); 
-
-		RenderTexture.active = null;
-
-		sourceCamera.targetTexture = cameraRenderTexture;
-
-		AtomicImageBuffer.LockBuffer();
-		AtomicImageBuffer.ImageBuffer = screenshot.EncodeToPNG ();
-		AtomicImageBuffer.ReleaseBuffer();
-		AtomicImageBuffer.SignalScreenshotFulfilled();
-		Destroy(screenshot);
+		var previous = RenderTexture.active;
+		var screenshot = new Texture2D(imageWidth, imageHeight, TextureFormat.RGB24, false);
+		try
+		{
+			sourceCamera.Render();
+			RenderTexture.active = cameraRenderTexture;
+			screenshot.ReadPixels(new Rect(0, 0, imageWidth, imageHeight), 0, 0);
+			return screenshot.EncodeToPNG();
+		}
+		finally
+		{
+			RenderTexture.active = previous;
+			Destroy(screenshot);
+		}
 	}
 
 	private static string ScreenShotName(string cameraName, int width, int height, bool inDepthTestMode=false) {

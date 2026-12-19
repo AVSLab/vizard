@@ -35,6 +35,7 @@ public class DirectCommunicationController : MonoBehaviour
     private SubSocket subSocket; //Subscribe socket, used for receive only communication
     private VizInputAccumulator vizInputs; //Vizard user inputs to live Basilisk sim to be communicated in next message
 
+    private CancellationTokenSource stopping = new CancellationTokenSource();
     private LiveSceneCompatibility liveScene;
     private bool rejectedUpdate;
     private string pendingSceneError;
@@ -83,6 +84,11 @@ public class DirectCommunicationController : MonoBehaviour
     /// <returns></returns>
     public bool StartCommunication(string address)
     {
+        if (stopping.IsCancellationRequested)
+        {
+            stopping.Dispose();
+            stopping = new CancellationTokenSource();
+        }
         liveScene = null;
         rejectedUpdate = false;
         pendingSceneError = null;
@@ -108,6 +114,7 @@ public class DirectCommunicationController : MonoBehaviour
     /// </summary>
     public void StopSocket()
     {
+        stopping.Cancel(); // Wake a worker awaiting the main thread before joining it.
         if (DataManager.SocketIsReceiveOnly)
         {
             subSocket.Stop();
@@ -183,13 +190,17 @@ public class DirectCommunicationController : MonoBehaviour
                 //Take an image with the requested camera and 
                 //stream the image back to Basilisk
                 imageRequestStartTime = DateTime.Now;
-                RequestImage(request);
+                var image = RequestImage(request);
                 imageTransmitStartTime = DateTime.Now;
-
-                AtomicImageBuffer.LockBuffer();
-                response.Append(AtomicImageBuffer.ImageBuffer.Length);
-                response.Append(AtomicImageBuffer.ImageBuffer);
-                AtomicImageBuffer.ReleaseBuffer();
+                if (image == null || image.Length == 0)
+                {
+                    // A failure must never look like a valid length and PNG to Basilisk.
+                    response.Append("IMAGE_ERROR");
+                    response.Append($"Could not fulfill {request[0].ConvertToString()}.");
+                    break;
+                }
+                response.Append(image.Length);
+                response.Append(image);
                 imageTransmitEndTime = DateTime.Now;
                 if (DataManager.SaveFPSMetricsToFile)
                 {
@@ -214,25 +225,31 @@ public class DirectCommunicationController : MonoBehaviour
     /// for the most recent VizMessage received
     /// </summary>
     /// <param name="message">NetMQ image request message</param>
-    private void RequestImage(NetMQMessage message)
+    private byte[] RequestImage(NetMQMessage message)
     {
-        //Set cameraID to message once that information is being sent in the message
-        string requestString = message[0].ConvertToString();
-        int cameraID = -1;
-        if (requestString.Length > 13)
-        {
-            string cameraString = requestString.Substring(14);
-            cameraID = Int32.Parse(cameraString);
-        }
+        const string prefix = "REQUEST_IMAGE_";
+        string command = message[0].ConvertToString();
+        if (!command.StartsWith(prefix, StringComparison.Ordinal) ||
+            !int.TryParse(command.Substring(prefix.Length), out int id) ||
+            id < 0 || MessageList.TimestepsTotal == 0) return null;
 
-        AtomicImageBuffer.RequestScreenshot(cameraID);
+        foreach (var camera in MessageList.FirstMessage.Cameras)
+            if (camera.CameraID == id) return AtomicImageBuffer.RequestScreenshot(id, stopping.Token);
+        return null;
     }
 
     /// <summary>
     /// Shut down communication and save accumulated VizMessages to file
     /// </summary>
+    private void OnDestroy()
+    {
+        stopping.Cancel();
+        stopping.Dispose();
+    }
+
     private void OnApplicationQuit()
     {
+        stopping.Cancel();
         if (DataManager.IsLiveSim)
         {
             MessageList.SaveMessages("last_run.bin");
@@ -274,11 +291,13 @@ public class DirectCommunicationController : MonoBehaviour
     }
 
     private VizMessage preparedFrame;
+    private AtomicImageBuffer preparedRequest;
 
     private void FixedUpdate()
     {
         preparedFrame = null;
-        if (DataManager.InNoDisplayMode || !AtomicImageBuffer.IsRequestPending ||
+        preparedRequest = AtomicImageBuffer.Pending;
+        if (DataManager.InNoDisplayMode || preparedRequest == null ||
             !VizardGUISettings.AssetLoadingComplete || !DataManager.FirstMessageDisplayed) return;
 
         // The REQ/REP peer cannot append another frame until we return the PNG.
@@ -291,17 +310,25 @@ public class DirectCommunicationController : MonoBehaviour
     {
         // All FixedUpdate poses, physics queries and instrument Update callbacks must
         // belong to this request. A seek or startup rewind requires another tick.
-        if (preparedFrame == null || !AtomicImageBuffer.IsRequestPending ||
+        if (preparedFrame == null || preparedRequest != AtomicImageBuffer.Pending ||
             !VizardGUISettings.AssetLoadingComplete || preparedFrame != MessageList.CurrentMessage) return;
 
         preparedFrame = null;
-        foreach (var camera in MainCameraUtilities.InstrumentCameras)
+        try
         {
-            if (!camera || !camera.TryGetComponent<InstrumentCameraMethods>(out var instrument) ||
-                !instrument.isActiveAndEnabled || instrument.cameraID != AtomicImageBuffer.CameraID) continue;
-            instrument.CaptureImageFromOutputTexture(false);
-            return;
+            foreach (var camera in MainCameraUtilities.InstrumentCameras)
+            {
+                if (!camera || !camera.TryGetComponent<InstrumentCameraMethods>(out var instrument) ||
+                    !instrument.isActiveAndEnabled || instrument.cameraID != preparedRequest.CameraID) continue;
+                preparedRequest.Complete(instrument.CaptureImageFromOutputTexture(false));
+                return;
+            }
         }
+        catch (Exception error)
+        {
+            Debug.LogException(error);
+        }
+        preparedRequest.Complete(null);
     }
 
     // Unity UI calls belong on the main thread. Keep early errors until the scene console exists.

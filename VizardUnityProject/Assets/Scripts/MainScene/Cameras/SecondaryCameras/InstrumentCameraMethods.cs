@@ -151,20 +151,24 @@ public class InstrumentCameraMethods : MonoBehaviour {
 		}
 	}
 
-	public void CaptureImageFromOutputTexture(bool saveToFile, bool isDepthTestImage=false){
+	public byte[] CaptureImageFromOutputTexture(bool saveToFile, bool isDepthTestImage = false)
+	{
 		myOutputTexture.SetActive(true);
 		myPanelTexture.SetActive(false);
-		myOutputTexture.GetComponent<CameraViewImageMethods>().CommandSourceCamera();
-		if (saveToFile)
+		try
 		{
-			string nameToUse = myCamera.name;
-			myOutputTexture.GetComponent<CameraViewImageMethods>().CaptureScreenshot (nameToUse, "none", isDepthTestImage);
-		}else{//send over socket
-			myOutputTexture.GetComponent<CameraViewImageMethods>().CaptureScreenshotToBuffer ();
+			var output = myOutputTexture.GetComponent<CameraViewImageMethods>();
+			output.CommandSourceCamera();
+			if (!saveToFile) return output.RenderImage();
+			output.CaptureScreenshot(myCamera.name, "none", isDepthTestImage);
+			return null;
 		}
-		myPanelTexture.SetActive(true);
-		myOutputTexture.SetActive(false);
-		myPanelTexture.GetComponent<CameraViewImageMethods>().CommandSourceCamera();
+		finally
+		{
+			myPanelTexture.SetActive(true);
+			myOutputTexture.SetActive(false);
+			myPanelTexture.GetComponent<CameraViewImageMethods>().CommandSourceCamera();
+		}
 	}
 
 	public void ConfigureInstrumentCamera(VizProtobufferMessage.VizMessage.Types.CameraConfig thisConfigMessage){

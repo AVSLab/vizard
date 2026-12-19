@@ -18,60 +18,40 @@
  */
 
 using System.Threading;
+using System.Threading.Tasks;
 
-/// <summary>
-/// Atomic buffer that stores and sends to Basilisk the most recently requested camera image 
-/// </summary>
-public static class AtomicImageBuffer
+/// <summary>One outstanding REQ/REP capture. A late result belongs only to its original request.</summary>
+internal sealed class AtomicImageBuffer
 {
-    private static SemaphoreSlim request_pending = new SemaphoreSlim(0, 1);
-    private static Mutex atomic_access = new Mutex();
+    private static AtomicImageBuffer pending;
+    private readonly TaskCompletionSource<byte[]> result = new TaskCompletionSource<byte[]>();
+    internal readonly int CameraID;
 
-    private static volatile bool isRequestPending; //True if Basilisk is awaiting a requested image
+    private AtomicImageBuffer(int cameraID) => CameraID = cameraID;
+    internal static AtomicImageBuffer Pending => Volatile.Read(ref pending);
+    internal static bool IsRequestPending => Pending != null;
 
-    public static byte[] ImageBuffer; //Stores the camera image to be sent to Basilisk
-
-    public static int CameraID = -1; //Camera ID of instrument camera whose image is being requested
-
-    public static bool IsRequestPending => isRequestPending;
-
-    /// <summary>
-    /// Set up request for a new image to be taken by specified instrument camera
-    /// </summary>
-    /// <param name="cameraID">Camera ID of instrument camera to take image</param>
-    public static void RequestScreenshot(int cameraID)
+    internal static byte[] RequestScreenshot(int cameraID, CancellationToken stopping, int timeoutMs = 30_000)
     {
-        atomic_access.WaitOne();
-        CameraID = cameraID;
-        isRequestPending = true;
-        atomic_access.ReleaseMutex();
-        request_pending.Wait();
+        var request = new AtomicImageBuffer(cameraID);
+        if (Interlocked.CompareExchange(ref pending, request, null) != null) return null;
+        try
+        {
+            return request.result.Task.Wait(timeoutMs, stopping) ? request.result.Task.Result : null;
+        }
+        catch (System.OperationCanceledException)
+        {
+            return null;
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref pending, null, request);
+        }
     }
 
-    /// <summary>
-    /// Lock the image buffer 
-    /// </summary>
-    public static void LockBuffer()
+    internal void Complete(byte[] image)
     {
-        atomic_access.WaitOne();
-    }
-
-    /// <summary>
-    /// Release the image buffer
-    /// </summary>
-    public static void ReleaseBuffer()
-    {
-        atomic_access.ReleaseMutex();
-    }
-
-    /// <summary>
-    /// Signal Basilisk that the camera image has been provided and the image request is fulfilled
-    /// </summary>
-    public static void SignalScreenshotFulfilled()
-    {
-        atomic_access.WaitOne();
-        atomic_access.ReleaseMutex();
-        isRequestPending = false;
-        request_pending.Release();
+        if (Interlocked.CompareExchange(ref pending, null, this) == this)
+            result.TrySetResult(image);
     }
 }

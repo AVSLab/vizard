@@ -112,23 +112,6 @@ public class OpNavMainCameraController : MonoBehaviour
     {
         //Get the VizMessage.CameraConfig message for the requested instrument camera
         VizMessage.Types.CameraConfig thisConfigMessage = CameraMessageUtilities.GetCameraSetup(instCameraID);
-        if (thisConfigMessage == null)
-        {
-            //If there was no configuration message included in the most recent message
-            //use the camera configuration for that ID from the first VizMessage
-            if (MessageList.FirstMessage.Cameras.Count > 0)
-            {
-                thisConfigMessage = MessageList.FirstMessage.Cameras[instCameraID];
-                Debug.Log(
-                    "REQUEST_IMAGE opNav message did not include the camera ID. The first instrument camera configuration message will be applied.");
-            }
-            else //No configuration available for requested camera ID
-            {
-                Debug.Log(
-                    "No camera config messages were found in messages. Vizard cannot fulfill the REQUEST_IMAGE request.");
-            }
-        }
-
         //Apply the instrument camera configuration to the main camera
         if (thisConfigMessage != null)
         {
@@ -331,7 +314,7 @@ public class OpNavMainCameraController : MonoBehaviour
     }
 
     /// <summary>Send the current instrument image to Basilisk.</summary>
-    internal void CaptureScreenshotToBuffer()
+    internal byte[] CaptureScreenshot(int cameraID)
     {
         byte[] bytes = RenderImage();
 
@@ -339,7 +322,7 @@ public class OpNavMainCameraController : MonoBehaviour
         //rendered image about to be streamed to Basilisk
         if (saveImageToFile)
         {
-            string filename = ScreenShotName($"Main{AtomicImageBuffer.CameraID}", desiredTextureWidth,
+            string filename = ScreenShotName($"Main{cameraID}", desiredTextureWidth,
                 desiredTextureHeight);
             if (!System.IO.Directory.Exists(System.IO.Path.GetDirectoryName(filename)))
             {
@@ -350,10 +333,7 @@ public class OpNavMainCameraController : MonoBehaviour
             System.IO.File.WriteAllBytes(filename, bytes);
         }
 
-        AtomicImageBuffer.LockBuffer();
-        AtomicImageBuffer.ImageBuffer = bytes;
-        AtomicImageBuffer.ReleaseBuffer();
-        AtomicImageBuffer.SignalScreenshotFulfilled();
+        return bytes;
     }
 
     /// <summary>

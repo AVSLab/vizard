@@ -23,6 +23,44 @@ using UnityEngine;
 /// <summary>Submit a contiguous range of orbit or ground-track vertices to Unity.</summary>
 internal static class OrbitLineRenderer
 {
+    private static Material orbitMaterial;
+    private static Material originalMaterial;
+    private static MaterialPropertyBlock properties;
+    private static readonly int OrbitWidth = Shader.PropertyToID("_OrbitWidth");
+
+    // When both options are selected, the strip supplies the one-pixel minimum as well
+    // as the configured world-space width. Ground tracks keep their original material.
+    internal static void ConfigureOrbit(this LineRenderer line, bool minimumWidth)
+    {
+        if (!minimumWidth)
+        {
+            if (orbitMaterial && line.sharedMaterial == orbitMaterial)
+            {
+                line.sharedMaterial = originalMaterial;
+                line.generateLightingData = false;
+                line.SetPropertyBlock(null);
+            }
+            return;
+        }
+
+        if (!orbitMaterial)
+        {
+            originalMaterial = line.sharedMaterial;
+            var shader = Resources.Load<Shader>("Materials/Spacecraft_HUD/OrbitLine");
+            orbitMaterial = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+            properties = new MaterialPropertyBlock();
+        }
+
+        if (line.sharedMaterial != orbitMaterial)
+        {
+            line.sharedMaterial = orbitMaterial;
+            line.generateLightingData = true; // Supplies the view-aligned tangent to the vertex shader.
+        }
+
+        properties.SetFloat(OrbitWidth, line.startWidth);
+        line.SetPropertyBlock(properties);
+    }
+
     internal static void SetPositionRange(this LineRenderer line, Vector3[] points, int start, int count)
     {
         line.positionCount = count;

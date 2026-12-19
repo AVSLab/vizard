@@ -139,7 +139,9 @@ public class OsculatingOrbitLine : MonoBehaviour
 	}
 
 	void Update () {
-		if (VizardGUISettings.OsculatingOrbitLinesVisible || VizardGUISettings.OsculatingGroundTrackOn)
+		bool showOrbits = VizardGUISettings.OsculatingOrbitLinesVisible &&
+		                  (osculatingOrbitLinePlotter.plotWithLineRenderer || osculatingOrbitLinePlotter.plotWithOpenGL);
+		if (showOrbits || VizardGUISettings.OsculatingGroundTrackOn)
 		{
 			CalculateOrbitalElements();
 			// Playback can advance during FixedUpdate. The parent and orbital elements
@@ -150,8 +152,8 @@ public class OsculatingOrbitLine : MonoBehaviour
 			}
 		}
 		drawThisOrbitLine = false;
-		osculatingOrbitLinePlotter.enabled = false;
-		if (VizardGUISettings.OsculatingOrbitLinesVisible){ //if orbit lines are turned off, don't go any further
+		if (showOrbits)
+		{
 			SetOrbitLineVisibility();
 			if (isSpacecraft)
 			{
@@ -161,21 +163,23 @@ public class OsculatingOrbitLine : MonoBehaviour
 					osculatingOrbitLinePlotter.lineColor = newLineColor;
 				}
 			}
+		}
 
+		// Keep a visible plotter enabled across frames. Toggling it every update
+		// reconfigures both renderers and their materials even when nothing changed.
+		if (osculatingOrbitLinePlotter.enabled != drawThisOrbitLine)
 			osculatingOrbitLinePlotter.enabled = drawThisOrbitLine;
-			if (drawThisOrbitLine)
-			{
-				if (plotRelativeOrbitLine)
-				{
-					DrawSpacecraftRelativeOrbitLine();
-					PlotOrbit(relativePoints, relativePoints.Length, pastSegmentCount);
-				}
-				else
-				{
-					int split = DrawParentBodyRelativeOrbitLine();
-					PlotOrbit(sampler.Vertices, sampler.PointCount, split);
-				}
-			}
+		if (!drawThisOrbitLine) return;
+
+		if (plotRelativeOrbitLine)
+		{
+			DrawSpacecraftRelativeOrbitLine();
+			PlotOrbit(relativePoints, relativePoints.Length, pastSegmentCount);
+		}
+		else
+		{
+			int split = DrawParentBodyRelativeOrbitLine();
+			PlotOrbit(sampler.Vertices, sampler.PointCount, split);
 		}
 	}
 

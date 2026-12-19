@@ -819,6 +819,23 @@ public class TestTruePathTrajectory : PlaybackTestFixture
     }
 
     [Test]
+    public void DisabledPlottersDeferLiveOrbitUpdatesUntilShown()
+    {
+        var frames = StartLiveTrajectory();
+        var path = CreateLiveOrbit().truePathOrbitLine;
+        var plot = path.truePathLinePlotter;
+        var renderer = path.GetComponentInChildren<LineRenderer>(true);
+        path.CallTruePathUpdate();
+        plot.ToggleLinePlotters(false, false);
+        MessageList.AddLiveMessage(frames[2]);
+        AssertRedraws(0, path.CallTruePathUpdate);
+        plot.ToggleLinePlotters(true, true);
+        path.CallTruePathUpdate();
+        Assert.AreEqual(3, renderer.positionCount);
+        Assert.AreEqual(plot.pointsToDrawOnscreen[2], renderer.GetPosition(2));
+    }
+
+    [Test]
     public void LineRendererCatchesUpOnceAfterOpenGLOnlyUpdates()
     {
         var frames = StartLiveTrajectory();

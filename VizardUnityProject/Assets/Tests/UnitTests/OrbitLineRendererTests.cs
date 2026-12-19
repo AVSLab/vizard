@@ -25,10 +25,12 @@ public class OrbitLineRendererTests
 {
     private OsculatingOrbitLine orbit;
     private Vector3[] points;
+    private bool previousVisibility;
 
     [SetUp]
     public void CreateLines()
     {
+        previousVisibility = VizardGUISettings.TruePathLinesVisible;
         var prefab = Resources.Load<GameObject>("Prefabs/OrbitLineTemplate");
         orbit = Object.Instantiate(prefab).GetComponent<OsculatingOrbitLine>();
         points = new Vector3[9];
@@ -38,6 +40,7 @@ public class OrbitLineRendererTests
     [TearDown]
     public void DestroyLines()
     {
+        VizardGUISettings.TruePathLinesVisible = previousVisibility;
         Object.DestroyImmediate(orbit.gameObject);
     }
 
@@ -139,6 +142,181 @@ public class OrbitLineRendererTests
         AllocationAssert.NoManagedAllocations(() => plotter.PlotLine(points, 4));
         Assert.AreEqual(0, plotter.oscOrbitPastLineRenderer.positionCount);
         Assert.AreEqual(0, plotter.oscOrbitFutureLineRenderer.positionCount);
+    }
+
+    [Test]
+    public void ChangingRenderModeWhileActualOrbitsAreHiddenKeepsTheSelection()
+    {
+        var actual = ActualLine(false);
+        var renderer = actual.GetComponentInChildren<LineRenderer>(true);
+        var plotter = orbit.osculatingOrbitLinePlotter;
+        VizardGUISettings.TruePathLinesVisible = false;
+        orbit.ToggleTruePathLineGameObject(false);
+        plotter.UpdateLinePlotters(true, false, true);
+        plotter.UpdateLinePlotters(true, true, true);
+        Assert.IsFalse(renderer.gameObject.activeInHierarchy);
+
+        VizardGUISettings.TruePathLinesVisible = true;
+        orbit.ToggleTruePathLineGameObject(true);
+        actual.PlotPointsTruePathLineRenderers();
+        Assert.IsTrue(renderer.gameObject.activeInHierarchy);
+        CheckRange(renderer, 0, points.Length);
+    }
+
+    [Test]
+    public void ColorRunsUseTheOrbitMaterialAndGroundTracksKeepTheirOwnMaterial()
+    {
+        VizardGUISettings.TruePathLinesVisible = true;
+        var ground = ActualLine(true);
+        var original = ground.GetComponentInChildren<LineRenderer>(true).sharedMaterial;
+        var actual = ActualLine(false);
+        actual.applyLineColorChanges = true;
+        actual.lineColors.Add(Color.blue);
+        actual.colorChangeIndices.Add(MessageList.FirstMessageIndexOfPlottedMessages + 4);
+        actual.PlotPointsTruePathLineRenderers();
+        var lines = actual.GetComponentsInChildren<LineRenderer>(true);
+        Assert.AreEqual(2, lines.Length);
+
+        var plotter = orbit.osculatingOrbitLinePlotter;
+        plotter.enabled = true;
+        plotter.UpdateLineRendererLineThickness(2, true); // [Unity units]
+        var material = plotter.oscOrbitFutureLineRenderer.sharedMaterial;
+        Assert.AreNotSame(original, material);
+        Assert.AreSame(material, plotter.oscOrbitPastLineRenderer.sharedMaterial);
+        foreach (var line in lines)
+        {
+            Assert.AreSame(material, line.sharedMaterial);
+            Assert.AreEqual(2, line.startWidth);
+        }
+        Assert.AreEqual(Color.red, lines[0].startColor);
+        Assert.AreEqual(Color.blue, lines[1].startColor);
+        Assert.AreSame(original, ground.GetComponentInChildren<LineRenderer>(true).sharedMaterial);
+
+        plotter.UpdateLinePlotters(false, true, true);
+        foreach (var line in lines) Assert.AreSame(original, line.sharedMaterial);
+        plotter.UpdateLinePlotters(true, true, true);
+        foreach (var line in lines) Assert.AreSame(material, line.sharedMaterial);
+    }
+
+    private const int Size = 129; // Odd dimensions put the optical axis at a pixel center.
+
+    private Camera OrbitCamera()
+    {
+        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+            Assert.Ignore("The orbit pixel tests require a graphics device.");
+
+        orbit.enabled = false;
+        orbit.groundTrackOsculating.gameObject.SetActive(false);
+        orbit.groundTrackLineTruePath.gameObject.SetActive(false);
+        var host = new GameObject("Orbit test camera");
+        host.transform.SetParent(orbit.transform);
+        var camera = host.AddComponent<Camera>();
+        camera.enabled = false;
+        camera.tag = "MainCamera";
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.backgroundColor = Color.black;
+        camera.cullingMask = LayerMask.GetMask("OrbitLine", "HeadsUpDisplays");
+        camera.orthographic = true;
+        camera.orthographicSize = Size * 0.5f; // [Unity units] one unit per pixel
+        return camera;
+    }
+
+    private static Color[] RenderOrbit(Camera camera)
+    {
+        var previous = RenderTexture.active;
+        var target = RenderTexture.GetTemporary(Size, Size, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+        var pixels = new Texture2D(Size, Size, TextureFormat.RGBA32, false, true);
+        try
+        {
+            camera.targetTexture = target;
+            camera.Render();
+            RenderTexture.active = target;
+            pixels.ReadPixels(new Rect(0, 0, Size, Size), 0, 0);
+            return pixels.GetPixels();
+        }
+        finally
+        {
+            camera.targetTexture = null;
+            RenderTexture.active = previous;
+            RenderTexture.ReleaseTemporary(target);
+            Object.DestroyImmediate(pixels);
+        }
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void OrbitBlendsOnceAndRespectsOcclusion(bool actual)
+    {
+        var camera = OrbitCamera();
+        VizardGUISettings.TruePathLinesVisible = actual;
+        var blocker = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        blocker.transform.SetParent(orbit.transform);
+        blocker.layer = LayerMask.NameToLayer("OrbitLine");
+        blocker.transform.position = 10 * Vector3.forward; // [Unity units]
+        blocker.transform.localScale = Vector3.one * 8; // [Unity units]
+
+        var plotter = orbit.osculatingOrbitLinePlotter;
+        plotter.enabled = !actual;
+        plotter.lineColor = Color.red;
+        var path = ActualLine(false);
+        path.lineColors[0] = new Color(1, 0, 0, 0.5f);
+        path.pointsToDrawOnscreen = new[] // [Unity units]
+        {
+            new Vector3(-54, 0, 20), new Vector3(0, 0, 20), new Vector3(54, 0, 20)
+        };
+        plotter.UpdateLineRendererLineThickness(5, true); // [Unity units]
+        Color[] Draw(bool gl, bool renderer)
+        {
+            plotter.UpdateLinePlotters(gl, renderer, true);
+            if (actual) path.PlotPointsTruePathLineRenderers();
+            else plotter.PlotLine(path.pointsToDrawOnscreen, 0);
+            return RenderOrbit(camera);
+        }
+
+        int center = Size * (Size / 2) + Size / 2;
+        var combined = Draw(true, true);
+        var plain = Draw(false, true);
+        Assert.That(combined[center].r - combined[center].g, Is.LessThan(0.05f), "The cube hides the far arc");
+        Assert.That(combined[center + 27].r, Is.InRange(0.15f, 0.7f));
+        Assert.That(combined[center + 27].r, Is.EqualTo(plain[center + 27].r).Within(0.02f),
+            "Drawing the translucent center twice makes it brighter than the rest of the strip");
+        Assert.That(combined[center + 27 + Size].r, Is.EqualTo(plain[center + 27].r).Within(0.02f));
+        Assert.Less(combined[center + 27 + 4 * Size].r, 0.02f);
+        if (!actual) Assert.Greater(combined[center - 27].r, combined[center + 27].r, "Future arc fade");
+        Assert.Greater(Draw(true, false)[center + 27].r, 0.1f, "OpenGL-only mode");
+        Assert.Less(Draw(false, false)[center + 27].r, 0.02f, "Both plotters disabled");
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void SubpixelOrbitKeepsAVisibleCoreInTheLineRenderer(bool actual)
+    {
+        var camera = OrbitCamera();
+        camera.orthographic = false;
+        camera.fieldOfView = 60; // [deg]
+        camera.farClipPlane = 200000; // [Unity units]
+        // Isolate the strip. The legacy OpenGL callback only runs on the main camera.
+        camera.tag = "Untagged";
+        VizardGUISettings.TruePathLinesVisible = actual;
+        var plotter = orbit.osculatingOrbitLinePlotter;
+        plotter.enabled = !actual;
+        plotter.lineColor = Color.red;
+        var path = ActualLine(false);
+        path.pointsToDrawOnscreen = new[] // [Unity units]
+        {
+            new Vector3(-50000, 200, 100000), new Vector3(0, 200, 100000), new Vector3(50000, 200, 100000)
+        };
+        plotter.UpdateLineRendererLineThickness(0.0625f, true); // [Unity units]
+        if (actual) path.PlotPointsTruePathLineRenderers();
+        else plotter.PlotLine(path.pointsToDrawOnscreen, 0);
+
+        var pixels = RenderOrbit(camera);
+        int row = Size * (Size / 2);
+        for (int x = 20; x < Size - 20; x++)
+        {
+            Assert.Greater(pixels[row + x].r, 0.1f, $"Gap at column {x}");
+            Assert.Less(pixels[row + x + 2 * Size].r, 0.02f);
+        }
     }
 }
 #endif

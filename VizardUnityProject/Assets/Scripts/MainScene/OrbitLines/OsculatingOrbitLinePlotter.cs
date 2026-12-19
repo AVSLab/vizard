@@ -39,9 +39,16 @@ public class OsculatingOrbitLinePlotter : MonoBehaviour
 
     void OnEnable()
     {
-        CreateLineMaterial();
-        oscOrbitFutureLineRenderer.enabled = plotWithLineRenderer;
-        oscOrbitPastLineRenderer.enabled = plotWithLineRenderer;
+        ConfigureRenderers();
+    }
+
+    private void ConfigureRenderers()
+    {
+        bool minimumWidth = plotWithOpenGL && plotWithLineRenderer;
+        oscOrbitFutureLineRenderer.enabled = isActiveAndEnabled && plotWithLineRenderer;
+        oscOrbitPastLineRenderer.enabled = isActiveAndEnabled && plotWithLineRenderer;
+        oscOrbitFutureLineRenderer.ConfigureOrbit(minimumWidth);
+        oscOrbitPastLineRenderer.ConfigureOrbit(minimumWidth);
     }
 
     void OnDisable()
@@ -93,7 +100,6 @@ public class OsculatingOrbitLinePlotter : MonoBehaviour
     {
         if (plotWithLineRenderer)
         {
-            lineRendererToUse.enabled = true;
             lineRendererToUse.startColor = colorToUseStart;
             lineRendererToUse.endColor = colorToUseEnd;
             lineRendererToUse.SetPositionRange(points, start, count);
@@ -110,9 +116,10 @@ public class OsculatingOrbitLinePlotter : MonoBehaviour
         oscOrbitFutureLineRenderer.endWidth = newValue;
         oscOrbitPastLineRenderer.startWidth = newValue;
         oscOrbitPastLineRenderer.endWidth = newValue;
+        ConfigureRenderers();
         if (isSpacecraftLine)
         {
-            truePathOrbitLinePlotter.GetComponent<TruePathLinePlotter>().UpdateLineThickness(newValue);
+            truePathOrbitLinePlotter.UpdateLineThickness(newValue);
         }
     }
 
@@ -120,6 +127,7 @@ public class OsculatingOrbitLinePlotter : MonoBehaviour
     {
         plotWithOpenGL = useOpenGL;
         plotWithLineRenderer = useLineRenderer;
+        ConfigureRenderers();
 
         if (isSpacecraftLine)
         {
@@ -129,10 +137,11 @@ public class OsculatingOrbitLinePlotter : MonoBehaviour
 
     public void OnRenderObject()
     {
-        if (plotWithOpenGL)
+        if (plotWithOpenGL && !plotWithLineRenderer)
         {
             if (Camera.current.CompareTag("MainCamera"))
             {
+                CreateLineMaterial();
                 lineMaterial.SetPass(0);
 
                 GL.PushMatrix();

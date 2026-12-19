@@ -189,6 +189,20 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
     }
 
     [Test]
+    public void DisabledPlottersSuspendAndResumeOsculatingOrbits()
+    {
+        AddFrame();
+        Draw(View.Planet);
+        var plotter = orbit.osculatingOrbitLinePlotter;
+        plotter.UpdateLinePlotters(false, false);
+        updateOrbit();
+        Assert.IsFalse(plotter.enabled);
+        Assert.IsFalse(future.enabled || past.enabled);
+        plotter.UpdateLinePlotters(true, true);
+        Draw(View.Planet);
+    }
+
+    [Test]
     public void SpacecraftViewFollowsProjectedCircleThroughFirstTwoDegrees()
     {
         AddFrame();

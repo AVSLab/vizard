@@ -90,7 +90,7 @@ public class TruePathLinePlotter : MonoBehaviour
         if (isOrbitLine) //Ground track lines dont use the OpenGL call
         {
             //This is to draw the OpenGL true path lines
-            if (VizardGUISettings.TruePathLinesVisible && plotWithOpenGL)
+            if (VizardGUISettings.TruePathLinesVisible && plotWithOpenGL && !plotWithLineRenderers)
             {
                 int count = PointCount;
                 if ((count > 2) && (Camera.current.CompareTag("MainCamera")))
@@ -194,6 +194,7 @@ public class TruePathLinePlotter : MonoBehaviour
             var extraLine = Instantiate(template, truePathLineGroup, false).GetComponent<LineRenderer>();
             extraLine.useWorldSpace = isOrbitLine;
             extraLine.startWidth = extraLine.endWidth = width;
+            if (isOrbitLine) extraLine.ConfigureOrbit(plotWithOpenGL && plotWithLineRenderers);
             truePathLinePieces.Add(extraLine);
         }
     }
@@ -249,6 +250,7 @@ public class TruePathLinePlotter : MonoBehaviour
         {
             line.startWidth = newWidth;
             line.endWidth = newWidth;
+            if (isOrbitLine) line.ConfigureOrbit(plotWithOpenGL && plotWithLineRenderers);
         }
     }
     
@@ -276,7 +278,9 @@ public class TruePathLinePlotter : MonoBehaviour
         plotWithOpenGL = showOpenGLLines;
         if (isOrbitLine)
         {
-            plotWithLineRenderers = showLineRendererLines && VizardGUISettings.TruePathLinesVisible;
+            // The parent GameObject controls orbit visibility independently of the rendering mode.
+            plotWithLineRenderers = showLineRendererLines;
+            foreach (var line in truePathLinePieces) line.ConfigureOrbit(plotWithOpenGL && plotWithLineRenderers);
         }
         else
         {

@@ -87,6 +87,7 @@ public class TruePathOrbitLine : MonoBehaviour
     private void UpdateHistoriesAndPointsToDraw()
     {
         if (!VizardGUISettings.TruePathLinesVisible || MessageList.InBufferLoad) return;
+        if (!truePathLinePlotter.plotWithLineRenderers && !truePathLinePlotter.plotWithOpenGL) return;
 
         // A broadcast can add messages while we draw. Use one range for every array on this line.
         int firstMessage = MessageList.FirstMessageIndexOfPlottedMessages;

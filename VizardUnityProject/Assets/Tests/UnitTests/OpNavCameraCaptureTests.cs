@@ -372,5 +372,37 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
         scene.TryCaptureOpNavImage(1);
         Assert.AreEqual(149, scene.Captured.CurrentTime.FrameNumber);
     }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void SparseOpNavTelemetryRetainsTheLastCameraSetupPerIdUntilRestart(bool explicitUpdate)
+    {
+        CreateCamera();
+        var setup = Instrument(1, 80, 40);
+        setup.UpdateCameraParameters = explicitUpdate;
+        setup.RenderMode = 1;
+        setup.DepthMapClippingPlanes.Add(new[] { 2.0, 250.0 }); // [m]
+        MessageList.AddLiveMessage(new VizMessage { Cameras = { setup } });
+        MessageList.CurrentIndex = 1;
+        controller.ConfigureMainCameraToInstrumentCamera(1);
+        Assert.AreEqual(80, camera.targetTexture.width);
+        MessageList.AddLiveMessage(new VizMessage { Cameras = { Instrument(3, 16, 12) } });
+        MessageList.CurrentIndex = 2;
+        controller.ConfigureMainCameraToInstrumentCamera(1);
+        Assert.AreEqual(80, camera.targetTexture.width);
+        Assert.AreEqual(40, camera.targetTexture.height);
+        Assert.IsTrue(camera.GetComponent<EnableDepthLayer>().enabled);
+        Assert.AreEqual(250 * CelestialBodyStateUtilities.SpacecraftLocalViewScale, camera.farClipPlane, 1e-4);
+
+        MessageList.AddLiveMessage(new VizMessage
+        {
+            Settings = new VizMessage.Types.VizSettingsPb(),
+            Cameras = { Instrument(1, 64, 32), Instrument(3, 16, 12) }
+        });
+        MessageList.AddLiveMessage(new VizMessage());
+        MessageList.CurrentIndex = 4;
+        AssertImage(1, Color.green, 64, 32);
+        AssertImage(3, Color.red, 16, 12);
+    }
 }
 #endif

@@ -79,6 +79,12 @@ public static class CameraMessageUtilities{
 			}
 		}
 		//If can't find a configuration message in the current message, try the first message
+		if (DataManager.InNoDisplayMode)
+		{
+			var latest = MessageList.GetLiveCameraSettings(cameraID);
+			if (latest != null) return latest;
+		}
+
 		foreach (VizMessage.Types.CameraConfig thisConfig in MessageList.FirstMessage.Cameras)
 		{
 			if (thisConfig.CameraID == cameraID){

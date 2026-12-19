@@ -235,7 +235,9 @@ public static class MessageList
             if (setup) liveCameraSettings.Clear();
             foreach (var camera in message.Cameras)
             {
-                if (setup || camera.UpdateCameraParameters)
+                // OpNav applies each supplied definition at capture time. DirectComm
+                // instruments require the explicit update flag between setups.
+                if (setup || DataManager.InNoDisplayMode || camera.UpdateCameraParameters)
                     liveCameraSettings[camera.CameraID] = camera;
             }
             AddMessage(timestepsTotal, message);

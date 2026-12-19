@@ -359,7 +359,7 @@ public class TruePathOrbitLine : MonoBehaviour
                 var frameOrigin = fixedFrame
                     ? MainCameraUtilities.ObjectPositionBSK(indexOfRelativeBody, VizardGUISettings.FixedBodyIsSpacecraft)
                     : new double3(rotatingFramePositions[row, 0], rotatingFramePositions[row, 1], rotatingFramePositions[row, 2]);
-                var target = fixedFrame || CelestialBodyStateUtilities.ViewIsLocal
+                var target = CelestialBodyStateUtilities.ViewIsLocal
                     ? MainCameraUtilities.CameraTargetPositionBSK()
                     : double3.zero;
                 projection.kind = ProjectionKind.Rotated;

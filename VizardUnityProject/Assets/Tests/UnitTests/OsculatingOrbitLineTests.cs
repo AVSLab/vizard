@@ -1073,5 +1073,26 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
             Settings.OsculatingGroundTrackOn = previous;
         }
     }
+
+    [TestCase(1)]
+    [TestCase(2)]
+    public void ChiefRelativeOriginFollowsSpacecraftAcrossViews(int mode)
+    {
+        AddFrame(0.2, earthX: EarthX);
+        var fleet = MessageList.CurrentMessage.Spacecraft;
+        var chief = fleet[0].Clone();
+        chief.Position[1] += 200; // [m]
+        fleet.Add(chief);
+        Settings.ChiefSpacecraftIndex = 1;
+        Settings.SpacecraftRelativeOsculatingOrbits = true;
+        Settings.SpacecraftRelativeOrbitMode = mode;
+        Draw(View.Planet);
+        double local = -Periapsis * 1000.0 / Bodies.LocalPlanetViewScale;
+        Assert.AreEqual(local, future.GetPosition(0).z, 1e-4);
+        Draw(View.SolarSystem);
+        Assert.AreEqual(-fleet[0].Position[0] / Bodies.HelioCenteredViewScale, future.GetPosition(0).z, 1e-5);
+        Draw(View.Planet);
+        Assert.AreEqual(local, future.GetPosition(0).z, 1e-4);
+    }
 }
 #endif

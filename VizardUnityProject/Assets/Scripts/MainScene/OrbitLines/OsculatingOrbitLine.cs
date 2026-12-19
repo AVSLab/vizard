@@ -321,12 +321,11 @@ public class OsculatingOrbitLine : MonoBehaviour
 
 	private double3 OrbitOrigin()
 	{
-		if (plotRelativeOrbitLine)
-			return MainCameraUtilities.ScaledObjectOffset(VizardGUISettings.ChiefSpacecraftIndex, true);
+		int index = plotRelativeOrbitLine ? VizardGUISettings.ChiefSpacecraftIndex : parentBodyIndex;
 		if (CelestialBodyStateUtilities.ViewIsLocal)
-			return MainCameraUtilities.ScaledObjectOffset(parentBodyIndex, false);
+			return MainCameraUtilities.ScaledObjectOffset(index, plotRelativeOrbitLine);
 
-		var p = MainCameraUtilities.ObjectPositionBSK(parentBodyIndex, false);
+		var p = MainCameraUtilities.ObjectPositionBSK(index, plotRelativeOrbitLine);
 		return new double3(p.y, p.z, -p.x) * (1.0 / currentScale);
 	}
 

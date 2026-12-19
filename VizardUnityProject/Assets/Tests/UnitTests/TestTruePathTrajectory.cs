@@ -400,7 +400,10 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         CheckPoint(line1, 5, new Vector3(-2.21054E-07f, 1.655897E-06f, 3.715974E-07f));
         Bodies.ViewIsLocal = false;
         UpdateLines();
-        CheckPoint(line1, 5, new Vector3(-2.21054E-11f, 1.655897E-10f, 3.715974E-11f));
+        var target = MessageList.CurrentMessage.Spacecraft[0].Position;
+        var targetSolar = new Vector3((float)target[1], (float)target[2], (float)-target[0]) /
+                          (float)Bodies.HelioCenteredViewScale;
+        CheckPoint(line1, 5, targetSolar + new Vector3(-2.21054E-11f, 1.655897E-10f, 3.715974E-11f));
         CheckPointCounts(0);
     }
 
@@ -1432,6 +1435,20 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         UpdateLines();
         Assert.AreEqual(new double[] { 1, 0, 0, 0, 1, 0, 0, 0, 1 }, line1.Sample_rotatingFrameDCMs(1));
         CheckLatestLivePoint();
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void FixedPathStaysOnSpacecraftAcrossViews(bool spacecraft)
+    {
+        ConfigureTrajectory(5, 1, true, spacecraft);
+        MessageList.SetNextIndex(167);
+        foreach (bool local in new[] { true, false, true })
+        {
+            Bodies.ViewIsLocal = local;
+            UpdateLines();
+            CheckLatestLivePoint();
+        }
     }
 }
 #endif

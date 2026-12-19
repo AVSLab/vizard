@@ -56,6 +56,22 @@ public class CameraViewImageMethods : MonoBehaviour {
 		transform.GetComponentInParent<RawImage>().texture=cameraRenderTexture;
 	}
 
+	// Output size follows the instrument configuration independently of its preview panel.
+	internal void ResizeOutput(int width, int height)
+	{
+		if (cameraRenderTexture.width == width && cameraRenderTexture.height == height) return;
+		bool bound = sourceCamera.targetTexture == cameraRenderTexture;
+		if (bound) sourceCamera.targetTexture = null;
+		cameraRenderTexture.Release();
+		cameraRenderTexture.width = imageWidth = width;
+		cameraRenderTexture.height = imageHeight = height;
+		cameraRenderTexture.Create();
+		if (bound) sourceCamera.targetTexture = cameraRenderTexture;
+		GetComponent<RectTransform>().sizeDelta = new Vector2(width, height);
+		var panel = GetComponentInParent<InstrumentCameraPanelMethods>(true);
+		if (panel) panel.UpdateOutputDimensions(width, height);
+	}
+
 	public void CommandSourceCamera(){
 		//Assign the textures to their respective cameras
 		sourceCamera.targetTexture=cameraRenderTexture;

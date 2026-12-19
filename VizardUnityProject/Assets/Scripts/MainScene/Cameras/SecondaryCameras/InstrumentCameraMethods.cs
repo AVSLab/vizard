@@ -194,8 +194,12 @@ public class InstrumentCameraMethods : MonoBehaviour {
 
 			myCamera.fieldOfView = fov;
 
+			int previousWidth = reqWidth, previousHeight = reqHeight;
 			reqWidth = Mathf.Clamp((int) thisConfigMessage.Resolution[0], minTextureDimension, maxTextureDimension);
 			reqHeight = Mathf.Clamp((int) thisConfigMessage.Resolution[1], minTextureDimension, maxTextureDimension);
+
+			if (myOutputTexture && (previousWidth != reqWidth || previousHeight != reqHeight))
+				myOutputTexture.GetComponent<CameraViewImageMethods>().ResizeOutput(reqWidth, reqHeight);
 
 			// The scaled parent converts this mount offset from meters into Unity units.
 			cameraPosition = new Vector3((float) thisConfigMessage.CameraPosB[1],
@@ -223,9 +227,14 @@ public class InstrumentCameraMethods : MonoBehaviour {
 			VizardGUISettings.SetSecondaryCameraLayerMask(myCamera, thisConfigMessage.ShowHUDElementsInImage==1);
 			PositionCameraRelativeToSpacecraft(thisConfigMessage.ParentName);
 			
-			if (thisConfigMessage.PostProcessingOn == 1)
+			if (thisConfigMessage.PostProcessingOn == 1 && thisConfigMessage.RenderMode != 1)
 			{
 				ApplyPostProcessingSettings(thisConfigMessage);
+			}
+			else if (postProcessVolume && postProcessVolume.enabled)
+			{
+				postProcessVolume.enabled = false;
+				myCamera.GetComponent<PostProcessLayer>().enabled = false;
 			}
 
 			ApplyDepthModeSettings(thisConfigMessage);
@@ -347,7 +356,8 @@ public class InstrumentCameraMethods : MonoBehaviour {
 		// double ppFocalLength = 14; // [mm] (Optional) Value of -1 to calculate the focal length automatically from the field-of-view value set on the camera, otherwise provide positive non-zero value in range. Valid setting range: 1mm to 300mm. Value of 0 to leave this option off.
 		// int64 ppMaxBlurSize = 15; //(Optional) Convolution kernel size of the bokeh filter, which determines the maximum radius of bokeh. It also affects the performance (the larger the kernel is, the longer the GPU time is required). Depth textures Value of 1 for Small, 2 for Medium, 3 for Large, 4 for Extra Large. Value of 0 to leave this option off.
 
-		GameObject postProcessVolumeObject = VizardGUISettings.PostProcessingMgr.GetPostProcessingVolume(cameraID);
+		GameObject postProcessVolumeObject = postProcessVolume
+			? postProcessVolume.gameObject : VizardGUISettings.PostProcessingMgr.GetPostProcessingVolume(cameraID);
 		if (postProcessVolumeObject != null)
 		{
 			scLocalScaleInUse = (float)CelestialBodyStateUtilities.SpacecraftLocalViewScale;

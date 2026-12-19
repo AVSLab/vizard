@@ -234,5 +234,17 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
             Object.DestroyImmediate(cube);
         }
     }
+
+    [Test]
+    public void SwitchingToUnprocessedCameraDisablesPreviousVolume()
+    {
+        CreateCamera();
+        var volume = root.AddComponent<UnityEngine.Rendering.PostProcessing.PostProcessVolume>();
+        typeof(OpNavMainCameraController).GetField("postProcessVolume",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(controller, volume);
+        MessageList.CurrentMessage.Cameras[1].PostProcessingOn = -1;
+        controller.ConfigureMainCameraToInstrumentCamera(3);
+        Assert.IsFalse(volume.enabled);
+    }
 }
 #endif

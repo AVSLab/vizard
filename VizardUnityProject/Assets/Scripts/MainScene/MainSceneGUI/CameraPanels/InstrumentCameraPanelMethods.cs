@@ -85,11 +85,15 @@ public class InstrumentCameraPanelMethods : MonoBehaviour
 
 		myOutputImage.SetActive(true);
 		myOutputImage.GetComponent<CameraViewImageMethods>().InitializeCameraViewImage(myCamera.GetComponent<Camera>(), false, reqWidth, reqHeight, CameraMessageUtilities.DefaultCameraDepth);
-		outputImageDimensions.text = $"{reqWidth} x {reqHeight}";
+		UpdateOutputDimensions(reqWidth, reqHeight);
 		myOutputImage.SetActive(false);
-		GetComponentInChildren<ResizePanel>().maxSize= new Vector2(reqWidth+10, reqHeight+75);
-
 		ApplyPanelResize(GetComponent<RectTransform>().sizeDelta);
+	}
+
+	internal void UpdateOutputDimensions(int width, int height)
+	{
+		outputImageDimensions.text = $"{width} x {height}";
+		GetComponentInChildren<ResizePanel>(true).maxSize = new Vector2(width + 10, height + 75);
 	}
 
 	private void ClosePanel()

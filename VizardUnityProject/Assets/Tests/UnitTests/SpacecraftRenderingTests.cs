@@ -276,5 +276,47 @@ public class SpacecraftRenderingTests
         Assert.AreEqual(0.4f, camera.nearClipPlane, 1e-5f);
         Assert.AreEqual(400, camera.farClipPlane, 1e-4f);
     }
+
+    private VizMessage.Types.CameraConfig Reconfigure(int width, int height)
+    {
+        return new VizMessage.Types.CameraConfig
+        {
+            CameraID = 1, ParentName = chaser.name, FieldOfView = 50, PostProcessingOn = -1,
+            CameraPosB = { 0, 0, 0 }, CameraDirB = { 0, 0, 0 }, Resolution = { width, height }
+        };
+    }
+
+    [Test]
+    public void ConfigurationResizesOutputAndPreservesPreview()
+    {
+        var camera = Instrument(4);
+        var instrument = camera.GetComponent<InstrumentCameraMethods>();
+        var image = new GameObject("Output", typeof(RectTransform), typeof(UnityEngine.UI.RawImage));
+        image.transform.SetParent(root.transform);
+        instrument.myOutputTexture = image;
+        var view = image.AddComponent<CameraViewImageMethods>();
+        view.InitializeCameraViewImage(camera, false, 32, 32);
+        camera.targetTexture = output;
+        try
+        {
+            instrument.ConfigureInstrumentCamera(Reconfigure(48, 24));
+            Assert.AreEqual(48, view.GetTargetTexture().width);
+            Assert.AreEqual(24, view.GetTargetTexture().height);
+            Assert.AreSame(output, camera.targetTexture);
+            var current = view.GetTargetTexture();
+            instrument.ConfigureInstrumentCamera(Reconfigure(48, 24));
+            Assert.AreSame(current, view.GetTargetTexture());
+        }
+        finally { Object.DestroyImmediate(view.GetTargetTexture()); }
+    }
+
+    [Test]
+    public void ExplicitOffDisablesInstrumentPostProcessing()
+    {
+        var instrument = Instrument(4).GetComponent<InstrumentCameraMethods>();
+        instrument.postProcessVolume = root.AddComponent<UnityEngine.Rendering.PostProcessing.PostProcessVolume>();
+        instrument.ConfigureInstrumentCamera(Reconfigure(32, 32));
+        Assert.IsFalse(instrument.postProcessVolume.enabled);
+    }
 }
 #endif

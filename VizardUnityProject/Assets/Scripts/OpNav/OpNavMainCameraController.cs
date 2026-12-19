@@ -164,7 +164,7 @@ public class OpNavMainCameraController : MonoBehaviour
             transform.localRotation = OrbitVectorMath.ConvertRightHandedMRPtoLeftHandedQuaternion(providedCameraMRP);
 
             //Add post-processing settings, if enabled in current instrument camera settings
-            if (thisConfigMessage.PostProcessingOn == 1)
+            if (thisConfigMessage.PostProcessingOn == 1 && thisConfigMessage.RenderMode != 1)
             {
                 if (postProcessVolume == null)
                 {
@@ -234,6 +234,11 @@ public class OpNavMainCameraController : MonoBehaviour
                         depthOfField.kernelSize.value = KernelSize.Medium;
                     }
                 }
+            }
+            else
+            {
+                if (postProcessVolume) postProcessVolume.enabled = false;
+                if (postProcessLayer) postProcessLayer.enabled = false;
             }
         }
         else

@@ -84,6 +84,19 @@ internal sealed class LiveSceneCompatibility
         }
 
         // CameraMessageUtilities looks up cameras by ID and can reuse first-frame configuration.
+        // Custom geometry is imported once. ModelDictionaryKey can be empty for
+        // both runs even when a different mesh or transform was supplied.
+        if (initial && first.Settings != null)
+        {
+            var original = first.Settings.CustomModels;
+            var incoming = frame.Settings.CustomModels;
+            if (original.Count != incoming.Count)
+                return $"Expected {original.Count} custom models, received {incoming.Count}.";
+            for (int i = 0; i < original.Count; i++)
+                if (!original[i].Equals(incoming[i]))
+                    return $"The custom model at index {i} changed.";
+        }
+
         if (initial && first.Cameras.Count != frame.Cameras.Count)
             return $"Expected {first.Cameras.Count} cameras, received {frame.Cameras.Count}.";
         seenCameras.Clear();

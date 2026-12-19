@@ -287,5 +287,61 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         Assert.IsNull(scene.GetMismatch(next));
         AllocationAssert.NoManagedAllocations(() => scene.GetMismatch(next));
     }
+
+    private static VizMessage CustomScene()
+    {
+        var frame = Frame(2);
+        frame.Settings.CustomModels.Add(new Types.CustomModel
+        {
+            ModelPath = "CUBE", SimBodiesToModify = { "sat0" }, Scale = { 4, 17, 4 },
+            Offset = { 0, 0, 0 }, Rotation = { 0, 0, 0 }
+        });
+        return frame;
+    }
+
+    [TestCase("scale")]
+    [TestCase("path")]
+    [TestCase("assignment")]
+    [TestCase("offset")]
+    [TestCase("rotation")]
+    [TestCase("removed")]
+    public void ReconnectChecksCustomModelsBeforeAppending(string change)
+    {
+        var frame = CustomScene();
+        CheckReply(Send(frame));
+        var update = frame.Clone();
+        update.Settings = null;
+        CheckReply(Send(update));
+        var model = frame.Settings.CustomModels[0];
+        switch (change)
+        {
+            case "scale": model.Scale[1] = 3; break;
+            case "path": model.ModelPath = "SPHERE"; break;
+            case "assignment": model.SimBodiesToModify[0] = "sat1"; break;
+            case "offset": model.Offset[0] = 5; break;
+            case "rotation": model.Rotation[1] = 1; break;
+            case "removed": frame.Settings.CustomModels.Clear(); break;
+        }
+        CheckReply(Send(frame), "custom model");
+        Assert.AreEqual(2, MessageList.TimestepsTotal);
+        CheckReply(Send(CustomScene()));
+    }
+
+    [Test]
+    public void BroadcastUsesFirstAcceptedSettingsForCustomGeometry()
+    {
+        MessageList.SettingsMessageReceived = false;
+        var telemetry = Frame(2);
+        telemetry.Settings = null;
+        Broadcast(telemetry);
+        Broadcast(CustomScene());
+        var different = CustomScene();
+        different.Settings.CustomModels[0].Scale[1] = 3;
+        Broadcast(different);
+        Broadcast(telemetry);
+        Assert.AreEqual(2, MessageList.TimestepsTotal);
+        Broadcast(CustomScene());
+        Assert.AreEqual(3, MessageList.TimestepsTotal);
+    }
 }
 #endif

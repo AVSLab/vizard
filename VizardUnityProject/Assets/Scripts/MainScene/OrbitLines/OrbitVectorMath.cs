@@ -216,30 +216,24 @@ public static class OrbitVectorMath
 		return new Vector3(vec.y, vec.z, -vec.x);
 	}
 
-	public static Quaternion ConvertRightHandedMRPtoLeftHandedQuaternion(double[] rightHandedMRP){
-		//This method for converting MRP to quaternion was taken from the method MRP2EP of Basilisk/SimCode/Utilities/rigidBodyKinematics.c
-		double ps = 1 + Dot(rightHandedMRP, rightHandedMRP);
-		double[] sQtn = new double[4];
+	internal static double3 TransformFromBSKCStoUnity(double3 vec)
+	{
+		return new double3(vec.y, vec.z, -vec.x);
+	}
 
-		// The Basilisk coordinate frame is right-handed with z up. Unity uses a left-handed coordinate frame with y up.
-		// To change to right handed with y up, Basilisk quaternion <x,y,z,w> becomes the intermediate  right-handed frame <y,z,x,w>
-		// To change that intermediate frame to a left-handed frame with y up, x right,z into screen: 
-		// the z component must be made negative leaving us with: <y, z, -x, w >
+	public static Quaternion ConvertRightHandedMRPtoLeftHandedQuaternion(double[] rightHandedMRP)
+	{
+		return ConvertRightHandedMRPtoLeftHandedQuaternion(
+			new double3(rightHandedMRP[0], rightHandedMRP[1], rightHandedMRP[2]));
+	}
 
-		//Here the note above indicates the original ordering of the quaternion, but the final sQtn assignment is final left-handed Unity CS assignment
-		//Calculating the scalar sQtn[3]
-		sQtn [3] = (1 - Dot (rightHandedMRP, rightHandedMRP)) / ps;
-
-		//Calculating the Unity x component (was Basilisk y)
-		sQtn [0] = 2 * -rightHandedMRP[1] / ps;
-
-		//Calculating the Unity y component (was Basilisk z)
-		sQtn [1] = 2 * -rightHandedMRP[2] / ps;
-
-		//Calculating the Unity z component (was Basilisk x, negated)
-		sQtn [2] = 2 * rightHandedMRP[0] / ps;
-
-		return new Quaternion((float)sQtn[0],(float)sQtn[1],(float) sQtn[2],(float) sQtn[3]);
+	internal static Quaternion ConvertRightHandedMRPtoLeftHandedQuaternion(double3 mrp)
+	{
+		// Basilisk MRP2EP, with the axial vector mapped to Unity as (-y, -z, x).
+		double squared = math.lengthsq(mrp);
+		double denominator = 1 + squared;
+		return new Quaternion((float)(-2 * mrp.y / denominator), (float)(-2 * mrp.z / denominator),
+			(float)(2 * mrp.x / denominator), (float)((1 - squared) / denominator));
 	}
 
 	public static Quaternion ConvertRightHandedDCMtoLeftHandedQuaternion(double[,] DCM)
@@ -341,8 +335,7 @@ public static class OrbitVectorMath
 
 	private static double3 UnityPosition(int index, bool spacecraft)
 	{
-		var p = MainCameraUtilities.ObjectPositionBSK(index, spacecraft);
-		return new double3(p.y, p.z, -p.x);
+		return TransformFromBSKCStoUnity(MainCameraUtilities.ObjectPositionBSK(index, spacecraft));
 	}
 
 	internal static (int primary, int nearby) PrimaryBodies(int thisIndex, bool isSpacecraft, bool test = false)

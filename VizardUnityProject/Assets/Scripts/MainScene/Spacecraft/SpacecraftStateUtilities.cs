@@ -120,10 +120,9 @@ public static class SpacecraftStateUtilities{
         {
             return Quaternion.identity;
         }
-        double[] spacecraftMRPBSK = {spacecraft.Rotation[0], spacecraft.Rotation[1], spacecraft.Rotation[2]};
-
-        //Send it off to be converted to a quaternion and into the Unity left handed CS
-        return OrbitVectorMath.ConvertRightHandedMRPtoLeftHandedQuaternion(spacecraftMRPBSK);
+        var rotation = spacecraft.Rotation;
+        return OrbitVectorMath.ConvertRightHandedMRPtoLeftHandedQuaternion(
+            new double3(rotation[0], rotation[1], rotation[2]));
     }
 
 	

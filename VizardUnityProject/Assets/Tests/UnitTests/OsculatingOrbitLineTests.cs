@@ -776,5 +776,103 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         double p = Periapsis * Periapsis * speed * speed / mu; // [km]
         Assert.AreEqual(p * 1000 / Bodies.LocalPlanetViewScale, future.GetPosition(Segments / 4).y, 2e-5);
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RepeatedFramesSkipElementsAndOrbitGeometry(bool paused)
+    {
+        AddFrame(earthX: EarthX);
+        LookAlongOrbit(1);
+        MessageList.PlaybackPaused = paused;
+        Draw(View.Spacecraft);
+        AssertProfilerSamples("Vizard.OsculatingElements", 0, updateOrbit);
+        AssertProfilerSamples("Vizard.RedrawOsculatingOrbit", 0, updateOrbit);
+        AllocationAssert.NoManagedAllocations(updateOrbit);
+
+        // Replace the physical state without advancing the selected playback index.
+        MessageList.CurrentMessage.Spacecraft[0].Velocity[1] *= 1.01;
+        AssertProfilerSamples("Vizard.OsculatingElements", 1, updateOrbit);
+        Assert.AreEqual(0.0201, orbit.GetOrbitalElements()[1], 1e-9);
+        AssertProfilerSamples("Vizard.RedrawOsculatingOrbit", 0, updateOrbit);
+    }
+
+    [Test]
+    public void AdaptiveSamplingTracksCameraAndViewportWithoutRecomputingElements()
+    {
+        AddFrame();
+        LookAlongOrbit(1);
+        Draw(View.Spacecraft);
+        int count = future.positionCount;
+        LookAlongOrbit(-1);
+        AssertProfilerSamples("Vizard.OsculatingElements", 0, updateOrbit);
+        Assert.AreNotEqual(count, future.positionCount);
+        camera.fieldOfView = 35; // [deg]
+        AssertProfilerSamples("Vizard.RedrawOsculatingOrbit", 1, updateOrbit);
+        camera.rect = new Rect(0, 0, 0.5f, 0.5f);
+        AssertProfilerSamples("Vizard.RedrawOsculatingOrbit", 1, updateOrbit);
+        AssertProfilerSamples("Vizard.RedrawOsculatingOrbit", 0, updateOrbit);
+    }
+
+    [Test]
+    public void DeputyReprojectsCachedOffsetsAndReactsToChiefEdits()
+    {
+        SetUpFormation();
+        int quarter = Segments / 4;
+        Vector3 point = future.GetPosition(quarter);
+        Bodies.LocalPlanetViewScale *= 2;
+        AssertProfilerSamples("Vizard.PropagateDeputyOrbit", 0, updateOrbit);
+        Assert.AreEqual(point * 0.5f, future.GetPosition(quarter));
+        AssertProfilerSamples("Vizard.RedrawOsculatingOrbit", 0, updateOrbit);
+        MessageList.CurrentMessage.Spacecraft[1].Velocity[1] *= 1.01;
+        AssertProfilerSamples("Vizard.PropagateDeputyOrbit", 1, updateOrbit);
+        Assert.AreNotEqual(point * 0.5f, future.GetPosition(quarter));
+    }
+
+    [Test]
+    public void ColorAndRendererChangesReuseCurrentOrbitVertices()
+    {
+        AddFrame();
+        Draw(View.Planet);
+        var plotter = orbit.osculatingOrbitLinePlotter;
+        Vector3 last = future.GetPosition(Segments / 2);
+        MessageList.CurrentMessage.Spacecraft[0].OscOrbitLineColor.Add(new[] { 255, 0, 0 });
+        AssertProfilerSamples("Vizard.RedrawOsculatingOrbit", 0, updateOrbit);
+        Assert.AreEqual(1f, future.startColor.r);
+        Assert.AreEqual(0f, future.startColor.g);
+        plotter.UpdateLinePlotters(true, false);
+        updateOrbit();
+        Assert.Zero(future.positionCount);
+        plotter.UpdateLinePlotters(true, true);
+        AssertProfilerSamples("Vizard.RedrawOsculatingOrbit", 0, updateOrbit);
+        Assert.AreEqual(last, future.GetPosition(Segments / 2));
+    }
+
+    [Test]
+    public void HiddenOrbitCatchesUpAfterGroundTrackAdvances()
+    {
+        bool previous = Settings.OsculatingGroundTrackOn;
+        try
+        {
+            AddFrame();
+            Draw(View.Planet);
+            Settings.OsculatingOrbitLinesVisible = false;
+            Settings.OsculatingGroundTrackOn = true;
+            var range = PersistentUserSettings.persistentSettingsFromLastSave.OsculatingGroundTrackRange;
+            range.Add(new[] { -180, 180 }); // [deg]
+            var track = orbit.groundTrackOsculating;
+            track.InitializeGroundTrackLine(0, 0, orbit);
+            AddFrame(anomaly: Math.PI / 2);
+            updateOrbit();
+            Assert.Greater(track.markerSphere.transform.localPosition.x, 0.99f); // [body radii]
+            Settings.OsculatingOrbitLinesVisible = true;
+            AssertProfilerSamples("Vizard.OsculatingElements", 0, updateOrbit);
+            float radius = (float)(Periapsis * 1000 / Bodies.LocalPlanetViewScale);
+            Assert.Less(Vector3.Distance(Vector3.right * radius, future.GetPosition(0)), 1e-5f);
+        }
+        finally
+        {
+            Settings.OsculatingGroundTrackOn = previous;
+        }
+    }
 }
 #endif

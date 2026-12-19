@@ -42,16 +42,30 @@ internal sealed class OsculatingOrbitSampler
     private Matrix4x4 worldToClip;
     private Vector2 halfViewport;
     private int remaining;
+    private bool adaptive;
+    private double3[] basePositions = Array.Empty<double3>(); // [km]
+    private int baseIndex;
+    private bool reuseBase;
+
+    internal bool MatchesView(Camera camera)
+    {
+        if (camera == null) return !adaptive;
+        return adaptive && worldToClip.Equals(camera.projectionMatrix * camera.worldToCameraMatrix) &&
+               halfViewport.x == camera.pixelWidth * 0.5f && halfViewport.y == camera.pixelHeight * 0.5f;
+    }
 
     // The return value splits the plotted line into its past and future portions.
     internal int Sample(double[] elements, double3 parentPosition, double unitsPerKm,
-        double startOffset, double endOffset, int segments, Camera camera)
+        double startOffset, double endOffset, int segments, Camera camera, bool reuseSamples = false)
     {
         geometry = new OrbitalMotion.OrbitGeometry(elements);
         parent = parentPosition;
         scale = unitsPerKm;
         PointCount = 0;
-        remaining = camera == null ? 0 : MaxExtraPoints;
+        adaptive = camera != null;
+        remaining = adaptive ? MaxExtraPoints : 0;
+        baseIndex = 0;
+        reuseBase = reuseSamples;
         if (camera != null)
         {
             worldToClip = camera.projectionMatrix * camera.worldToCameraMatrix;
@@ -76,7 +90,8 @@ internal sealed class OsculatingOrbitSampler
         {
             int minimum = Math.Max(2, segments) + 1;
             if (vertices.Length < minimum) vertices = new Vector3[minimum];
-            vertices[PointCount++] = Position(start);
+            if (basePositions.Length < minimum) basePositions = new double3[minimum];
+            vertices[PointCount++] = BasePosition(start);
             if (start < current && current < end)
             {
                 // Anchor the spacecraft exactly once, without accumulating angular roundoff.
@@ -97,9 +112,16 @@ internal sealed class OsculatingOrbitSampler
         return split;
     }
 
-    private Vector3 Position(double anomaly)
+    // Base samples are independent of the camera. Subdivision points depend on its view.
+    private Vector3 BasePosition(double anomaly)
     {
-        var r = geometry.Position(anomaly);
+        ref var point = ref basePositions[baseIndex++];
+        if (!reuseBase) point = geometry.Position(anomaly);
+        return Project(point);
+    }
+
+    private Vector3 Project(in double3 r)
+    {
         // Subtract the camera target in double precision before converting to Unity coordinates.
         return new Vector3((float)(parent.x + r.y * scale), (float)(parent.y + r.z * scale),
             (float)(parent.z - r.x * scale));
@@ -111,7 +133,9 @@ internal sealed class OsculatingOrbitSampler
         for (int i = 1; i <= count; ++i)
         {
             double right = i == count ? end : start + (end - start) * i / count;
-            AppendSegment(left, vertices[PointCount - 1], right, Position(right), 0);
+            Vector3 point = BasePosition(right);
+            if (adaptive) AppendSegment(left, vertices[PointCount - 1], right, point, 0);
+            else vertices[PointCount++] = point;
             left = right;
         }
     }
@@ -121,7 +145,7 @@ internal sealed class OsculatingOrbitSampler
         if (remaining > 0 && depth < MaxDepth)
         {
             double mid = (a + b) * 0.5;
-            Vector3 midpoint = Position(mid);
+            Vector3 midpoint = Project(geometry.Position(mid));
             if (NeedsSubdivision(start, midpoint, end))
             {
                 --remaining;

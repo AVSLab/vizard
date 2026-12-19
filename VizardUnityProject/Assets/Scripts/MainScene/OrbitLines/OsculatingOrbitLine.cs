@@ -47,9 +47,27 @@ public class OsculatingOrbitLine : MonoBehaviour
 	private Vector3[] relativePoints = System.Array.Empty<Vector3>();
 	private GravityParameter bodyGravity;
 
+	// Replaced live messages can have the same index. Compare physical inputs instead.
+	private (int parent, double mu, double3 position, double3 velocity)? elementState;
+	internal int ElementRevision { get; private set; }
+	private static readonly ProfilerMarker ElementsMarker = new ProfilerMarker("Vizard.OsculatingElements");
+	private static readonly ProfilerMarker RedrawMarker = new ProfilerMarker("Vizard.RedrawOsculatingOrbit");
+	private static readonly ProfilerMarker DeputyMarker = new ProfilerMarker("Vizard.PropagateDeputyOrbit");
+
+	private (int elements, int? chief, int segments, float start, float end) lastSampling;
+	private double3 lastOrigin;
+	private double lastScale;
+	private OrbitLineProjection.DepthProjection lastDepth;
+	private double3[] relativeOffsets = System.Array.Empty<double3>(); // [km]
+	private int lastSplit;
+	private Color lastColor;
+	private bool lastUseRenderer;
+
 	// All deputies draw on the main thread and share one chief and sampling range.
 	// Keep only the most recent trajectory, independent of the camera and deputy.
 	private static ChiefOrbit sharedChief = new ChiefOrbit();
+	// Increment only when the shared samples change, including the first draw after a reset.
+	private static int chiefRevision;
 	private static readonly ProfilerMarker PropagateChiefMarker = new ProfilerMarker("Vizard.PropagateChiefOrbit");
 
 	private sealed class ChiefOrbit
@@ -171,23 +189,55 @@ public class OsculatingOrbitLine : MonoBehaviour
 			osculatingOrbitLinePlotter.enabled = drawThisOrbitLine;
 		if (!drawThisOrbitLine) return;
 
-		if (plotRelativeOrbitLine)
-		{
-			DrawSpacecraftRelativeOrbitLine();
-			PlotOrbit(relativePoints, relativePoints.Length, pastSegmentCount);
-		}
-		else
-		{
-			int split = DrawParentBodyRelativeOrbitLine();
-			PlotOrbit(sampler.Vertices, sampler.PointCount, split);
-		}
+		DrawOrbit();
 	}
 
-	private void PlotOrbit(Vector3[] vertices, int count, int split)
+	private void DrawOrbit()
 	{
-		OrbitLineProjection.ProjectDistantVertices(parentBodyIndex, vertices, count);
-		osculatingOrbitLinePlotter.PlotLine(vertices, split, count);
+		int? chief = null;
+		if (plotRelativeOrbitLine)
+		{
+			CalculateChiefSpacecraftPositionsAndVelocities();
+			chief = chiefRevision;
+		}
+
+		// A hidden orbit can miss several element updates while its ground track stays visible.
+		var sampling = (ElementRevision, chief, segmentCount, pastOrbitDegreeRangeRadians,
+			futureOrbitDegreeRangeRadians);
+		bool resample = lastSampling != sampling;
+		double unitsPerKm = 1000.0 / currentScale;
+		var origin = OrbitLineProjection.ProjectOrigin(parentBodyIndex, OrbitOrigin(), ref unitsPerKm);
+		var depth = OrbitLineProjection.GetDepthProjection(parentBodyIndex);
+		Camera camera = CelestialBodyStateUtilities.ViewIsSpacecraftLocal ? MainCameraUtilities.MainCamera : null;
+		bool redraw = resample || !lastOrigin.Equals(origin) || lastScale != unitsPerKm ||
+		              !lastDepth.Matches(depth) || (!plotRelativeOrbitLine && !sampler.MatchesView(camera));
+		var plotter = osculatingOrbitLinePlotter;
+		if (!redraw && lastColor.Equals(plotter.lineColor) && lastUseRenderer == plotter.plotWithLineRenderer) return;
+
+		if (redraw)
+		{
+			using (RedrawMarker.Auto())
+			{
+				lastSplit = plotRelativeOrbitLine
+					? ProjectDeputyOrbit(origin, unitsPerKm, resample)
+					: sampler.Sample(OE, origin, unitsPerKm, pastOrbitDegreeRangeRadians,
+						futureOrbitDegreeRangeRadians, segmentCount, camera, reuseSamples: !resample);
+				OrbitLineProjection.ProjectDistantVertices(depth, Vertices, PointCount);
+			}
+			lastSampling = sampling;
+			lastOrigin = origin;
+			lastScale = unitsPerKm;
+			lastDepth = depth;
+		}
+
+		// Switching back from GL-only mode needs an upload even if the vertices did not change.
+		plotter.PlotLine(Vertices, lastSplit, PointCount);
+		lastColor = plotter.lineColor;
+		lastUseRenderer = plotter.plotWithLineRenderer;
 	}
+
+	private Vector3[] Vertices => plotRelativeOrbitLine ? relativePoints : sampler.Vertices;
+	private int PointCount => plotRelativeOrbitLine ? relativePoints.Length : sampler.PointCount;
 
 	private void SetOrbitLineVisibility(){
 		if (isSpacecraft)
@@ -238,7 +288,12 @@ public class OsculatingOrbitLine : MonoBehaviour
 		}
 
 		RelativeState(bodyIndex, isSpacecraft, parentBodyIndex, out var position, out var velocity);
-		OrbitalMotion.WriteElements(parentBodyMu, position, velocity, OE);
+		if (elementState is { } state && state.parent == parentBodyIndex && state.mu == parentBodyMu &&
+		    state.position.Equals(position) && state.velocity.Equals(velocity)) return;
+
+		using (ElementsMarker.Auto()) OrbitalMotion.WriteElements(parentBodyMu, position, velocity, OE);
+		elementState = (parentBodyIndex, parentBodyMu, position, velocity);
+		ElementRevision++;
 	}
 
 	private static void RelativeState(int index, bool spacecraft, int parentIndex,
@@ -253,23 +308,15 @@ public class OsculatingOrbitLine : MonoBehaviour
 		velocity = new double3(v[0] - parentV[0], v[1] - parentV[1], v[2] - parentV[2]) / 1000.0;
 	}
 
-	private int DrawParentBodyRelativeOrbitLine()
+	private double3 OrbitOrigin()
 	{
-		double3 parent;
+		if (plotRelativeOrbitLine)
+			return MainCameraUtilities.ScaledObjectOffset(VizardGUISettings.ChiefSpacecraftIndex, true);
 		if (CelestialBodyStateUtilities.ViewIsLocal)
-		{
-			parent = MainCameraUtilities.ScaledObjectOffset(parentBodyIndex, false);
-		}
-		else
-		{
-			var p = MainCameraUtilities.ObjectPositionBSK(parentBodyIndex, false);
-			parent = new double3(p.y, p.z, -p.x) * (1.0 / currentScale);
-		}
-		double unitsPerKm = 1000.0 / currentScale;
-		parent = OrbitLineProjection.ProjectOrigin(parentBodyIndex, parent, ref unitsPerKm);
-		Camera camera = CelestialBodyStateUtilities.ViewIsSpacecraftLocal ? MainCameraUtilities.MainCamera : null;
-		return sampler.Sample(OE, parent, unitsPerKm, pastOrbitDegreeRangeRadians, futureOrbitDegreeRangeRadians,
-			segmentCount, camera);
+			return MainCameraUtilities.ScaledObjectOffset(parentBodyIndex, false);
+
+		var p = MainCameraUtilities.ObjectPositionBSK(parentBodyIndex, false);
+		return new double3(p.y, p.z, -p.x) * (1.0 / currentScale);
 	}
 
 	public bool CalculateChiefSpacecraftPositionsAndVelocities()
@@ -303,6 +350,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 			}
 			PropagateChiefOrbit(mu, hill);
 		}
+		chiefRevision++;
 		sharedChief.sampling = sampling;
 		sharedChief.state = (chiefIndex, parent, mu, position, velocity, hill);
 		return true;
@@ -412,19 +460,35 @@ public class OsculatingOrbitLine : MonoBehaviour
 		}
 	}
 
-	private void DrawSpacecraftRelativeOrbitLine()
+	// A change of origin or scale only needs a fresh projection. Keep offsets in
+	// double precision so repeated zooms cannot compound rounding or depth remapping.
+	private int ProjectDeputyOrbit(double3 origin, double unitsPerKm, bool resample)
 	{
-		CalculateChiefSpacecraftPositionsAndVelocities();
+		if (resample)
+		{
+			using (DeputyMarker.Auto()) PropagateDeputyOrbit();
+		}
+		for (int i = 0; i < relativeOffsets.Length; i++)
+		{
+			ref readonly var offset = ref relativeOffsets[i];
+			relativePoints[i] = new Vector3(
+				(float)(origin.x + offset.y * unitsPerKm),
+				(float)(origin.y + offset.z * unitsPerKm),
+				(float)(origin.z - offset.x * unitsPerKm));
+		}
+		return pastSegmentCount;
+	}
+
+	private void PropagateDeputyOrbit()
+	{
 		var chiefSamples = sharedChief.samples;
 		var initialToInertial = sharedChief.initialToInertial;
 		if (relativePoints.Length != chiefSamples.Length)
 		{
 			relativePoints = new Vector3[chiefSamples.Length];
+			relativeOffsets = new double3[chiefSamples.Length];
 		}
 
-		var chiefPosition = MainCameraUtilities.ScaledObjectOffset(VizardGUISettings.ChiefSpacecraftIndex, true);
-		double unitsPerKm = 1000.0 / currentScale;
-		chiefPosition = OrbitLineProjection.ProjectOrigin(parentBodyIndex, chiefPosition, ref unitsPerKm);
 		var deputy = new OrbitalMotion.OrbitGeometry(OE);
 
 		double aCubedOverMuSqrtd;
@@ -478,11 +542,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 			// Express the deputy offset in the instantaneous chief frame, then
 			// place it in the orientation that frame has at the current time.
 			var relative = math.mul(chief.frame, deputy.Position(CTA) - chief.position);
-			var offset = math.mul(initialToInertial, relative);
-			relativePoints[i] = new Vector3(
-				(float)(chiefPosition.x + offset.y * unitsPerKm),
-				(float)(chiefPosition.y + offset.z * unitsPerKm),
-				(float)(chiefPosition.z - offset.x * unitsPerKm));
+			relativeOffsets[i] = math.mul(initialToInertial, relative);
 		}
 	}
 

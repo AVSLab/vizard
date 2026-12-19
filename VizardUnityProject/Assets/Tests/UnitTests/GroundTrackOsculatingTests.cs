@@ -688,5 +688,60 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         Assert.AreEqual(Color.red, line.startColor);
         CheckQuarterOrbit(rotating ? 3 * Math.PI / 8 : Math.PI / 2);
     }
+
+    [Test]
+    public void PausedTrackFollowsZoomAndStyleWithoutRebuildingVertices()
+    {
+        AddFrame();
+        AddFrame(meanMotion * SampleInterval / 4);
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        MessageList.PlaybackPaused = true;
+        Draw();
+        earth.transform.localScale = 10 * Vector3.one; // [Unity units]
+        earth.transform.position = Vector3.right; // [Unity units]
+        track.UpdateMarkerAndLineRendererLineThickness(0.25f); // [Unity units]
+        MessageList.CurrentMessage.Spacecraft[0].GroundTrackLineColor.Add(new[] { 255, 0, 0, 255 });
+        AssertProfilerSamples("Vizard.RedrawOsculatingGroundTrack", 0, () => Draw(trackFirst: true));
+        CheckTrack();
+        Assert.AreEqual(earth.transform.localScale, line.transform.localScale);
+        Assert.AreEqual(earth.transform.position, line.transform.position);
+        Assert.AreEqual(Color.red, line.startColor);
+        Assert.AreEqual(0.25f, line.startWidth);
+        AssertProfilerSamples("Vizard.RedrawOsculatingGroundTrack", 1, () => ChangeGroundTrackRange(-90, 90));
+        Assert.AreEqual(Segments / 2 + 1, line.positionCount);
+    }
+
+    [Test]
+    public void NewLiveAttitudeUpdatesTrackAtHeldPlaybackIndex()
+    {
+        AddFrame();
+        AddFrame();
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        MessageList.PlaybackPaused = false;
+        Draw();
+        CheckQuarterOrbit(Math.PI / 2);
+        AddFrame(2 * meanMotion * SampleInterval / 4);
+        MessageList.SetNextIndex(1);
+        Draw();
+        CheckQuarterOrbit(3 * Math.PI / 8);
+        AssertProfilerSamples("Vizard.RedrawOsculatingGroundTrack", 0, () => Draw());
+    }
+
+    [Test]
+    public void EditedSpacecraftAtSameIndexMovesTrackAndMarker()
+    {
+        AddFrame();
+        AddFrame();
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        MessageList.PlaybackPaused = false;
+        Draw();
+        var craft = MessageList.CurrentMessage.Spacecraft[0];
+        (craft.Position[0], craft.Position[1]) = (-craft.Position[1], craft.Position[0]);
+        (craft.Velocity[0], craft.Velocity[1]) = (-craft.Velocity[1], craft.Velocity[0]);
+        Draw();
+        CheckTrack();
+        CheckQuarterOrbit(Math.PI / 2);
+        AssertProfilerSamples("Vizard.RedrawOsculatingGroundTrack", 0, () => Draw());
+    }
 }
 #endif

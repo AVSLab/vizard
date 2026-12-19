@@ -20,6 +20,7 @@
 using System;
 using Unity.Mathematics;
 using UnityEngine;
+using Unity.Profiling;
 using VizProtobufferMessage;
 /// <summary>
 /// Calculates the instantaneous osculating orbit
@@ -62,6 +63,11 @@ public class GroundTrackOsculating : MonoBehaviour
     private int visibleHistoryUpdateCount = -1;
     private const double Deg2Rad = Math.PI / 180.0;
 
+    private static readonly ProfilerMarker RedrawMarker = new ProfilerMarker("Vizard.RedrawOsculatingGroundTrack");
+    private int lastElementRevision;
+    private int lastAvailable = -1;
+    private double3x3 lastAttitude;
+    private Color? lastColor;
     private bool forceGroundTrackUpdate;
     
 
@@ -86,8 +92,6 @@ public class GroundTrackOsculating : MonoBehaviour
 
 	    // Camera motion can reproject the body even when the simulation sample is unchanged.
 	    MatchParentTransform();
-	    // Keep paused redraws tied to physics ticks even at high render rates.
-	    if (MessageList.PlaybackPaused) forceGroundTrackUpdate = true;
     }
 
     private void MatchParentTransform()
@@ -117,16 +121,8 @@ public class GroundTrackOsculating : MonoBehaviour
 	    {
 		    UpdateOrbitLineSegmentCountAndGroundTrackRange();
 	    }
-	    if (lastIndex == MessageList.CurrentIndex && !forceGroundTrackUpdate) return;
-
-	    UpdateGroundTrack();
-	    forceGroundTrackUpdate = false;
-    }
-
-    private void UpdateGroundTrack()
-    {
-	    lastIndex = MessageList.CurrentIndex;
-	    if (oscOrbitLine.parentBodyIndex != parentBodyIndex)
+	    if (oscOrbitLine.parentBodyIndex != parentBodyIndex ||
+	        parentBody != CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex))
 	    {
 		    parentBodyIndex = oscOrbitLine.parentBodyIndex;
 		    SetParentBody();
@@ -135,7 +131,32 @@ public class GroundTrackOsculating : MonoBehaviour
 
 	    UpdateColor();
 
-	    UpdateParentAngularVelocity();
+	    // Even at the same index an arriving live sample can supply the next distinct
+	    // attitude. Recheck the rate without rebuilding the arc if the rate is unchanged.
+	    int available = MessageList.LastMessageIndexOfPlottedMessages;
+	    var attitude = OrbitVectorMath.ReadMatrix(MessageList.CurrentMessage.CelestialBodies[parentBodyIndex].Rotation);
+	    bool newIndex = lastIndex != MessageList.CurrentIndex;
+	    bool attitudeChanged = !lastAttitude.Equals(attitude);
+	    if (attitudeChanged && !newIndex) ResetRotationHistory();
+	    var previousRate = parentAngularVelocity;
+	    if (newIndex || attitudeChanged || lastAvailable != available || forceGroundTrackUpdate)
+	    {
+		    lastIndex = MessageList.CurrentIndex;
+		    lastAvailable = available;
+		    lastAttitude = attitude;
+		    UpdateParentAngularVelocity();
+	    }
+
+	    if (!forceGroundTrackUpdate && lastElementRevision == oscOrbitLine.ElementRevision &&
+	        !attitudeChanged && Nullable.Equals(previousRate, parentAngularVelocity)) return;
+
+	    using (RedrawMarker.Auto()) UpdateGroundTrack();
+	    lastElementRevision = oscOrbitLine.ElementRevision;
+	    forceGroundTrackUpdate = false;
+    }
+
+    private void UpdateGroundTrack()
+    {
 	    if (!TrySampleOrbit(out int currentTAIndex))
 	    {
 		    // The requested arc lies entirely beyond the open orbit's display limits.
@@ -156,6 +177,7 @@ public class GroundTrackOsculating : MonoBehaviour
     {
 	    parentBody = CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex);
 	    parentBodyMu = CelestialBodyStateUtilities.GetMu(parentBody.name);
+	    forceGroundTrackUpdate = true;
 	    ResetRotationHistory();
     }
 
@@ -170,6 +192,8 @@ public class GroundTrackOsculating : MonoBehaviour
     {
 	    Color newColor = VizardGUISettings.CreateColorFromIntArray(MessageList.CurrentMessage
 		    .Spacecraft[spacecraftIndex].GroundTrackLineColor);
+	    if (lastColor is { } color && color.Equals(newColor)) return;
+	    lastColor = newColor;
 	    groundTrackLine.startColor = newColor;
 	    groundTrackLine.endColor = newColor;
     }
@@ -395,13 +419,11 @@ public class GroundTrackOsculating : MonoBehaviour
 
 	    if (parentAngularVelocity is double3 rate)
 	    {
-		    var attitude = MessageList.CurrentMessage.CelestialBodies[parentBodyIndex].Rotation;
-		    var current = OrbitVectorMath.ReadMatrix(attitude);
-		    var transpose = math.transpose(current);
+		    var transpose = math.transpose(lastAttitude);
 		    for (int i = 0; i < groundTrackPoints.Length; i++)
 		    {
 			    var rotation = rate * (timesOfFlight[i] - currentTimeOfFlight);
-			    var future = math.mul(OrbitalMotion.PRV2DCM(rotation, out _), current);
+			    var future = math.mul(OrbitalMotion.PRV2DCM(rotation, out _), lastAttitude);
 			    var point = oscOrbitPoints[i];
 			    var fixedPosition = math.mul(future, new double3(point.x, point.y, point.z));
 			    var position = math.mul(transpose, fixedPosition);
@@ -430,6 +452,7 @@ public class GroundTrackOsculating : MonoBehaviour
 
     public void UpdateOrbitLineSegmentCountAndGroundTrackRange()
     {
+	    var previous = (segmentsPer360, pastOrbitDegreeRange, futureOrbitDegreeRange);
 	    segmentsPer360 = PersistentUserSettings.persistentSettingsFromLastSave.OrbitLineSegments;
 	    if (PersistentUserSettings.persistentSettingsFromLastSave.OsculatingGroundTrackRange.Count >= 2)
 	    {
@@ -459,7 +482,8 @@ public class GroundTrackOsculating : MonoBehaviour
 		    segmentCount = pastSegmentCount + futureSegmentCount;
 	    }
 
-	    forceGroundTrackUpdate = true;
+	    if (previous != (segmentsPer360, pastOrbitDegreeRange, futureOrbitDegreeRange))
+		    forceGroundTrackUpdate = true;
     }
     
 
@@ -481,7 +505,5 @@ public class GroundTrackOsculating : MonoBehaviour
 		markerSphere.transform.localScale = (CelestialBodyStateUtilities.ViewIsLocal?(CelestialBodyStateUtilities.ViewIsSpacecraftLocal?scMarkerScale:planetMarkerScale):helioMarkerScale)*Vector3.one;
 		groundTrackLine.startWidth = newValue;
 		groundTrackLine.endWidth = newValue;
-
-		forceGroundTrackUpdate = true;
 	}
 }

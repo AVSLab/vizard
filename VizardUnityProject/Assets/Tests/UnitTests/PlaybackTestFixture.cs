@@ -51,5 +51,25 @@ public abstract class PlaybackTestFixture
         LoadRecording("orbitVectorMathTestFile.bin", FullBufferSize);
         Assert.AreEqual(951, MessageList.TimestepsTotal);
     }
+
+    // Count work on the Unity thread without making tests depend on machine speed.
+    protected static void AssertProfilerSamples(string marker, int expected, System.Action update)
+    {
+        var recorder = UnityEngine.Profiling.Recorder.Get(marker);
+        Assert.IsTrue(recorder.isValid, marker);
+        recorder.enabled = false;
+        recorder.FilterToCurrentThread();
+        try
+        {
+            recorder.enabled = true;
+            update();
+        }
+        finally
+        {
+            recorder.enabled = false;
+            recorder.CollectFromAllThreads();
+        }
+        Assert.AreEqual(expected, recorder.sampleBlockCount, marker);
+    }
 }
 #endif

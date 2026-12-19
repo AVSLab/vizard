@@ -19,6 +19,7 @@
 using System.Collections.Generic;
 using Unity.Mathematics;
 using UnityEngine;
+using Unity.Profiling;
 
 /// <summary>
 ///  Assembles and maintains position history for scenario object
@@ -35,6 +36,7 @@ public class TruePathOrbitLine : MonoBehaviour
 
     private int lastFrameTruePathLineMode;
     private int lastFrameSpacecraftRelMode;
+    private bool lastFixedBodyIsSpacecraft;
     private int visibleHistoryUpdateCount = -1; //Tracks message buffer updates
     private int relativeTruePathChangeCount = -1; //Tracks changes in true path trajectory settings
 
@@ -72,6 +74,7 @@ public class TruePathOrbitLine : MonoBehaviour
         relativeTruePathChangeCount = VizardGUISettings.RelativeTruePathChangeCount;
         lastFrameTruePathLineMode = VizardGUISettings.TruePathLineMode;
         lastFrameSpacecraftRelMode = VizardGUISettings.SpacecraftRelativeOrbitMode;
+        lastFixedBodyIsSpacecraft = VizardGUISettings.FixedBodyIsSpacecraft;
     }
 
     void FixedUpdate()
@@ -94,6 +97,8 @@ public class TruePathOrbitLine : MonoBehaviour
                            lastFrameTruePathLineMode != VizardGUISettings.TruePathLineMode ||
                            (VizardGUISettings.TruePathLineMode == 2 &&
                             indexOfRelativeSpacecraft != VizardGUISettings.ChiefSpacecraftIndex) ||
+                           (VizardGUISettings.TruePathLineMode == 5 &&
+                            lastFixedBodyIsSpacecraft != VizardGUISettings.FixedBodyIsSpacecraft) ||
                            relativeTruePathChangeCount != VizardGUISettings.RelativeTruePathChangeCount ||
                            lastFrameSpacecraftRelMode != VizardGUISettings.SpacecraftRelativeOrbitMode;
 
@@ -110,6 +115,8 @@ public class TruePathOrbitLine : MonoBehaviour
             indexOfRelativeBody = referenceBody;
             // Reuse transformed samples only while the reference frame stays the same.
             BuildRelativePositionHistory(firstMessage, rebuild || changeFrame ? 0 : previousCount);
+            // Replaced buffers can have exactly the same length, origin and rotation.
+            lastProjection = default;
         }
 
         UpdateAllCounters();
@@ -255,139 +262,157 @@ public class TruePathOrbitLine : MonoBehaviour
         }
     }
 
+    // Compare the inputs actually used to write the vertices. Playback can advance without
+    // changing a trajectory, and the camera or projected parent can move while paused.
+    private enum ProjectionKind
+    {
+        None, Hidden, SolarInertial, LocalInertial, Rotated, LocalRelative, SolarRelative, SpacecraftRelative
+    }
+
+    private struct Projection
+    {
+        public ProjectionKind kind;
+        public double scale;
+        public double3 origin;
+        public double3 offset;
+        public double3x3 rotation;
+        public Vector3 center;
+        public int anchorRow;
+        public Vector3 anchor;
+        public OrbitLineProjection.DepthProjection depth;
+
+        public bool Matches(in Projection other)
+        {
+            // Unity's Vector3 == uses a tolerance that can hide small but visible changes.
+            return kind == other.kind && scale == other.scale && origin.Equals(other.origin) &&
+                   offset.Equals(other.offset) && rotation.Equals(other.rotation) && center.Equals(other.center) &&
+                   anchorRow == other.anchorRow && anchor.Equals(other.anchor) && depth.Matches(other.depth);
+        }
+    }
+
+    private Projection lastProjection;
+    private bool uploadPending;
+    private static readonly ProfilerMarker RedrawMarker = new ProfilerMarker("Vizard.RedrawActualOrbit");
+
     private void UpdatePointsToDraw()
     {
-        // The reference spacecraft has no visible trajectory in its own frame.
-        bool hidden = (lastFrameTruePathLineMode == 2 && indexOfRelativeSpacecraft == SpacecraftIndex) ||
-                      (lastFrameTruePathLineMode == 5 && VizardGUISettings.FixedBodyIsSpacecraft &&
-                       indexOfRelativeBody == SpacecraftIndex);
-        if (hidden)
-        {
-            truePathLinePlotter.pointsToDrawOnscreen = System.Array.Empty<Vector3>();
-            truePathLinePlotter.PlotPointsTruePathLineRenderers();
-            return;
-        }
-
         int count = mySpacecraftPositionHistoryBSK.GetLength(0);
-        if (truePathLinePlotter.pointsToDrawOnscreen.Length != count)
+        if (!TryGetProjection(count, out var projection)) return;
+
+        bool changed = !lastProjection.Matches(projection);
+        bool useRenderer = truePathLinePlotter.plotWithLineRenderers;
+        bool needsUpload = useRenderer && uploadPending;
+        if (!changed && !needsUpload) return;
+
+        using (RedrawMarker.Auto())
         {
-            truePathLinePlotter.pointsToDrawOnscreen = new Vector3[count];
+            if (changed)
+            {
+                if (projection.kind == ProjectionKind.Hidden) count = 0;
+                if (truePathLinePlotter.pointsToDrawOnscreen.Length != count)
+                {
+                    truePathLinePlotter.pointsToDrawOnscreen = count == 0
+                        ? System.Array.Empty<Vector3>() : new Vector3[count];
+                }
+                ProjectPoints(projection, truePathLinePlotter.pointsToDrawOnscreen);
+                lastProjection = projection;
+                uploadPending = true;
+            }
+
+            // OpenGL reads the retained points directly. Catch up once if LineRenderers were off.
+            if (useRenderer)
+            {
+                truePathLinePlotter.PlotPointsTruePathLineRenderers();
+                uploadPending = false;
+            }
+        }
+    }
+
+    private bool TryGetProjection(int count, out Projection projection)
+    {
+        projection = new Projection { anchorRow = -1 };
+        // The reference spacecraft has no visible trajectory in its own frame.
+        if (count == 0 || (lastFrameTruePathLineMode == 2 && indexOfRelativeSpacecraft == SpacecraftIndex) ||
+            (lastFrameTruePathLineMode == 5 && VizardGUISettings.FixedBodyIsSpacecraft &&
+             indexOfRelativeBody == SpacecraftIndex))
+        {
+            projection.kind = ProjectionKind.Hidden;
+            return true;
         }
 
+        int row = MessageList.CurrentIndex - MessageList.FirstMessageIndexOfPlottedMessages;
+        if (lastFrameTruePathLineMode != 1 && (row < 0 || row >= count)) return false;
+
+        double scale = CelestialBodyStateUtilities.GetCurrentScale();
+        projection.scale = CelestialBodyStateUtilities.ViewIsSpacecraftLocal ? scale : 1 / scale;
         switch (lastFrameTruePathLineMode)
         {
             case 1:
-                CalculateInertialPoints();
+                if (!CelestialBodyStateUtilities.ViewIsLocal)
+                {
+                    projection.kind = ProjectionKind.SolarInertial;
+                    return true;
+                }
+                projection.kind = ProjectionKind.LocalInertial;
+                projection.offset = MainCameraUtilities.CameraTargetPositionBSK();
                 break;
             case 2 when lastFrameSpacecraftRelMode == 3:
             case 3:
-                CalculateBodyRelativePoints();
-                break;
+                GetRelativeProjection(row, ref projection);
+                return true;
             case 2:
             case 4:
-                CalculateFramePoints(relativeToRotatingFrameBodyPositionsBSK, rotatingFrameDCMs, false);
-                break;
             case 5:
-                CalculateFramePoints(scRelativeToFixedBodyPositionsFixedBSK, fixedFrameDCMs, true);
+                // Fixed frames use the live reference body. Rotating frames use the plotted origin history.
+                bool fixedFrame = lastFrameTruePathLineMode == 5;
+                var frameOrigin = fixedFrame
+                    ? MainCameraUtilities.ObjectPositionBSK(indexOfRelativeBody, VizardGUISettings.FixedBodyIsSpacecraft)
+                    : new double3(rotatingFramePositions[row, 0], rotatingFramePositions[row, 1], rotatingFramePositions[row, 2]);
+                var target = fixedFrame || CelestialBodyStateUtilities.ViewIsLocal
+                    ? MainCameraUtilities.CameraTargetPositionBSK()
+                    : double3.zero;
+                projection.kind = ProjectionKind.Rotated;
+                projection.offset = frameOrigin - target;
+                projection.rotation = OrbitVectorMath.FrameToInertial(fixedFrame ? fixedFrameDCMs : rotatingFrameDCMs, row);
                 break;
+            default:
+                return false;
         }
-        truePathLinePlotter.PlotPointsTruePathLineRenderers();
-    }
 
-    private double3 ProjectCameraTarget(ref double unitsPerMeter, out int parentBodyIndex)
-    {
-        parentBodyIndex = SpacecraftObject.GetComponent<SpacecraftController>().spacecraftParentBodyIndex;
-        return OrbitLineProjection.ProjectOrigin(parentBodyIndex, double3.zero, ref unitsPerMeter);
-    }
-
-    private void CalculateInertialPoints()
-    {
-        double scale = CelestialBodyStateUtilities.GetCurrentScale();
-        if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal) scale = 1 / scale;
-        var points = truePathLinePlotter.pointsToDrawOnscreen;
-        var positions = mySpacecraftPositionHistoryBSK;
-        if (!CelestialBodyStateUtilities.ViewIsLocal)
+        if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
         {
-            for (int i = 0; i < points.Length; i++)
-            {
-                points[i] = new Vector3((float)(scale * positions[i, 1]), (float)(scale * positions[i, 2]),
-                    (float)(-scale * positions[i, 0]));
-            }
-            return;
+            int parent = SpacecraftObject.GetComponent<SpacecraftController>().spacecraftParentBodyIndex;
+            projection.origin = OrbitLineProjection.ProjectOrigin(parent, double3.zero, ref projection.scale);
+            projection.depth = OrbitLineProjection.GetDepthProjection(parent);
         }
-
-        var origin = ProjectCameraTarget(ref scale, out int parentBodyIndex);
-        var target = MainCameraUtilities.CameraTargetPositionBSK();
-        for (int i = 0; i < points.Length; i++)
-        {
-            // Subtract in double precision before converting Basilisk axes to Unity (y, z, -x).
-            points[i] = new Vector3(
-                (float)(origin.x + scale * (positions[i, 1] - target.y)),
-                (float)(origin.y + scale * (positions[i, 2] - target.z)),
-                (float)(origin.z - scale * (positions[i, 0] - target.x)));
-        }
-        OrbitLineProjection.ProjectDistantVertices(parentBodyIndex, points);
+        return true;
     }
 
-    private void CalculateFramePoints(double[,] positions, double[,] rotations, bool fixedFrame)
+    private void GetRelativeProjection(int row, ref Projection projection)
     {
-        int row = MessageList.CurrentIndex - MessageList.FirstMessageIndexOfPlottedMessages;
-        var points = truePathLinePlotter.pointsToDrawOnscreen;
-        if (row < 0 || row >= points.Length) return;
-
-        double scale = CelestialBodyStateUtilities.GetCurrentScale();
-        if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal) scale = 1 / scale;
-
-        // Fixed frames use the live reference body. Rotating frames use the plotted origin history.
-        var frameOrigin = fixedFrame
-            ? MainCameraUtilities.ObjectPositionBSK(indexOfRelativeBody, VizardGUISettings.FixedBodyIsSpacecraft)
-            : new double3(rotatingFramePositions[row, 0], rotatingFramePositions[row, 1], rotatingFramePositions[row, 2]);
-        var target = fixedFrame || CelestialBodyStateUtilities.ViewIsLocal
-            ? MainCameraUtilities.CameraTargetPositionBSK()
-            : double3.zero;
-        var offset = frameOrigin - target;
-        var origin = ProjectCameraTarget(ref scale, out int parentBodyIndex);
-        var toInertial = OrbitVectorMath.FrameToInertial(rotations, row);
-        for (int i = 0; i < points.Length; i++)
-        {
-            var inertial = OrbitVectorMath.InertialPosition(in toInertial, positions, i);
-            points[i] = new Vector3(
-                (float)(origin.x + (inertial.y + offset.y) * scale),
-                (float)(origin.y + (inertial.z + offset.z) * scale),
-                (float)(origin.z - (inertial.x + offset.x) * scale));
-        }
-        OrbitLineProjection.ProjectDistantVertices(parentBodyIndex, points);
-    }
-
-    private void CalculateBodyRelativePoints()
-    {
-        int row = MessageList.CurrentIndex - MessageList.FirstMessageIndexOfPlottedMessages;
-        var points = truePathLinePlotter.pointsToDrawOnscreen;
-        if (row < 0 || row >= points.Length) return;
-
         bool spacecraft = lastFrameTruePathLineMode == 2;
         int index = spacecraft ? indexOfRelativeSpacecraft : indexOfRelativeBody;
-        var offsets = relativeToBodyPositionsUnity;
-        double scale = CelestialBodyStateUtilities.GetCurrentScale();
         if (CelestialBodyStateUtilities.ViewIsLocal && !CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
         {
-            WriteRelativePoints(MainCameraUtilities.ScaledObjectOffset(index, spacecraft), 1 / scale);
+            projection.kind = ProjectionKind.LocalRelative;
+            projection.origin = MainCameraUtilities.ScaledObjectOffset(index, spacecraft);
             return;
         }
 
         if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
         {
+            projection.anchorRow = row;
+            projection.anchor = SpacecraftObject.transform.position;
             int parentIndex = SpacecraftObject.GetComponent<SpacecraftController>().spacecraftParentBodyIndex;
             var parent = CelestialBodyStateUtilities.GetCelestialBodyObject(parentIndex);
             if (OrbitLineProjection.ParentProjectionRatio(parentIndex, parent) > 1)
             {
                 // A nearby chief and a distant arc can lie on opposite sides of the wall.
                 // Reconstruct the line from the physical reference before projecting it once.
+                projection.kind = ProjectionKind.LocalRelative;
                 var origin = MainCameraUtilities.ScaledObjectOffset(index, spacecraft);
-                origin = OrbitLineProjection.ProjectOrigin(parentIndex, origin, ref scale);
-                WriteRelativePoints(origin, scale);
-                OrbitLineProjection.ProjectDistantVertices(parentIndex, points);
-                points[row] = SpacecraftObject.transform.position;
+                projection.origin = OrbitLineProjection.ProjectOrigin(parentIndex, origin, ref projection.scale);
+                projection.depth = OrbitLineProjection.GetDepthProjection(parentIndex);
                 return;
             }
         }
@@ -395,42 +420,91 @@ public class TruePathOrbitLine : MonoBehaviour
         var body = spacecraft
             ? SpacecraftStateUtilities.GetSpacecraftObject(index)
             : CelestialBodyStateUtilities.GetCelestialBodyObject(index);
-        Vector3 center = body.transform.position;
+        projection.center = body.transform.position;
+        projection.kind = ProjectionKind.SolarRelative;
         if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
         {
             double ratio = spacecraft
                 ? body.GetComponent<SpacecraftController>().GetRatioProjectionToTrueDistanceFromCam()
                 : OrbitLineProjection.ParentProjectionRatio(index, body);
-            float factor = (float)ratio * (float)scale;
-            for (int i = 0; i < points.Length; i++)
-            {
-                var offset = new Vector3((float)offsets[i, 0], (float)offsets[i, 1], (float)offsets[i, 2]);
-                points[i] = center + offset * factor;
-            }
-            points[row] = SpacecraftObject.transform.position;
-        }
-        else
-        {
-            double unitsPerMeter = 1 / scale;
-            for (int i = 0; i < points.Length; i++)
-            {
-                points[i] = center + new Vector3((float)(offsets[i, 0] * unitsPerMeter),
-                    (float)(offsets[i, 1] * unitsPerMeter), (float)(offsets[i, 2] * unitsPerMeter));
-            }
+            projection.kind = ProjectionKind.SpacecraftRelative;
+            projection.scale = (float)ratio * (float)projection.scale;
         }
     }
 
-    private void WriteRelativePoints(double3 origin, double unitsPerMeter)
+    private void ProjectPoints(in Projection projection, Vector3[] points)
     {
-        // Keep the origin and offset in double precision until the large terms cancel.
-        var points = truePathLinePlotter.pointsToDrawOnscreen;
+        double scale = projection.scale;
+        var origin = projection.origin;
+        var offset = projection.offset;
+        var center = projection.center;
+        var positions = mySpacecraftPositionHistoryBSK;
         var offsets = relativeToBodyPositionsUnity;
-        for (int i = 0; i < points.Length; i++)
+        switch (projection.kind)
         {
-            points[i] = new Vector3((float)(origin.x + offsets[i, 0] * unitsPerMeter),
-                (float)(origin.y + offsets[i, 1] * unitsPerMeter),
-                (float)(origin.z + offsets[i, 2] * unitsPerMeter));
+            case ProjectionKind.Hidden:
+                return;
+            case ProjectionKind.SolarInertial:
+                for (int i = 0; i < points.Length; i++)
+                {
+                    ref var point = ref points[i];
+                    point.x = (float)(scale * positions[i, 1]);
+                    point.y = (float)(scale * positions[i, 2]);
+                    point.z = (float)(-scale * positions[i, 0]);
+                }
+                return;
+            case ProjectionKind.LocalInertial:
+                // Subtract in double precision before converting Basilisk axes to Unity (y, z, -x).
+                for (int i = 0; i < points.Length; i++)
+                {
+                    ref var point = ref points[i];
+                    point.x = (float)(origin.x + scale * (positions[i, 1] - offset.y));
+                    point.y = (float)(origin.y + scale * (positions[i, 2] - offset.z));
+                    point.z = (float)(origin.z - scale * (positions[i, 0] - offset.x));
+                }
+                break;
+            case ProjectionKind.Rotated:
+                var toInertial = projection.rotation;
+                positions = lastFrameTruePathLineMode == 5
+                    ? scRelativeToFixedBodyPositionsFixedBSK : relativeToRotatingFrameBodyPositionsBSK;
+                for (int i = 0; i < points.Length; i++)
+                {
+                    var inertial = OrbitVectorMath.InertialPosition(in toInertial, positions, i);
+                    ref var point = ref points[i];
+                    point.x = (float)(origin.x + (inertial.y + offset.y) * scale);
+                    point.y = (float)(origin.y + (inertial.z + offset.z) * scale);
+                    point.z = (float)(origin.z - (inertial.x + offset.x) * scale);
+                }
+                break;
+            case ProjectionKind.LocalRelative:
+                // Keep both terms in double precision until the large distances cancel.
+                for (int i = 0; i < points.Length; i++)
+                {
+                    ref var point = ref points[i];
+                    point.x = (float)(origin.x + offsets[i, 0] * scale);
+                    point.y = (float)(origin.y + offsets[i, 1] * scale);
+                    point.z = (float)(origin.z + offsets[i, 2] * scale);
+                }
+                break;
+            case ProjectionKind.SpacecraftRelative:
+                float factor = (float)scale;
+                for (int i = 0; i < points.Length; i++)
+                {
+                    var relative = new Vector3((float)offsets[i, 0], (float)offsets[i, 1], (float)offsets[i, 2]);
+                    points[i] = center + relative * factor;
+                }
+                break;
+            case ProjectionKind.SolarRelative:
+                for (int i = 0; i < points.Length; i++)
+                {
+                    points[i] = center + new Vector3((float)(offsets[i, 0] * scale),
+                        (float)(offsets[i, 1] * scale), (float)(offsets[i, 2] * scale));
+                }
+                return;
         }
+
+        OrbitLineProjection.ProjectDistantVertices(projection.depth, points, points.Length);
+        if (projection.anchorRow >= 0) points[projection.anchorRow] = projection.anchor;
     }
 
     // Unit Test Support (see TestTruePathTrajectory.cs)

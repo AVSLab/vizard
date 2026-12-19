@@ -34,24 +34,54 @@ internal static class OrbitLineProjection
             : body.GetComponent<PlanetController>().GetRatioProjectionToTrueDistanceFromCam();
     }
 
-    internal static void ProjectDistantVertices(int parentBodyIndex, Vector3[] points)
+    // Default means no depth remapping. A camera move then leaves the vertices unchanged.
+    internal struct DepthProjection
     {
-        ProjectDistantVertices(parentBodyIndex, points, points.Length);
+        internal Vector3 eye;
+        internal double ratio;
+        internal double wall;
+        internal double projectedDistance;
+
+        internal bool Matches(in DepthProjection other)
+        {
+            return ratio == other.ratio && wall == other.wall && projectedDistance == other.projectedDistance &&
+                   eye.Equals(other.eye);
+        }
     }
 
-    internal static void ProjectDistantVertices(int parentBodyIndex, Vector3[] points, int count)
+    internal static DepthProjection GetDepthProjection(int parentBodyIndex)
     {
-        if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal || CameraBeyondProjectionWall) return;
+        if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal || CameraBeyondProjectionWall) return default;
 
         // A nearby spacecraft can orbit a small body projected much farther away.
         // Only an outward projection can put the body's far arc in front of it.
         GameObject body = CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex);
         double ratio = ParentProjectionRatio(parentBodyIndex, body);
-        if (ratio <= 1) return;
+        if (ratio <= 1) return default;
 
         Vector3 eye = MainCameraUtilities.MainCamera.transform.position;
-        double wall = MainCameraUtilities.DistanceToProjectionWallUnityUnits;
-        double projectedDistance = (body.transform.position - eye).magnitude;
+        return new DepthProjection
+        {
+            eye = eye,
+            ratio = ratio,
+            wall = MainCameraUtilities.DistanceToProjectionWallUnityUnits,
+            projectedDistance = (body.transform.position - eye).magnitude
+        };
+    }
+
+    internal static void ProjectDistantVertices(int parentBodyIndex, Vector3[] points, int count)
+    {
+        ProjectDistantVertices(GetDepthProjection(parentBodyIndex), points, count);
+    }
+
+    internal static void ProjectDistantVertices(in DepthProjection depthProjection, Vector3[] points, int count)
+    {
+        double ratio = depthProjection.ratio;
+        if (ratio <= 1) return;
+
+        Vector3 eye = depthProjection.eye;
+        double wall = depthProjection.wall;
+        double projectedDistance = depthProjection.projectedDistance;
         double trueDistance = projectedDistance / ratio;
 
         // Leave local points at their physical depth. Move distant points along their

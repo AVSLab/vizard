@@ -192,6 +192,52 @@ public class TruePathProjectionTests : PlaybackTestFixture
         Assert.That(Vector3.Distance(far, farRay * ratio), Is.LessThan(0.05f), "Projected position along the camera ray");
     }
 
+    [Test]
+    public void PausedTrajectoryFollowsCameraAcrossProjectionWall()
+    {
+        Settings.TruePathLineMode = 1;
+        Bodies.SpacecraftLocalViewScale = 1; // [Unity units/m]
+        Cameras.DistanceToProjectionWallUnityUnits = Wall;
+        var camera = Cameras.MainCamera;
+        var zoom = camera.gameObject.AddComponent<ZoomController>();
+        zoom.PlaceCamera(30); // [m]
+        planet.UpdateCelestialBody();
+        line.CallTruePathUpdate();
+        var points = line.truePathLinePlotter.pointsToDrawOnscreen;
+        var far = points[0];
+        foreach (float range in new[] { 900f, 1001f, 30f }) // [m]
+        {
+            zoom.PlaceCamera(range);
+            planet.UpdateCelestialBody();
+            AllocationAssert.NoManagedAllocations(line.CallTruePathUpdate);
+            Assert.AreNotEqual(far, points[0]);
+            far = points[0];
+            // A cold projection of the same frame must agree on both sides of the wall.
+            var updated = (Vector3[])points.Clone();
+            MessageList.VisibleHistoryUpdateCount++;
+            line.CallTruePathUpdate();
+            Assert.AreEqual(updated, line.truePathLinePlotter.pointsToDrawOnscreen);
+        }
+    }
+
+    [Test]
+    public void RelativeTrajectoryFollowsAnchorAndRestoresThePreviousRow()
+    {
+        Settings.TruePathLineMode = 3;
+        Bodies.SpacecraftLocalViewScale = 1; // [Unity units/m]
+        var craft = Craft.SpacecraftList[0].transform;
+        line.CallTruePathUpdate();
+        var points = line.truePathLinePlotter.pointsToDrawOnscreen;
+        // This displacement is below Unity's approximate Vector3 equality threshold.
+        craft.position = 1e-6f * Vector3.right; // [Unity units]
+        line.CallTruePathUpdate();
+        Assert.AreEqual(craft.position, points[2]);
+        MessageList.SetNextIndex(1);
+        line.CallTruePathUpdate();
+        Assert.AreEqual(craft.position, points[1]);
+        Assert.AreEqual(planet.transform.position + Radius * Vector3.back, points[2]);
+    }
+
     private void PlaceMovingChief(float separation)
     {
         // Give both spacecraft the same drift. It must cancel in the relative history.

@@ -602,6 +602,19 @@ public class TestTruePathTrajectory : PlaybackTestFixture
     [TestCase(5, 1, true, true, TestName = "CoordinateRedrawSpacecraftFixed")]
     public void OrbitRedrawReusesHistory(int mode, int relativeMode, bool local, bool fixedToSpacecraft)
     {
+        ConfigureTrajectory(mode, relativeMode, local, fixedToSpacecraft);
+        // Build histories first, then move the camera target with playback and redraw both lines.
+        MessageList.SetNextIndex(28);
+        UpdateLines();
+        MessageList.SetNextIndex(167);
+        AllocationAssert.NoManagedAllocations(UpdateLines);
+        Assert.AreEqual(951, line1.GetCount_pointsToDrawOnscreen());
+        Assert.AreEqual(mode == 2 || Settings.FixedBodyIsSpacecraft ? 0 : 951, line2.GetCount_pointsToDrawOnscreen());
+        CheckLatestLivePoint();
+    }
+
+    private static void ConfigureTrajectory(int mode, int relativeMode, bool local, bool fixedToSpacecraft)
+    {
         MainCameraUtilities.CameraTarget = SpacecraftStateUtilities.SpacecraftList[1];
         MainCameraUtilities.CameraTargetIndex = 1;
         Bodies.ViewIsLocal = local;
@@ -619,15 +632,180 @@ public class TestTruePathTrajectory : PlaybackTestFixture
             Settings.RotatingFrameBody2Index = 1;
             Bodies.CalculateRotatingFramePositionAndVelocityHistories();
         }
+    }
 
-        // Build histories first, then move the camera target with playback and redraw both lines.
-        MessageList.SetNextIndex(28);
-        UpdateLines();
+    private static void AssertRedraws(int expected, System.Action update)
+    {
+        // Count the actual work on this thread without a hardware-dependent time limit.
+        var recorder = UnityEngine.Profiling.Recorder.Get("Vizard.RedrawActualOrbit");
+        Assert.IsTrue(recorder.isValid);
+        recorder.enabled = false;
+        recorder.FilterToCurrentThread();
+        try
+        {
+            recorder.enabled = true;
+            update();
+        }
+        finally
+        {
+            recorder.enabled = false;
+            recorder.CollectFromAllThreads();
+        }
+        Assert.AreEqual(expected, recorder.sampleBlockCount, "Actual orbit redraws");
+    }
+
+    [TestCase(1, 1, false)]
+    [TestCase(2, 1, false)]
+    [TestCase(2, 2, false)]
+    [TestCase(2, 3, false)]
+    [TestCase(3, 1, false)]
+    [TestCase(4, 1, false)]
+    [TestCase(5, 1, false)]
+    [TestCase(5, 1, true)]
+    public void PausedOrbitReusesProjection(int mode, int relativeMode, bool fixedToSpacecraft)
+    {
+        ConfigureTrajectory(mode, relativeMode, true, fixedToSpacecraft);
         MessageList.SetNextIndex(167);
-        AllocationAssert.NoManagedAllocations(UpdateLines);
-        Assert.AreEqual(951, line1.GetCount_pointsToDrawOnscreen());
-        Assert.AreEqual(mode == 2 || Settings.FixedBodyIsSpacecraft ? 0 : 951, line2.GetCount_pointsToDrawOnscreen());
+        UpdateLines();
+        // Changing the viewing direction in planet view has no effect on world-space vertices.
+        MainCameraUtilities.MainCamera.transform.rotation = Quaternion.Euler(10, 20, 0); // [deg]
+        AssertRedraws(0, UpdateLines);
         CheckLatestLivePoint();
+    }
+
+    [TestCase(1, TestName = "SolarOrbitSurvivesPlaybackAndSeek")]
+    [TestCase(2, TestName = "ChiefCenteredInertialOrbitSurvivesPlaybackAndSeek")]
+    [TestCase(3, TestName = "PlanetCenteredRelativeOrbitSurvivesPlaybackAndSeek")]
+    public void AdvancingPlaybackPreservesStationaryOrbit(int mode)
+    {
+        ConfigureTrajectory(mode, 3, mode != 1, false);
+        if (mode == 3)
+        {
+            Settings.UseSpacecraftParentBodyForRelativeTraj = false;
+            Settings.RelativeBodyIndex = 1;
+            MainCameraUtilities.CameraTarget = Bodies.GetCelestialBodyObject(1);
+            MainCameraUtilities.CameraTargetIsSpacecraftOrEffector = false;
+        }
+        UpdateLines();
+        var points = line1.truePathLinePlotter.pointsToDrawOnscreen.ToArray();
+        AssertRedraws(0, () =>
+        {
+            MessageList.SetNextIndex(167);
+            UpdateLines();
+            MessageList.SetNextIndex(28, sliderMoved: true);
+            UpdateLines();
+        });
+        Assert.AreEqual(points, line1.truePathLinePlotter.pointsToDrawOnscreen);
+    }
+
+    [Test]
+    public void PausedOrbitRefreshesForTargetScaleAndReplacementHistory()
+    {
+        StartLiveTrajectory();
+        var path = CreateLiveOrbit().truePathOrbitLine;
+        var renderer = path.GetComponentInChildren<LineRenderer>(true);
+        path.CallTruePathUpdate();
+        var current = MessageList.CurrentIndex;
+        Assert.AreEqual(Vector3.zero, renderer.GetPosition(current));
+        AssertRedraws(3, () =>
+        {
+            MainCameraUtilities.CameraTarget = SpacecraftStateUtilities.SpacecraftList[1];
+            MainCameraUtilities.CameraTargetIndex = 1;
+            path.CallTruePathUpdate();
+            var point = renderer.GetPosition(current);
+            Assert.AreNotEqual(Vector3.zero, point);
+            Bodies.LocalPlanetViewScale *= 2;
+            path.CallTruePathUpdate();
+            Assert.AreEqual(point / 2, renderer.GetPosition(current));
+
+            // Same range, target and scale. The history generation alone changed.
+            var first = renderer.GetPosition(0);
+            MessageList.GetMessageAtIndex(0).Spacecraft[0].Position[1] += 1000; // [m]
+            MessageList.VisibleHistoryUpdateCount++;
+            path.CallTruePathUpdate();
+            Assert.AreNotEqual(first, renderer.GetPosition(0));
+            path.CallTruePathUpdate();
+        });
+    }
+
+    [Test]
+    public void LineRendererCatchesUpOnceAfterOpenGLOnlyUpdates()
+    {
+        var frames = StartLiveTrajectory();
+        var path = CreateLiveOrbit().truePathOrbitLine;
+        var plot = path.truePathLinePlotter;
+        var renderer = path.GetComponentInChildren<LineRenderer>(true);
+        path.CallTruePathUpdate();
+        plot.ToggleLinePlotters(true, false);
+        MessageList.AddLiveMessage(frames[2]);
+        path.CallTruePathUpdate();
+        Assert.AreEqual(3, plot.pointsToDrawOnscreen.Length);
+        Assert.AreEqual(2, renderer.positionCount);
+        plot.ToggleLinePlotters(false, true);
+        AssertRedraws(1, () =>
+        {
+            path.CallTruePathUpdate();
+            path.CallTruePathUpdate();
+        });
+        Assert.AreEqual(3, renderer.positionCount);
+        Assert.AreEqual(plot.pointsToDrawOnscreen[2], renderer.GetPosition(2));
+    }
+
+    [Test]
+    public void ChangingChiefClearsAndRestoresTheRenderedLine()
+    {
+        StartLiveTrajectory();
+        var path = CreateLiveOrbit().truePathOrbitLine;
+        var renderer = path.GetComponentInChildren<LineRenderer>(true);
+        SelectChiefFrame(3);
+        path.CallTruePathUpdate();
+        var expected = renderer.GetPosition(0);
+        AssertRedraws(2, () =>
+        {
+            Settings.ChiefSpacecraftIndex = 0;
+            path.CallTruePathUpdate();
+            Assert.AreEqual(0, renderer.positionCount);
+            Assert.IsEmpty(path.truePathLinePlotter.pointsToDrawOnscreen);
+            path.CallTruePathUpdate();
+            Settings.ChiefSpacecraftIndex = 1;
+            path.CallTruePathUpdate();
+        });
+        Assert.AreEqual(2, renderer.positionCount);
+        Assert.AreEqual(expected, renderer.GetPosition(0));
+    }
+
+    [Test]
+    public void ChiefCenteredOrbitRedrawsWhenOnlyTheAxesRotate()
+    {
+        ConfigureTrajectory(2, 1, true, false);
+        MessageList.SetNextIndex(28);
+        line1.CallTruePathUpdate();
+        var previous = line1.truePathLinePlotter.pointsToDrawOnscreen[28];
+        MessageList.SetNextIndex(167);
+        AssertRedraws(1, () =>
+        {
+            line1.CallTruePathUpdate();
+            line1.CallTruePathUpdate();
+        });
+        Assert.AreNotEqual(previous, line1.truePathLinePlotter.pointsToDrawOnscreen[28]);
+        CheckLatestLivePoint();
+    }
+
+    [Test]
+    public void FixedReferenceTypeChangeAtSameIndexRefreshesHistory()
+    {
+        ConfigureTrajectory(5, 1, true, false);
+        MessageList.SetNextIndex(167);
+        UpdateLines();
+
+        // Broadcast settings can switch directly from body 1 to spacecraft 1.
+        Settings.FixedBodyIsSpacecraft = true;
+        UpdateLines();
+        Assert.IsEmpty(line2.truePathLinePlotter.pointsToDrawOnscreen);
+        var updated = line1.truePathLinePlotter.pointsToDrawOnscreen.ToArray();
+        MessageList.VisibleHistoryUpdateCount++;
+        UpdateLines();
+        Assert.AreEqual(line1.truePathLinePlotter.pointsToDrawOnscreen, updated);
     }
 
     [TestCase(false)]

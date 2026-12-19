@@ -81,6 +81,7 @@ public class TruePathLinePlotter : MonoBehaviour
     
     public void BuildTrajectoryColorHistory(int spacecraftIndex)
     {
+        hasLineColor = false;
         MessageList.GetTruePathColorHistory(this, spacecraftIndex, isOrbitLine);
         applyLineColorChanges = lineColors.Count > 1;
     }
@@ -135,15 +136,15 @@ public class TruePathLinePlotter : MonoBehaviour
         }
     }
 
-    private bool hasGroundTrackColor;
-    private (int red, int green, int blue, int alpha) lastGroundTrackColor;
+    private bool hasLineColor;
+    private (int red, int green, int blue, int alpha) lastLineColor;
 
-    internal bool RecordGroundTrackColor(int index, VizMessage.Types.Spacecraft craft)
+    internal bool RecordLineColor(int index, VizMessage.Types.Spacecraft craft)
     {
         int count = lineColors.Count;
         // Missing components inherit the previous color. Repeated RGB and opaque RGBA are equivalent.
-        var components = craft.GroundTrackLineColor;
-        if (count == 0) hasGroundTrackColor = false;
+        var components = isOrbitLine ? craft.TrueTrajectoryLineColor : craft.GroundTrackLineColor;
+        if (count == 0) hasLineColor = false;
         if (components.Count < 3)
         {
             if (count > 0) return false;
@@ -151,13 +152,15 @@ public class TruePathLinePlotter : MonoBehaviour
         else
         {
             var rgba = (components[0], components[1], components[2], components.Count >= 4 ? components[3] : 255);
-            if (hasGroundTrackColor && rgba == lastGroundTrackColor) return false;
-            lastGroundTrackColor = rgba;
-            hasGroundTrackColor = true;
+            if (hasLineColor && rgba == lastLineColor) return false;
+            lastLineColor = rgba;
+            hasLineColor = true;
         }
 
         Color previous = count == 0 ? defaultTruePathColor : lineColors[count - 1];
-        Color color = SpacecraftStateUtilities.GetGroundTrackColorFromMessage(craft, previous);
+        Color color = isOrbitLine
+            ? SpacecraftStateUtilities.GetTruePathColorFromMessage(craft, previous)
+            : SpacecraftStateUtilities.GetGroundTrackColorFromMessage(craft, previous);
         if (count > 0 && color == previous) return false;
 
         lineColors.Add(color);
@@ -175,7 +178,7 @@ public class TruePathLinePlotter : MonoBehaviour
         line.SetPosition(offset, point);
 
         // The endpoint of the old color also starts the new color.
-        if (!RecordGroundTrackColor(index, craft)) return;
+        if (!RecordLineColor(index, craft)) return;
         EnsureLineRenderers();
         var next = truePathLinePieces[piece + 1];
         next.startColor = next.endColor = lineColors[piece + 1];

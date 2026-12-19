@@ -1450,5 +1450,46 @@ public class TestTruePathTrajectory : PlaybackTestFixture
             CheckLatestLivePoint();
         }
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void LiveOrbitColorsMatchRebuildAcrossBatchesAndPausedPlayback(bool batched)
+    {
+        var frames = StartLiveTrajectory();
+        foreach (var frame in frames) frame.Spacecraft[0].TrueTrajectoryLineColor.Clear();
+        frames[0].Spacecraft[0].TrueTrajectoryLineColor.Add(new[] { 255, 0, 0 });
+        frames[1].Spacecraft[0].TrueTrajectoryLineColor.Add(new[] { 255, 0, 0, 255 });
+        frames[2].Spacecraft[0].TrueTrajectoryLineColor.Add(new[] { 0, 0, 255 });
+        // The fourth sample omits its color and inherits blue.
+        frames[4].Spacecraft[0].TrueTrajectoryLineColor.Add(new[] { 255, 0, 0, 128 });
+        var path = CreateLiveOrbit().truePathOrbitLine;
+        var plot = path.truePathLinePlotter;
+        path.CallTruePathUpdate();
+        Assert.AreEqual(new[] { Color.red }, plot.lineColors);
+        MessageList.PlaybackPaused = batched;
+        for (int i = 2; i < frames.Length; i++)
+        {
+            MessageList.AddLiveMessage(frames[i]);
+            if (batched) continue;
+            MessageList.SetNextIndex(i);
+            path.CallTruePathUpdate();
+        }
+        path.CallTruePathUpdate();
+        Assert.IsTrue(plot.applyLineColorChanges);
+        Assert.AreEqual(new[] { 0, 2, 4 }, plot.colorChangeIndices);
+        Assert.AreEqual(new[] { Color.red, Color.blue, new Color(1, 0, 0, 128 / 255f) }, plot.lineColors);
+        var pieces = plot.GetComponentsInChildren<LineRenderer>(true);
+        Assert.AreEqual(new[] { 3, 3, 1 }, pieces.Select(piece => piece.positionCount).ToArray());
+        for (int i = 1; i < pieces.Length; i++)
+        {
+            Assert.AreEqual(pieces[i - 1].GetPosition(2), pieces[i].GetPosition(0));
+            Assert.AreEqual(plot.lineColors[i], pieces[i].startColor);
+        }
+        var colors = plot.lineColors.ToArray();
+        var indices = plot.colorChangeIndices.ToArray();
+        plot.BuildTrajectoryColorHistory(0);
+        Assert.AreEqual(colors, plot.lineColors);
+        Assert.AreEqual(indices, plot.colorChangeIndices);
+    }
 }
 #endif

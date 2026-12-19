@@ -108,7 +108,7 @@ public class TruePathOrbitLine : MonoBehaviour
         if (rebuild || append)
         {
             mySpacecraftPositionHistoryBSK = ReadPositions(true, SpacecraftIndex, firstMessage, count,
-                mySpacecraftPositionHistoryBSK, rebuild ? 0 : previousCount);
+                mySpacecraftPositionHistoryBSK, rebuild ? 0 : previousCount, append ? truePathLinePlotter : null);
             historyCount = count;
             if (rebuild) truePathLinePlotter.BuildTrajectoryColorHistory(SpacecraftIndex);
         }
@@ -149,7 +149,7 @@ public class TruePathOrbitLine : MonoBehaviour
     }
 
     private static double[,] ReadPositions(bool spacecraft, int index, int firstMessage, int count,
-        double[,] previous, int firstRow)
+        double[,] previous, int firstRow, TruePathLinePlotter appendColors = null)
     {
         var positions = OrbitHistory.Resize(previous, count, 3, firstRow);
         if (index == -1) return positions;
@@ -157,6 +157,8 @@ public class TruePathOrbitLine : MonoBehaviour
         for (int i = firstRow; i < count; i++)
         {
             var message = MessageList.GetMessageAtIndex(firstMessage + i);
+            // Record new color boundaries on the same pass as the live spacecraft positions.
+            appendColors?.RecordLineColor(firstMessage + i, message.Spacecraft[index]);
             var position = spacecraft ? message.Spacecraft[index].Position : message.CelestialBodies[index].Position;
             for (int j = 0; j < 3; j++) positions[i, j] = position[j];
         }

@@ -165,7 +165,7 @@ public class GroundTrackTruePath : MonoBehaviour
                     var track = group[j].Track;
                     var craft = frame.Spacecraft[track.scIndex];
                     group[j].Points[i] = frame.BodyFixedPoint(craft);
-                    track.truePathLinePlotter.RecordGroundTrackColor(first + i, craft);
+                    track.truePathLinePlotter.RecordLineColor(first + i, craft);
                 }
             }
 

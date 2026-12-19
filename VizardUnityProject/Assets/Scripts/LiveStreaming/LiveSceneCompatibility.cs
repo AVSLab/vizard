@@ -81,6 +81,15 @@ internal sealed class LiveSceneCompatibility
             if ((initial || actual.ModelDictionaryKey.Length != 0) &&
                 expected.ModelDictionaryKey != actual.ModelDictionaryKey)
                 return $"The celestial body model at index {i} changed.";
+
+            // Scene creation consumes these constants once. A full setup must preserve
+            // the same overrides, while ordinary telemetry may omit any of them.
+            if ((initial || actual.Mu != 0) && expected.Mu != actual.Mu)
+                return $"The gravity parameter of celestial body {i} changed.";
+            if ((initial || actual.RadiusEq != 0) && expected.RadiusEq != actual.RadiusEq)
+                return $"The equatorial radius of celestial body {i} changed.";
+            if ((initial || actual.RadiusRatio != 0) && expected.RadiusRatio != actual.RadiusRatio)
+                return $"The polar radius ratio of celestial body {i} changed.";
         }
 
         // Custom geometry is imported once. ModelDictionaryKey can be empty for

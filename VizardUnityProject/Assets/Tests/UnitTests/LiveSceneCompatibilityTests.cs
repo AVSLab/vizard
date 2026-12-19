@@ -372,5 +372,34 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         Assert.IsTrue(MessageList.SettingsMessageReceived);
         Assert.AreEqual(1, MessageList.FirstMessage.Settings.CustomModels.Count);
     }
+
+    [TestCase("earth", "mu")]
+    [TestCase("earth", "radius")]
+    [TestCase("earth", "ratio")]
+    [TestCase("custom", "mu")]
+    [TestCase("custom", "radius")]
+    [TestCase("custom", "ratio")]
+    public void LiveBodyConstantsMustMatchEvenWhenModelKeyIsUnchanged(string name, string change)
+    {
+        var frame = Frame(1);
+        frame.CelestialBodies.Add(new Types.CelestialBody
+        {
+            BodyName = name, RadiusEq = 3000, Mu = 9000, RadiusRatio = 1 // [km], [km^3/s^2], [-]
+        });
+        CheckReply(Send(frame));
+        var other = frame.Clone();
+        var body = other.CelestialBodies[0];
+        if (change == "mu") body.Mu += 10; // [km^3/s^2]
+        if (change == "radius") body.RadiusEq += 1; // [km]
+        if (change == "ratio") body.RadiusRatio = 0.95;
+        CheckReply(Send(other), "celestial body");
+        other.Settings = null;
+        CheckReply(Send(other), "celestial body");
+        Assert.AreEqual(1, MessageList.TimestepsTotal);
+        body.Mu = body.RadiusEq = body.RadiusRatio = 0;
+        body.Position.Add(new[] { 42.0, 0, 0 }); // [m]
+        CheckReply(Send(other));
+        CheckReply(Send(frame));
+    }
 }
 #endif

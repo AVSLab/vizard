@@ -362,5 +362,29 @@ public class SpacecraftRenderingTests : PlaybackTestFixture
             (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage) = old;
         }
     }
+
+    [TestCase("NASA_SVS")]
+    [TestCase("")]
+    public void InstrumentRestoresStarFieldAfterBlackAndReusesIt(string setting)
+    {
+        var camera = Instrument(1);
+        var instrument = camera.GetComponent<InstrumentCameraMethods>();
+        var config = Reconfigure(32, 32);
+        config.Skybox = "black";
+        instrument.ConfigureInstrumentCamera(config);
+        Assert.AreEqual(CameraClearFlags.SolidColor, camera.clearFlags);
+        config.Skybox = setting;
+        instrument.ConfigureInstrumentCamera(config);
+        Assert.AreEqual(CameraClearFlags.Skybox, camera.clearFlags);
+        var sky = camera.GetComponent<Skybox>();
+        var stars = sky.material;
+        Assert.IsNotNull(stars);
+        StringAssert.Contains("NASA_SVS", stars.name);
+        instrument.ConfigureInstrumentCamera(config.Clone());
+        Assert.AreSame(stars, sky.material);
+        config.Skybox = "black";
+        instrument.ConfigureInstrumentCamera(config);
+        Assert.AreEqual(CameraClearFlags.SolidColor, camera.clearFlags);
+    }
 }
 #endif

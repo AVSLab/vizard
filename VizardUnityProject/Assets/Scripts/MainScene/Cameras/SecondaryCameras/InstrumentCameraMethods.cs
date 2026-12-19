@@ -49,6 +49,9 @@ public class InstrumentCameraMethods : MonoBehaviour {
 	private readonly int minTextureDimension = 1;
 	
 	private AsyncOperationHandle<Material> skyboxHandle;
+	private string skyboxSetting;
+	private Material importedSkybox;
+	private Texture2D importedTexture;
 
 	public PostProcessVolume postProcessVolume;
 	private DepthOfField dof;
@@ -213,11 +216,8 @@ public class InstrumentCameraMethods : MonoBehaviour {
 			cameraOrientation = OrbitVectorMath.ConvertRightHandedMRPtoLeftHandedQuaternion(providedCameraMRP);
 
 			renderRate = thisConfigMessage.RenderRate;
-			string skyboxPath = thisConfigMessage.Skybox;
-			if ((skyboxPath != "")&&(skyboxPath != "NASA_SVS"))
-			{
-				ApplySkyboxSetting(skyboxPath);
-			}
+			if (skyboxSetting != thisConfigMessage.Skybox)
+				ApplySkyboxSetting(thisConfigMessage.Skybox);
 
 			if (thisConfigMessage.ParentName == "")
 			{
@@ -246,43 +246,36 @@ public class InstrumentCameraMethods : MonoBehaviour {
 
 	private void ApplySkyboxSetting(string skyboxPath)
 	{
-		usingCustomSkyboxForCamera = true;
-		if (skyboxPath.ToLower() == "black")
+		ReleaseSkybox();
+		skyboxSetting = skyboxPath;
+		usingCustomSkyboxForCamera = skyboxPath.Length != 0;
+		if (skyboxPath.Equals("black", System.StringComparison.OrdinalIgnoreCase))
 		{
-			//Apply the black skybox
 			myCamera.clearFlags = CameraClearFlags.SolidColor;
 			myCamera.backgroundColor = Color.black;
-			ReleaseHandle();
+			return;
 		}
-		else if ((skyboxPath == "ESO")||(skyboxPath == "ESO Milky Way"))
+
+		myCamera.clearFlags = CameraClearFlags.Skybox;
+		var sky = myCamera.GetComponent<Skybox>();
+		sky.material = Resources.Load<Material>("Materials/Skyboxes/NASA_SVS_StarMap");
+		if (skyboxPath.Length == 0 || skyboxPath == "NASA_SVS") return;
+		if (skyboxPath == "ESO" || skyboxPath == "ESO Milky Way")
 		{
-			myCamera.clearFlags = CameraClearFlags.Skybox;
-			UseAddressableSkyboxTexture("MilkyWay");
+			skyboxHandle = Addressables.LoadAssetAsync<Material>("MilkyWay");
+			skyboxHandle.Completed += SkyboxHandleLoaded;
+			return;
 		}
-		else if (skyboxPath == "NASA_SVS")
-		{
-			Material newMaterial = Instantiate(Resources.Load("Materials/Skyboxes/NASA_SVS_StarMap") as Material);
-			myCamera.clearFlags = CameraClearFlags.Skybox;
-			myCamera.GetComponent<Skybox> ().material = newMaterial;
-			ReleaseHandle();
-		}
-		else
-		{
-			string pathToTry = skyboxPath;
-			if ((!DataManager.IsLiveSim)&&(pathToTry.StartsWith(".")))
-			{
-				pathToTry = Path.GetFullPath(pathToTry, Path.GetDirectoryName(DataManager.FilePath));
-			}
-			Texture2D newTex = CameraMessageUtilities.LoadTextureImage(pathToTry);
-			if (newTex != null)
-			{
-				Material newMaterial = Instantiate(Resources.Load("Materials/Skyboxes/InstrumentCamera") as Material);
-				newMaterial.mainTexture = newTex;
-				myCamera.clearFlags = CameraClearFlags.Skybox;
-				myCamera.GetComponent<Skybox>().material = newMaterial;
-			}
-		}
+
+		if (!DataManager.IsLiveSim && skyboxPath.StartsWith("."))
+			skyboxPath = Path.GetFullPath(skyboxPath, Path.GetDirectoryName(DataManager.FilePath));
+		importedTexture = CameraMessageUtilities.LoadTextureImage(skyboxPath);
+		if (!importedTexture) return;
+		importedSkybox = Instantiate(Resources.Load<Material>("Materials/Skyboxes/InstrumentCamera"));
+		importedSkybox.mainTexture = importedTexture;
+		sky.material = importedSkybox;
 	}
+
 
 	private void ApplyDepthModeSettings(VizMessage.Types.CameraConfig thisConfigMessage)
 	{
@@ -320,37 +313,30 @@ public class InstrumentCameraMethods : MonoBehaviour {
 	
 
 	
-	private void UseAddressableSkyboxTexture(string address){
-		skyboxHandle = Addressables.LoadAssetAsync<Material>(address);
-		skyboxHandle.Completed += SkyboxHandleLoaded;
-
-	}
-
 	private void SkyboxHandleLoaded(AsyncOperationHandle<Material> operation)
 	{
+		if (!skyboxHandle.IsValid() || !operation.Equals(skyboxHandle)) return;
 		if (operation.Status == AsyncOperationStatus.Succeeded)
-		{
-			myCamera.clearFlags = CameraClearFlags.Skybox;
-			myCamera.GetComponent<Skybox>().material = Instantiate(operation.Result);
-		}
+			myCamera.GetComponent<Skybox>().material = operation.Result;
 		else
-		{
-			Debug.Log($"Asset for skybox material failed to load.");
-		}
+			Debug.LogWarning("Failed to load the instrument skybox. Using the NASA star map.");
 	}
 
-	private void ReleaseHandle()
+	private void ReleaseSkybox()
+	{
+		if (skyboxHandle.IsValid())
 		{
-			if (skyboxHandle.IsValid())
-			{
-				Addressables.Release(skyboxHandle);
-			}
+			skyboxHandle.Completed -= SkyboxHandleLoaded;
+			Addressables.Release(skyboxHandle);
+			skyboxHandle = default;
 		}
-	private void OnDestroy(){
-		{
-			ReleaseHandle();
-		}
+		if (importedSkybox) Destroy(importedSkybox);
+		if (importedTexture) Destroy(importedTexture);
+		importedSkybox = null;
+		importedTexture = null;
 	}
+
+	private void OnDestroy() => ReleaseSkybox();
 
 	private void ApplyPostProcessingSettings(VizProtobufferMessage.VizMessage.Types.CameraConfig thisConfigMessage)
 	{

@@ -95,6 +95,83 @@ public static class OrbitalMotion
 		}
 	}
 
+	// Evaluate the deputy at the chief's sample times directly in eccentric or
+	// hyperbolic anomaly. The scaled perifocal axes are constant for the whole arc.
+	internal readonly struct PropagatedOrbit
+	{
+		private readonly double3 periapsisAxis, transverseAxis; // [km]
+		private readonly double a; // [km]
+		private readonly double e;
+		private readonly double initialMeanAnomaly; // [rad]
+		private readonly double timeScale; // [s]
+
+		internal PropagatedOrbit(System.ReadOnlySpan<double> elements, double mu)
+		{
+			a = elements[0]; // [km]
+			e = elements[1];
+			double current = elements[5]; // [rad]
+			double pScale = a; // [km] signed for a hyperbola
+			double qScale = Abs(a) * Sqrt(Abs(1 - e * e)); // [km]
+			timeScale = Sqrt(Abs(a * a * a) / mu);
+			if (a > 0)
+			{
+				// Keep inbound anomalies near zero. Near periapsis, subtracting
+				// small increments from a full revolution can erase the flight time.
+				if (current > PI) current -= 2 * PI;
+				double E = CalculateEccentricAnomaly(current, e);
+				initialMeanAnomaly = E - e * Sin(E);
+			}
+			else if (a < 0)
+			{
+				double H = CalculateHyperbolicAnomaly(current, e);
+				initialMeanAnomaly = e * Sinh(H) - H;
+			}
+			else
+			{
+				// WriteElements marks a parabola with a = 0. Use Barker's equation
+				// so the time step never divides by a zero semimajor axis.
+				pScale = elements[8]; // [km] periapsis radius
+				qScale = 2 * pScale;
+				timeScale = Sqrt(2 * pScale * pScale * pScale / mu);
+				double D = Tan(current / 2);
+				initialMeanAnomaly = D + D * D * D / 3;
+			}
+
+			double inclination = elements[2], node = elements[3], omega = elements[4]; // [rad]
+			var ascending = new double3(Cos(node), Sin(node), 0);
+			double cosI = Cos(inclination), cosOmega = Cos(omega), sinOmega = Sin(omega);
+			var transverse = new double3(-ascending.y * cosI, ascending.x * cosI, Sin(inclination));
+			periapsisAxis = pScale * (cosOmega * ascending + sinOmega * transverse);
+			transverseAxis = qScale * (cosOmega * transverse - sinOmega * ascending);
+		}
+
+		internal double3 PositionAt(double deltaT)
+		{
+			double mean = initialMeanAnomaly + deltaT / timeScale;
+			double x, y;
+			if (a > 0)
+			{
+				SolveEllipse(mean, e, out y, out double cosE);
+				x = cosE - e;
+			}
+			else if (a < 0)
+			{
+				double H = MeanAnomalyToHyperbolicAnomaly(mean, e);
+				x = Cosh(H) - e;
+				y = Sinh(H);
+			}
+			else
+			{
+				y = 2 * Sinh(System.Math.Asinh(1.5 * mean) / 3);
+				x = 1 - y * y;
+			}
+			return new double3(
+				periapsisAxis.x * x + transverseAxis.x * y,
+				periapsisAxis.y * x + transverseAxis.y * y,
+				periapsisAxis.z * x + transverseAxis.z * y);
+		}
+	}
+
 	public static double[] elem2pos(double desiredTrueAnomaly, double[] OE)
 	{
 		var r = new OrbitGeometry(OE).Position(desiredTrueAnomaly);
@@ -266,47 +343,68 @@ public static class OrbitalMotion
 		return double.NaN;
 	}
 	
-	public static double KepEqnElliptical(double M, double e){
-		//From p. 73 in Vallado
-		double eccAnom;
-		double eccAnomOld = 0;
-		if (-PI<M && M<0 || M>PI){
-			eccAnom = M -e;
-		}else{
-			eccAnom = M + e;
-		}
-		while (Abs(eccAnom - eccAnomOld) > OrbitVectorMath.EPS){
-			eccAnomOld = eccAnom;
-			eccAnom += (M-eccAnom+e*Sin(eccAnom))/(1-e*Cos(eccAnom));
-		}
-		return eccAnom;
-	}	
+	public static double KepEqnElliptical(double M, double e) => SolveEllipse(M, e, out _, out _);
 
-	public static double MeanAnomalyToHyperbolicAnomaly(double meanAnom, double e){
-		//From Basilisk orbitalMotion.c N2H function
-		double dH = OrbitVectorMath.EPS;
-		double H1 = meanAnom;
-		int max =400;
-		int count = 0;
-
-		if (Abs(H1)>7.0){
-			H1 = meanAnom/Abs(meanAnom)*7.0;
+	// Halley's method uses the same sine and cosine as a Newton step. Keep them
+	// for the Cartesian position instead of evaluating both functions again.
+	private static double SolveEllipse(double mean, double e, out double sinE, out double cosE)
+	{
+		// Keep the iteration near zero even when a short-period deputy completes
+		// many orbits in one chief revolution. Preserve turns for the public API.
+		double original = mean;
+		if (Abs(mean) > PI)
+		{
+			mean %= 2 * PI;
+			if (mean > PI) mean -= 2 * PI;
+			else if (mean < -PI) mean += 2 * PI;
 		}
-
-		if (e> 1){
-			while (Abs(dH) > OrbitVectorMath.EPS/10){
-				dH = (e* Sinh(H1)-H1-meanAnom)/(e+Cosh(H1)-1);
-				H1 -= dH;
-				if(++count > max){
-					Debug.LogFormat("Iteration Error in MeanAnomalyToHyperbolicAnomaly function. N = {0}, e = {1}", meanAnom, e);
-					dH = 0;
-				}
+		double E = mean;
+		if (e > 0.8 && mean != 0)
+		{
+			// Start away from the small derivative at periapsis for eccentric orbits.
+			E += mean < 0 ? -e : e;
+		}
+		for (int i = 0; i < 32; i++)
+		{
+			sinE = Sin(E);
+			cosE = Cos(E);
+			double curvature = e * sinE;
+			double derivative = 1 - e * cosE;
+			double residual = mean - E + curvature;
+			double step = residual / (derivative + 0.5 * curvature * residual / derivative);
+			if (Abs(step) <= OrbitVectorMath.EPS)
+			{
+				// The omitted second-order terms are at most half the squared tolerance.
+				double sinBeforeStep = sinE;
+				sinE += step * cosE;
+				cosE -= step * sinBeforeStep;
+				return (original - mean) + (E + step);
 			}
-		}else{
-			Debug.LogFormat("MeanAnomalyToHyperbolicAnomaly function received e of {0}. The value of e must be > 1.", e);
-			H1 = double.NaN;
+			E += step;
 		}
-		return H1;
+		sinE = Sin(E);
+		cosE = Cos(E);
+		return (original - mean) + E;
+	}
+
+	public static double MeanAnomalyToHyperbolicAnomaly(double meanAnom, double e)
+	{
+		if (!(e > 1))
+		{
+			Debug.LogFormat("MeanAnomalyToHyperbolicAnomaly function received e of {0}. The value of e must be > 1.", e);
+			return double.NaN;
+		}
+		// For positive H, M >= (e - 1) sinh(H). Start Newton's method above
+		// the positive root and use odd symmetry for inbound trajectories.
+		double mean = Abs(meanAnom);
+		double H = System.Math.Asinh(mean / (e - 1));
+		for (int i = 0; i < 64; i++)
+		{
+			double step = (e * Sinh(H) - H - mean) / (e * Cosh(H) - 1);
+			H -= step;
+			if (Abs(step) <= OrbitVectorMath.EPS / 10) break;
+		}
+		return meanAnom < 0 ? -H : H;
 	}
 
 	public static double HyperbolicAnomalyToMeanAnomaly(double H, double e){

@@ -75,7 +75,6 @@ public class OsculatingOrbitLine : MonoBehaviour
 		public GravityParameter gravity;
 		public readonly double[] elements = new double[10];
 		public ChiefSample[] samples = System.Array.Empty<ChiefSample>();
-		public double3x3 initialToInertial;
 		public (int chief, int parent, double mu, double3 position, double3 velocity, bool hill)? state;
 		public (int count, int split, float start, float end, double step, bool includesCurrent) sampling;
 	}
@@ -83,14 +82,26 @@ public class OsculatingOrbitLine : MonoBehaviour
 	private readonly struct ChiefSample
 	{
 		public readonly double deltaT; // [s]
-		public readonly double3 position; // [km]
-		public readonly double3x3 frame;
+		private readonly double3 position; // [km]
+		private readonly double3x3 toCurrentFrame;
 
-		public ChiefSample(double deltaT, in OrbitalMotion.OrbitGeometry geometry, double anomaly, double mu, bool hill)
+		public ChiefSample(double deltaT, in OrbitalMotion.OrbitGeometry geometry, double anomaly, double mu, bool hill,
+			in double3x3 initialToInertial)
 		{
 			this.deltaT = deltaT;
 			geometry.State(anomaly, mu, out position, out var velocity);
-			frame = OrbitVectorMath.RelativeFrame(position, velocity, hill);
+			// All deputies use the same rotation from this sample to the current chief orientation.
+			toCurrentFrame = math.mul(initialToInertial, OrbitVectorMath.RelativeFrame(position, velocity, hill));
+		}
+
+		public double3 RelativeOffset(double3 deputy)
+		{
+			// Subtract in inertial coordinates before rotating to preserve small separations.
+			double x = deputy.x - position.x, y = deputy.y - position.y, z = deputy.z - position.z; // [km]
+			return new double3(
+				toCurrentFrame.c0.x * x + toCurrentFrame.c1.x * y + toCurrentFrame.c2.x * z,
+				toCurrentFrame.c0.y * x + toCurrentFrame.c1.y * y + toCurrentFrame.c2.y * z,
+				toCurrentFrame.c0.z * x + toCurrentFrame.c1.z * y + toCurrentFrame.c2.z * z);
 		}
 	}
 
@@ -343,12 +354,12 @@ public class OsculatingOrbitLine : MonoBehaviour
 		using (PropagateChiefMarker.Auto())
 		{
 			OrbitalMotion.WriteElements(mu, position, velocity, sharedChief.elements);
-			sharedChief.initialToInertial = math.transpose(OrbitVectorMath.RelativeFrame(position, velocity, hill));
+			var initialToInertial = math.transpose(OrbitVectorMath.RelativeFrame(position, velocity, hill));
 			if (sharedChief.samples.Length != segmentCount + 1)
 			{
 				sharedChief.samples = new ChiefSample[segmentCount + 1];
 			}
-			PropagateChiefOrbit(mu, hill);
+			PropagateChiefOrbit(mu, hill, initialToInertial);
 		}
 		chiefRevision++;
 		sharedChief.sampling = sampling;
@@ -356,7 +367,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 		return true;
 	}
 
-	private void PropagateChiefOrbit(double chiefParentBodyMu, bool hill)
+	private void PropagateChiefOrbit(double chiefParentBodyMu, bool hill, in double3x3 initialToInertial)
 	{
 		var chiefElem = sharedChief.elements;
 		var geometry = new OrbitalMotion.OrbitGeometry(chiefElem);
@@ -390,7 +401,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 
 				double deltaT = aCubedOverMuSqrtd * (meanAnom - meanAnomT0) + addLoop * totalPeriod;
 
-				sharedChief.samples[i] = new ChiefSample(deltaT, geometry, CTA, chiefParentBodyMu, hill);
+				sharedChief.samples[i] = new ChiefSample(deltaT, geometry, CTA, chiefParentBodyMu, hill, initialToInertial);
 				CTA += TAincrementRad;
 			}
 		}
@@ -446,7 +457,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 					timeIncrement = (timeHp90 - time0) / (segmentCount - pastSegmentCount);
 				}
 
-				sharedChief.samples[i] = new ChiefSample(deltaT, geometry, CTA, chiefParentBodyMu, hill);
+				sharedChief.samples[i] = new ChiefSample(deltaT, geometry, CTA, chiefParentBodyMu, hill, initialToInertial);
 
 				//Calculate next time step's TA:
 				deltaT += timeIncrement;
@@ -482,67 +493,21 @@ public class OsculatingOrbitLine : MonoBehaviour
 	private void PropagateDeputyOrbit()
 	{
 		var chiefSamples = sharedChief.samples;
-		var initialToInertial = sharedChief.initialToInertial;
 		if (relativePoints.Length != chiefSamples.Length)
 		{
 			relativePoints = new Vector3[chiefSamples.Length];
 			relativeOffsets = new double3[chiefSamples.Length];
 		}
 
-		var deputy = new OrbitalMotion.OrbitGeometry(OE);
-
-		double aCubedOverMuSqrtd;
-		double eccentricAnomAtT0;
-		double hyperbolicAnomAtT0;
-		double meanAnomAtT0;
-
-		double currentTA = OE[5];
-		double eccentricity = OE[1];
-		double a = OE[0];
-
-		if (1/a > 0){
-			//elliptic deputy orbit
-			aCubedOverMuSqrtd = System.Math.Sqrt(a*a*a/parentBodyMu);
-			eccentricAnomAtT0= OrbitalMotion.CalculateEccentricAnomaly(currentTA, eccentricity);
-			meanAnomAtT0 = eccentricAnomAtT0-eccentricity*System.Math.Sin(eccentricAnomAtT0);
-		}else{
-			aCubedOverMuSqrtd = System.Math.Sqrt(-a*a*a/parentBodyMu);
-			hyperbolicAnomAtT0 = OrbitalMotion.CalculateHyperbolicAnomaly(currentTA, eccentricity);
-			meanAnomAtT0 = OrbitalMotion.HyperbolicAnomalyToMeanAnomaly(hyperbolicAnomAtT0 , eccentricity);
-		}
-		
+		var deputy = new OrbitalMotion.PropagatedOrbit(OE, parentBodyMu);
 		for (int i = 0; i < chiefSamples.Length; ++i)
 		{
 			ref readonly var chief = ref chiefSamples[i];
-			double deltaT = chief.deltaT;
-			double meanAnom;
-			double CTA;
-			int revCount = 0;
-			if (1/a > 0){
-				meanAnom = meanAnomAtT0+deltaT/aCubedOverMuSqrtd;
-				while (meanAnom > 2 * PI)
-				{
-					meanAnom -= 2 * PI;
-					revCount += 1;
-				}
-				while (meanAnom < -2 * PI)
-				{
-					meanAnom += 2 * PI;
-					revCount -= 1;
-				}
-				double eccentricAnom = OrbitalMotion.KepEqnElliptical(meanAnom, eccentricity);
-				CTA = 2*PI*revCount + OrbitalMotion.CalculateTrueAnomaly(eccentricAnom, eccentricity);
-			}else{
-				meanAnom = (deltaT/aCubedOverMuSqrtd)+meanAnomAtT0;
-				//Calculate the hyperbolic anomaly at new time
-				double H1 = OrbitalMotion.MeanAnomalyToHyperbolicAnomaly(meanAnom, eccentricity);
-				//Calculate the true anomaly at new time
-				CTA = OrbitalMotion.HyperbolicAnomalyToTrueAnomaly(H1, eccentricity);
-			}
-			// Express the deputy offset in the instantaneous chief frame, then
-			// place it in the orientation that frame has at the current time.
-			var relative = math.mul(chief.frame, deputy.Position(CTA) - chief.position);
-			relativeOffsets[i] = math.mul(initialToInertial, relative);
+			// The two chief rotations cancel at the epoch. Preserve the measured
+			// separation without a round trip through nearly parabolic elements.
+			relativeOffsets[i] = i == pastSegmentCount && chief.deltaT == 0
+				? elementState.Value.position - sharedChief.state.Value.position
+				: chief.RelativeOffset(deputy.PositionAt(chief.deltaT));
 		}
 	}
 

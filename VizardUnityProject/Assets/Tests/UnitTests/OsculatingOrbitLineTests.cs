@@ -603,6 +603,113 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         }
     }
 
+    [TestCase(1.001, 0.01)]
+    [TestCase(3.0, -3.0)]
+    public void HyperbolicDeputyRecoversKnownAnomaly(double eccentricity, double anomaly)
+    {
+        double mean = eccentricity * Math.Sinh(anomaly) - anomaly;
+        double recovered = OrbitalMotion.MeanAnomalyToHyperbolicAnomaly(mean, eccentricity);
+        Assert.AreEqual(anomaly, recovered, 1e-11); // [rad]
+    }
+
+    [TestCase(1, TestName = "MeterSeparationInHillFrame")]
+    [TestCase(2, TestName = "MeterSeparationInVelocityFrame")]
+    public void CloseDeputyKeepsAlongTrackSeparation(int mode)
+    {
+        const double e = 0.2;
+        AddFrame(e);
+        var fleet = MessageList.CurrentMessage.Spacecraft;
+        var deputy = fleet[0];
+        fleet.Add(deputy.Clone());
+        Settings.ChiefSpacecraftIndex = 1;
+        Settings.SpacecraftRelativeOsculatingOrbits = true;
+        Settings.SpacecraftRelativeOrbitMode = mode;
+        Draw(View.Planet);
+
+        // Rotate the deputy's orbit about +Z by one meter at periapsis.
+        const double separation = 1; // [m]
+        double angle = separation / (Periapsis * 1000); // [rad]
+        double speed = deputy.Velocity[1]; // [m/s]
+        deputy.Position[0] = Periapsis * 1000 * Math.Cos(angle);
+        deputy.Position[1] = Periapsis * 1000 * Math.Sin(angle);
+        deputy.Velocity[0] = -speed * Math.Sin(angle);
+        deputy.Velocity[1] = speed * Math.Cos(angle);
+        AllocationAssert.NoManagedAllocations(updateOrbit);
+
+        // Unity X is the initial transverse direction. At +/- 90 degrees the
+        // separation scales with radius and projects onto the tilted velocity axis.
+        double scale = Bodies.LocalPlanetViewScale; // [m/Unity unit]
+        double tilt = mode == 1 ? 0 : Math.Atan(e); // [rad]
+        double expected = separation * (1 + e) * Math.Cos(tilt); // [m]
+        Assert.AreEqual(separation, future.GetPosition(0).x * scale, 1e-5); // [m]
+        Assert.AreEqual(expected, past.GetPosition(Segments / 4).x * scale, 1e-5); // [m]
+        Assert.AreEqual(expected, future.GetPosition(Segments / 4).x * scale, 1e-5); // [m]
+    }
+
+    [Test]
+    public void NearEscapeDeputyKeepsMeasuredSeparationAtEpoch()
+    {
+        SetUpFormation(0);
+        var deputy = MessageList.CurrentMessage.Spacecraft[0];
+        const double e = 0.99999999;
+        const double f = -0.4; // [rad]
+        const double separation = 1; // [m]
+        double p = Periapsis * (1 + e * Math.Cos(f)); // [km]
+        double speed = 1000 * Math.Sqrt(Bodies.GetMu(earth.name) / p); // [m/s]
+        deputy.Position[1] = separation;
+        deputy.Velocity[0] = speed * e * Math.Sin(f);
+        deputy.Velocity[1] = speed * (1 + e * Math.Cos(f));
+        deputy.Velocity[2] = 0;
+        updateOrbit();
+
+        Assert.AreEqual(separation, future.GetPosition(0).x * Bodies.LocalPlanetViewScale, 1e-5); // [m]
+        Assert.AreEqual(future.GetPosition(0), past.GetPosition(past.positionCount - 1));
+    }
+
+    [TestCase(0.0, 4)]
+    [TestCase(0.92, -3)]
+    [TestCase(0.99999, 0)]
+    [TestCase(1.0, 0)]
+    [TestCase(1.001, 0)]
+    [TestCase(1.5, 0)]
+    public void InclinedDeputyMatchesTrueAnomalyGeometry(double eccentricity, int revolutions)
+    {
+        const double initial = -0.45; // [rad]
+        double mu = Bodies.GetMu(earth.name); // [km^3/s^2]
+        double e = eccentricity;
+        double a = e == 1 ? 0 : Periapsis / (1 - e); // [km]
+        // Nonzero inclination, node and argument of periapsis exercise both orbital axes.
+        double wrapped = e < 1 ? initial + 2 * Math.PI : initial; // [rad]
+        double[] elements = { a, e, 0.7, 1.1, 0.35, wrapped, 0, 0, Periapsis, 0 }; // [km, rad]
+        var deputy = new OrbitalMotion.PropagatedOrbit(elements, mu);
+        foreach (double f in new[] { -1.2, initial, 0.0, 1.4 }) // [rad]
+        {
+            double dt = TimeFromPeriapsis(f, revolutions) - TimeFromPeriapsis(initial, 0); // [s]
+            var actual = deputy.PositionAt(dt);
+            double[] reference = OrbitalMotion.elem2pos(f, elements);
+            var expected = new double3(reference[0], reference[1], reference[2]);
+            Assert.Less(math.distance(actual, expected), 1e-6, $"Position error in km at {f} rad");
+        }
+
+        // Derive flight time from true anomaly without using the propagation solvers.
+        double TimeFromPeriapsis(double f, int turns)
+        {
+            if (e == 1)
+            {
+                double d = Math.Sin(f) / (1 + Math.Cos(f));
+                return Math.Sqrt(2 * Math.Pow(Periapsis, 3) / mu) * (d + d * d * d / 3);
+            }
+            double scale = Math.Sqrt(Math.Abs(a * a * a) / mu); // [s]
+            if (e < 1)
+            {
+                double E = Math.Atan2(Math.Sqrt(1 - e * e) * Math.Sin(f), e + Math.Cos(f)); // [rad]
+                return scale * (E - e * Math.Sin(E) + turns * 2 * Math.PI);
+            }
+            double sinhH = Math.Sqrt(e * e - 1) * Math.Sin(f) / (1 + e * Math.Cos(f));
+            return scale * (e * sinhH - Math.Asinh(sinhH));
+        }
+    }
+
     private void SetUpFormation(double eccentricity = 0.2)
     {
         AddFrame(eccentricity);

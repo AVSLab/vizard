@@ -668,5 +668,25 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         CheckTrack();
         CheckQuarterOrbit(Math.PI / 2);
     }
+
+    [TestCase(false, TestName = "OsculatingAllocationStationaryGroundTrack")]
+    [TestCase(true, TestName = "OsculatingAllocationRotatingGroundTrack")]
+    public void NewGroundTrackSampleUpdatesMarkerWithoutAllocating(bool rotating)
+    {
+        double spinStep = rotating ? meanMotion * SampleInterval / 4 : 0; // [rad]
+        AddFrame();
+        AddFrame(spinStep);
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        Draw();
+        var previous = track.markerSphere.transform.localPosition;
+
+        AddFrame(2 * spinStep);
+        MessageList.CurrentMessage.Spacecraft[0].GroundTrackLineColor.Add(new[] { 255, 0, 0, 255 });
+        AllocationAssert.NoManagedAllocations((Action)Delegate.CreateDelegate(typeof(Action), orbit, "Update"));
+        CheckTrack();
+        Assert.AreNotEqual(previous, track.markerSphere.transform.localPosition);
+        Assert.AreEqual(Color.red, line.startColor);
+        CheckQuarterOrbit(rotating ? 3 * Math.PI / 8 : Math.PI / 2);
+    }
 }
 #endif

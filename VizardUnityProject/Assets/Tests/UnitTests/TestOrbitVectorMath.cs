@@ -36,9 +36,8 @@ public class TestOrbitVectorMath : PlaybackTestFixture
         const double radius = 7000.0; // [km]
         const double step = System.Math.PI / 90.0; // [rad]
         double[] elements = { radius, 0, 0, 0, 0, 0, radius, 1 / radius, radius, radius };
-        double[] parent = { 0, 0, 1000 * radius }; // [m]
+        var parent = new Unity.Mathematics.double3(0, 0, 1000 * radius); // [m]
         var sampler = new OsculatingOrbitSampler();
-        Vector3[] points = System.Array.Empty<Vector3>();
         var camera = new GameObject("Orbit sampling test").AddComponent<Camera>();
         var target = new RenderTexture(2366, 1472, 0);
         try
@@ -52,8 +51,9 @@ public class TestOrbitVectorMath : PlaybackTestFixture
             camera.transform.forward = new Vector3(0.768f, 0.335f, 0.546f);
             camera.transform.position = -29.3f * camera.transform.forward; // [m]
 
-            int split = sampler.Sample(elements, parent, 1000, -step, step, 2, camera, ref points);
-            Assert.IsTrue(split > 0 && split < points.Length - 2);
+            int split = sampler.Sample(elements, parent, 1000, -step, step, 2, camera);
+            var points = sampler.Vertices;
+            Assert.IsTrue(split > 0 && split < sampler.PointCount - 2);
             Assert.AreEqual(Vector3.zero, points[split]);
             // A point inside the first 2 degrees projects beyond the original chord.
             double angle = step / 16;
@@ -61,7 +61,7 @@ public class TestOrbitVectorMath : PlaybackTestFixture
                 (float)(radius * 1000 * (1 - System.Math.Cos(angle))));
             Vector2 expected = camera.WorldToScreenPoint(turn);
             float nearest = float.PositiveInfinity;
-            for (int i = split + 1; i < points.Length; ++i)
+            for (int i = split + 1; i < sampler.PointCount; ++i)
             {
                 Vector2 vertex = camera.WorldToScreenPoint(points[i]);
                 nearest = Mathf.Min(nearest, Vector2.Distance(vertex, expected));
@@ -69,17 +69,18 @@ public class TestOrbitVectorMath : PlaybackTestFixture
             Assert.IsTrue(nearest < 0.5f); // [pixels]
 
             // Return to uniform angular spacing, including both endpoints and exactly one current point.
-            split = sampler.Sample(elements, parent, 1000, (float)(-45 * step), (float)(90 * step), 135, null, ref points);
+            split = sampler.Sample(elements, parent, 1000, (float)(-45 * step), (float)(90 * step), 135, null);
             Assert.AreEqual(45, split);
-            Assert.AreEqual(136, points.Length);
-            for (int i = 0; i < points.Length; ++i)
+            points = sampler.Vertices;
+            Assert.AreEqual(136, sampler.PointCount);
+            for (int i = 0; i < sampler.PointCount; ++i)
             {
-                double actual = System.Math.Atan2(points[i].x, parent[2] - points[i].z);
+                double actual = System.Math.Atan2(points[i].x, parent.z - points[i].z);
                 double error = System.Math.IEEERemainder(actual - (i - split) * step, 2 * System.Math.PI);
                 Assert.IsTrue(System.Math.Abs(error) < 1e-6); // [rad]
             }
-            Assert.AreEqual(0, sampler.Sample(elements, parent, 1000, step, 2 * step, 1, null, ref points));
-            Assert.AreEqual(1, sampler.Sample(elements, parent, 1000, -2 * step, -step, 1, null, ref points));
+            Assert.AreEqual(0, sampler.Sample(elements, parent, 1000, step, 2 * step, 1, null));
+            Assert.AreEqual(1, sampler.Sample(elements, parent, 1000, -2 * step, -step, 1, null));
         }
         finally
         {
@@ -87,6 +88,51 @@ public class TestOrbitVectorMath : PlaybackTestFixture
             Object.DestroyImmediate(target);
             Object.DestroyImmediate(camera.gameObject);
         }
+    }
+
+    [TestCase(0.25)]
+    [TestCase(1.0)]
+    [TestCase(1.5)]
+    public void InclinedStateMatchesPerifocalAxes(double eccentricity)
+    {
+        // Node and inclination are both 90 degrees. The perifocal axes are +Y and +Z.
+        const double periapsis = 7000; // [km]
+        const double rightAngle = System.Math.PI / 2; // [rad]
+        const double anomaly = -0.6; // [rad]
+        double a = eccentricity == 1 ? 0 : periapsis / (1 - eccentricity); // [km]
+        double[] elements = { a, eccentricity, rightAngle, rightAngle, 0, anomaly, 0, 0, periapsis, 0 };
+        double p = periapsis * (1 + eccentricity); // [km]
+        double c = System.Math.Cos(anomaly);
+        double s = System.Math.Sin(anomaly);
+        double radius = p / (1 + eccentricity * c); // [km]
+        double speed = System.Math.Sqrt(EarthMu / p); // [km/s]
+        double[] position = { 0, radius * c, radius * s }; // [km]
+        double[] velocity = { 0, -speed * s, speed * (eccentricity + c) }; // [km/s]
+
+        var state = OrbitalMotion.elem2rv(anomaly, EarthMu, elements);
+        Assert.That(OrbitalMotion.elem2pos(anomaly, elements), Is.EqualTo(position).Within(1e-9));
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.AreEqual(position[i], state[i], 1e-9);
+            Assert.AreEqual(velocity[i], state[i + 3], 1e-12);
+        }
+        var recovered = OrbitalMotion.rv2elem(EarthMu, position, velocity);
+        Assert.AreEqual(eccentricity, recovered[1], 1e-12);
+        Assert.That(OrbitalMotion.elem2pos(recovered[5], recovered), Is.EqualTo(position).Within(1e-9));
+    }
+
+    [TestCase(7000.0, 0.6)]
+    [TestCase(-7000.0, -0.6)]
+    public void RectilinearStatePreservesRadialVelocitySign(double a, double anomaly)
+    {
+        double[] elements = { a, 1, 0, 0, System.Math.PI / 2, anomaly, 0, 0, 0, 0 };
+        double radius = a * (1 - (a > 0 ? System.Math.Cos(anomaly) : System.Math.Cosh(anomaly))); // [km]
+        double speed = System.Math.Sqrt(EarthMu * (2 / radius - 1 / a)); // [km/s]
+        var state = OrbitalMotion.elem2rv(anomaly, EarthMu, elements);
+        Assert.That(OrbitalMotion.elem2pos(anomaly, elements),
+            Is.EqualTo(new[] { 0.0, radius, 0.0 }).Within(1e-9));
+        Assert.AreEqual(radius, state[1], 1e-9);
+        Assert.AreEqual(System.Math.Sign(anomaly) * speed, state[4], 1e-12);
     }
 
     [Test]

@@ -42,6 +42,7 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
     private Camera camera;
     private RenderTexture viewport;
     private OsculatingOrbitLine orbit;
+    private Action updateOrbit;
     private LineRenderer past;
     private LineRenderer future;
 
@@ -106,6 +107,7 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         orbit = Object.Instantiate(template, earth.transform).GetComponent<OsculatingOrbitLine>();
         orbit.isSpacecraft = true;
         orbit.UpdateOrbitLineSegmentCountAndOrbitRange();
+        updateOrbit = (Action)Delegate.CreateDelegate(typeof(Action), orbit, "Update");
         past = orbit.osculatingOrbitLinePlotter.oscOrbitPastLineRenderer;
         future = orbit.osculatingOrbitLinePlotter.oscOrbitFutureLineRenderer;
     }
@@ -501,5 +503,87 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
     }
 
     private static double Anomaly(Vector3 point) => Math.Atan2(point.x, -point.z);
+
+    [Test]
+    public void OrbitalElementSnapshotSurvivesNextFrame()
+    {
+        AddFrame(0.1);
+        Draw(View.Planet);
+        var first = orbit.GetOrbitalElements();
+        AddFrame(0.4);
+        Draw(View.Planet);
+        Assert.AreEqual(0.1, first[1], 1e-12);
+        Assert.AreEqual(0.4, orbit.GetOrbitalElements()[1], 1e-12);
+    }
+
+    [TestCase(false, TestName = "OsculatingAllocationUniformPlanetView")]
+    [TestCase(true, TestName = "OsculatingAllocationAdaptiveSpacecraftView")]
+    public void RedrawReusesOrbitStorage(bool adaptive)
+    {
+        AddFrame(earthX: EarthX);
+        LookAlongOrbit(1);
+        Draw(adaptive ? View.Spacecraft : View.Planet);
+        int count = future.positionCount;
+        if (adaptive) Assert.Greater(count, Segments / 2 + 1);
+
+        AllocationAssert.NoManagedAllocations(updateOrbit);
+        Assert.AreEqual(count, future.positionCount);
+        Assert.AreEqual(past.GetPosition(past.positionCount - 1), future.GetPosition(0));
+    }
+
+    [Test]
+    public void OsculatingAllocationShorterArcUsesOnlyCurrentVertices()
+    {
+        AddFrame();
+        LookAlongOrbit(1);
+        Draw(View.Spacecraft);
+        Assert.Greater(future.positionCount, Segments / 2 + 1);
+
+        // Switching to uniform sampling shortens the arc without changing resolution.
+        Bodies.ViewIsSpacecraftLocal = false;
+        Cameras.CameraTargetIsSpacecraftOrEffector = false;
+        Cameras.CameraTarget = earth;
+        Cameras.CameraTargetName = earth.name;
+        AllocationAssert.NoManagedAllocations(updateOrbit);
+        float radius = (float)(Periapsis * 1000 / Bodies.LocalPlanetViewScale);
+        CheckUniformArc(past, -Segments / 2, 0, radius);
+        CheckUniformArc(future, 0, 0, radius);
+    }
+
+    [TestCase(1, TestName = "OsculatingAllocationHillFrame")]
+    [TestCase(2, TestName = "OsculatingAllocationVelocityFrame")]
+    public void RelativeRedrawUsesCurrentInclinedDeputyWithoutAllocating(int mode)
+    {
+        int previousMode = Settings.SpacecraftRelativeOrbitMode;
+        try
+        {
+            const double e = 0.2;
+            AddFrame(e, earthX: EarthX);
+            var deputy = MessageList.CurrentMessage.Spacecraft[0];
+            MessageList.CurrentMessage.Spacecraft.Add(deputy.Clone());
+            Settings.ChiefSpacecraftIndex = 1;
+            Settings.SpacecraftRelativeOsculatingOrbits = true;
+            Settings.SpacecraftRelativeOrbitMode = mode;
+            Draw(View.Planet);
+
+            // Rotate just the deputy orbit 90 degrees about the periapsis axis.
+            deputy.Velocity[2] = deputy.Velocity[1];
+            deputy.Velocity[1] = 0;
+            AllocationAssert.NoManagedAllocations(updateOrbit);
+
+            // Both start at periapsis with the chief frame aligned to the inertial axes.
+            // At 90 degrees true anomaly the deputy minus chief position is (0, -p, p).
+            double r = Periapsis * 1000 / Bodies.LocalPlanetViewScale; // [Unity units]
+            double p = r * (1 + e); // [Unity units]
+            double tilt = mode == 1 ? 0 : Math.Atan(e); // [rad]
+            var expected = new Vector3((float)(-p * Math.Sin(tilt)), (float)p, (float)(p * Math.Cos(tilt) - r));
+            Assert.Less(Vector3.Distance(expected, future.GetPosition(Segments / 4)), 2e-5f);
+            Assert.AreEqual(past.GetPosition(past.positionCount - 1), future.GetPosition(0));
+        }
+        finally
+        {
+            Settings.SpacecraftRelativeOrbitMode = previousMode;
+        }
+    }
 }
 #endif

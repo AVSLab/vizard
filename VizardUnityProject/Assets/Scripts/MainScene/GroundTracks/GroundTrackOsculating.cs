@@ -18,7 +18,7 @@
  */
 
 using System;
-using System.Linq;
+using Unity.Mathematics;
 using UnityEngine;
 using VizProtobufferMessage;
 /// <summary>
@@ -41,7 +41,6 @@ public class GroundTrackOsculating : MonoBehaviour
     private readonly float scMarkerScale = 0.005f;
     private Vector3[] groundTrackPoints= new Vector3[1];
     
-    private double[] OE = new double[10]; //Orbit elements returned from orbitalMotion.rv2elem
     private Vector3[] oscOrbitPoints = new Vector3[1];
     private double[] timesOfFlight = new double[1];
     private double currentTimeOfFlight;
@@ -55,7 +54,7 @@ public class GroundTrackOsculating : MonoBehaviour
     private int segmentCount = 180;
     private double TAincrementRad;
     
-    private double[] parentAngularVelocity; // [rad/s] null until two distinct attitudes are available
+    private double3? parentAngularVelocity; // [rad/s] null until two distinct attitudes are available
     private int rateEndIndex; // Index of the second attitude sample used for parentAngularVelocity
     private int firstHeldIndex;
     private int lastHeldIndex;
@@ -136,7 +135,6 @@ public class GroundTrackOsculating : MonoBehaviour
 
 	    UpdateColor();
 
-	    OE = oscOrbitLine.GetOrbitalElements();
 	    UpdateParentAngularVelocity();
 	    if (!TrySampleOrbit(out int currentTAIndex))
 	    {
@@ -171,7 +169,7 @@ public class GroundTrackOsculating : MonoBehaviour
     private void UpdateColor()
     {
 	    Color newColor = VizardGUISettings.CreateColorFromIntArray(MessageList.CurrentMessage
-		    .Spacecraft[spacecraftIndex].GroundTrackLineColor.ToArray());
+		    .Spacecraft[spacecraftIndex].GroundTrackLineColor);
 	    groundTrackLine.startColor = newColor;
 	    groundTrackLine.endColor = newColor;
     }
@@ -189,12 +187,13 @@ public class GroundTrackOsculating : MonoBehaviour
 		    timesOfFlight = new double[oscOrbitPoints.Length];
 	    }
 
-	    //Using the OE, calculate position array and the times of flight
-	    double currentTA = OE[5];
+	    var elements = oscOrbitLine.CurrentElements;
+	    var geometry = new OrbitalMotion.OrbitGeometry(elements);
+	    double currentTA = elements[5];
 	    double startTA = currentTA + pastOrbitDegreeRange * Deg2Rad;
 	    double endTA = currentTA + futureOrbitDegreeRange * Deg2Rad;
-	    double eccentricity = OE[1];
-	    double a = OE[0];
+	    double eccentricity = elements[1];
+	    double a = elements[0];
 	    currentTAIndex = -1;
 
 	    if ((1 / a) > 0.0)
@@ -210,12 +209,7 @@ public class GroundTrackOsculating : MonoBehaviour
 		    for (int i = 0; i <= segmentCount; i++)
 		    {
 
-			    //Calculate orbit position relative to center of parent body
-			    double[] positionForCurrentTABSK =
-				    OrbitVectorMath.ScaleVector(OrbitalMotion.elem2pos(cta, OE), 1000.0f);
-			    //Transform into BSK CS and store as Vector3
-			    oscOrbitPoints[i] = new Vector3((float) positionForCurrentTABSK[0],
-				    (float) positionForCurrentTABSK[1], (float) positionForCurrentTABSK[2]);
+			    oscOrbitPoints[i] = PositionMeters(geometry, cta);
 			    if ((currentTAWithinDegreeRange)&&(Math.Abs(cta - currentTA) < 0.001))
 			    {
 				    currentTAIndex = i;
@@ -256,9 +250,7 @@ public class GroundTrackOsculating : MonoBehaviour
 			    // Snapping the current sample must not shift the rest of the arc.
 			    double cta = i == segmentCount ? endTA : startTA + i * step;
 			    if (i == currentTAIndex) cta = currentTA;
-			    double[] positionForCurrentTABSK = OrbitVectorMath.ScaleVector(OrbitalMotion.elem2pos(cta, OE), 1000);
-			    oscOrbitPoints[i] = new Vector3((float) positionForCurrentTABSK[0],
-				    (float) positionForCurrentTABSK[1], (float) positionForCurrentTABSK[2]);
+			    oscOrbitPoints[i] = PositionMeters(geometry, cta);
 			    if (parentAngularVelocity != null)
 			    {
 				    timesOfFlight[i]=CalculateTimeOfFlightOpenOrbit(cta, eccentricity, aCubedOverMuSqrtd);
@@ -272,6 +264,12 @@ public class GroundTrackOsculating : MonoBehaviour
 		    }
 	    }
 	    return true;
+    }
+
+    private static Vector3 PositionMeters(in OrbitalMotion.OrbitGeometry geometry, double anomaly)
+    {
+	    var position = geometry.Position(anomaly) * 1000.0; // [m] Basilisk axes
+	    return new Vector3((float)position.x, (float)position.y, (float)position.z);
     }
 
     private int OpenOrbitCurrentIndex(double startTA, double currentTA, double endTA)
@@ -379,11 +377,11 @@ public class GroundTrackOsculating : MonoBehaviour
     {
 	    double dt = (to.CurrentTime.SimTimeElapsed - from.CurrentTime.SimTimeElapsed) * 1e-9; // [s]
 	    if (dt <= 0) return;
-	    var before = from.CelestialBodies[parentBodyIndex].Rotation.ToArray();
-	    var after = to.CelestialBodies[parentBodyIndex].Rotation.ToArray();
-	    var delta = OrbitVectorMath.Dot3x3Matrix(after, OrbitVectorMath.TransposeMatrix(before));
-	    var rate = OrbitVectorMath.ScaleVector(OrbitalMotion.DCM2PRV(delta), 1 / dt);
-	    if (!double.IsFinite(OrbitVectorMath.Magnitude(rate))) return;
+	    var before = OrbitVectorMath.ReadMatrix(from.CelestialBodies[parentBodyIndex].Rotation);
+	    var after = OrbitVectorMath.ReadMatrix(to.CelestialBodies[parentBodyIndex].Rotation);
+	    var delta = math.mul(after, math.transpose(before));
+	    var rate = OrbitalMotion.DCM2PRV(delta) * (1 / dt);
+	    if (!double.IsFinite(math.length(rate))) return;
 	    parentAngularVelocity = rate;
 	    rateEndIndex = toIndex;
     }
@@ -395,22 +393,19 @@ public class GroundTrackOsculating : MonoBehaviour
 		    groundTrackPoints = new Vector3[oscOrbitPoints.Length];
 	    }
 
-	    if (parentAngularVelocity != null)
+	    if (parentAngularVelocity is double3 rate)
 	    {
-		    VizMessage current = MessageList.CurrentMessage;
-		    double[] currentParentDCM = current.CelestialBodies[parentBodyIndex].Rotation.ToArray();
-		    double[] currentParentDCMTranspose = OrbitVectorMath.TransposeMatrix(currentParentDCM);
+		    var attitude = MessageList.CurrentMessage.CelestialBodies[parentBodyIndex].Rotation;
+		    var current = OrbitVectorMath.ReadMatrix(attitude);
+		    var transpose = math.transpose(current);
 		    for (int i = 0; i < groundTrackPoints.Length; i++)
 		    {
-			    var PRVDiff = OrbitVectorMath.ScaleVector(parentAngularVelocity, timesOfFlight[i] - currentTimeOfFlight);
-			    var DCMDiffFuture = OrbitalMotion.PRV2DCM(PRVDiff);
-			    var DCMFuture = OrbitVectorMath.Dot3x3Matrix(DCMDiffFuture, currentParentDCM);
-			    var fixedFramePositionBSK = new double[] {oscOrbitPoints[i].x, oscOrbitPoints[i].y, oscOrbitPoints[i].z};
-			    fixedFramePositionBSK =
-				    OrbitVectorMath.ApplyTransformationMatrixToVector(DCMFuture, fixedFramePositionBSK);
-			    fixedFramePositionBSK =
-				    OrbitVectorMath.ApplyTransformationMatrixToVector(currentParentDCMTranspose, fixedFramePositionBSK);
-			    groundTrackPoints[i] = OrbitVectorMath.ReturnVector3(OrbitVectorMath.TransformFromBSKCStoUnity(fixedFramePositionBSK));
+			    var rotation = rate * (timesOfFlight[i] - currentTimeOfFlight);
+			    var future = math.mul(OrbitalMotion.PRV2DCM(rotation, out _), current);
+			    var point = oscOrbitPoints[i];
+			    var fixedPosition = math.mul(future, new double3(point.x, point.y, point.z));
+			    var position = math.mul(transpose, fixedPosition);
+			    groundTrackPoints[i] = new Vector3((float)position.y, (float)position.z, (float)-position.x);
 		    }
 	    }
 	    else

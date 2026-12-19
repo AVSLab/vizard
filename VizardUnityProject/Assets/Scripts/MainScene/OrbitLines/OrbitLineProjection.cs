@@ -36,6 +36,11 @@ internal static class OrbitLineProjection
 
     internal static void ProjectDistantVertices(int parentBodyIndex, Vector3[] points)
     {
+        ProjectDistantVertices(parentBodyIndex, points, points.Length);
+    }
+
+    internal static void ProjectDistantVertices(int parentBodyIndex, Vector3[] points, int count)
+    {
         if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal || CameraBeyondProjectionWall) return;
 
         // A nearby spacecraft can orbit a small body projected much farther away.
@@ -51,7 +56,7 @@ internal static class OrbitLineProjection
 
         // Leave local points at their physical depth. Move distant points along their
         // sightlines, interpolating depth from the wall to the projected body center.
-        for (int i = 0; i < points.Length; ++i)
+        for (int i = 0; i < count; ++i)
         {
             // Preserve Vector3 rounding between operations without copying vectors through
             // the subtraction, scaling and addition operators for every vertex.
@@ -76,14 +81,6 @@ internal static class OrbitLineProjection
             point.y = eye.y + ray.y;
             point.z = eye.z + ray.z;
         }
-    }
-
-    internal static void ProjectOrigin(int parentBodyIndex, double[] origin, ref double unitsPerDistance)
-    {
-        var projected = ProjectOrigin(parentBodyIndex, new double3(origin[0], origin[1], origin[2]), ref unitsPerDistance);
-        origin[0] = projected.x;
-        origin[1] = projected.y;
-        origin[2] = projected.z;
     }
 
     internal static double3 ProjectOrigin(int parentBodyIndex, double3 origin, ref double unitsPerDistance)

@@ -29,6 +29,7 @@ public class OsculatingOrbitLinePlotter : MonoBehaviour
     public TruePathLinePlotter truePathOrbitLinePlotter;
     public Color lineColor;
     private Vector3[] lineVertices;
+    private int vertexCount;
     private int indexOfCurrentTimestepPoint;
     private readonly float minValue = 0.2f;
     private readonly float maxValue = 0.9f;
@@ -52,6 +53,13 @@ public class OsculatingOrbitLinePlotter : MonoBehaviour
     //Plot an array of points as a continuous line
     public void PlotLine(Vector3[] pointsToPlot, int currentTimestepIndex)
     {
+        PlotLine(pointsToPlot, currentTimestepIndex, pointsToPlot.Length);
+    }
+
+    // The adaptive sampler can retain a buffer larger than the current arc.
+    internal void PlotLine(Vector3[] pointsToPlot, int currentTimestepIndex, int count)
+    {
+        vertexCount = count;
         indexOfCurrentTimestepPoint = currentTimestepIndex;
         Color startColor = lineColor;
         startColor.a = maxValue;
@@ -61,14 +69,14 @@ public class OsculatingOrbitLinePlotter : MonoBehaviour
         midColor.a = midValue;
 
 
-        int futureLength = pointsToPlot.Length - indexOfCurrentTimestepPoint;
+        int futureLength = vertexCount - indexOfCurrentTimestepPoint;
         int pastLength = indexOfCurrentTimestepPoint + 1;
         if (indexOfCurrentTimestepPoint == 0)
         {
             pastLength = 0;
             midColor = endColor;
         }
-        else if (indexOfCurrentTimestepPoint == pointsToPlot.Length - 1)
+        else if (indexOfCurrentTimestepPoint == vertexCount - 1)
         {
             futureLength = 0;
             midColor = startColor;
@@ -130,7 +138,6 @@ public class OsculatingOrbitLinePlotter : MonoBehaviour
                 GL.PushMatrix();
                 GL.MultMatrix(transform.localToWorldMatrix);
 
-                int vertexCount = lineVertices.Length;
                 float startValue = midValue;
                 float endValue = minValue;
                 if (indexOfCurrentTimestepPoint == vertexCount - 1)

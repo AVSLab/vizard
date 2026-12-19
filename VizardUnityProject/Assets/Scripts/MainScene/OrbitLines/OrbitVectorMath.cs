@@ -148,29 +148,51 @@ public static class OrbitVectorMath
 		return RFMatrix;
 	}
 	
-	public static double[] CalculateHillFrame(double[] rvec, double[] vvec){
-		double[] ri = Normalized(rvec);
-		double[] hi = Normalized(Cross(ri, vvec));
-		double[] ti = Normalized(Cross(hi,ri));
-		double[] HFMatrix = {
-			ri[0], ri[1], ri[2],
-			ti[0], ti[1], ti[2],
-			hi[0], hi[1], hi[2]
-		};
-		return HFMatrix;
+	// Rows are the radial, transverse (or velocity), and normal axes in BSK coordinates.
+	internal static double3x3 RelativeFrame(double3 position, double3 velocity, bool hill)
+	{
+		double3 radial, transverse, normal;
+		if (hill)
+		{
+			radial = math.normalize(position);
+			normal = math.normalize(math.cross(radial, velocity));
+			transverse = math.normalize(math.cross(normal, radial));
+		}
+		else
+		{
+			transverse = math.normalize(velocity);
+			normal = math.normalize(math.cross(position, velocity));
+			radial = math.normalize(math.cross(transverse, normal));
+		}
+		return math.transpose(new double3x3(radial, transverse, normal));
 	}
 
-	public static double[] CalculateVelocityFrame(double[] rvec, double[] vvec){
-		double[] vi = Normalized(vvec);
-		double[] hi = Normalized(Cross(rvec, vvec));
-		double[] ri = Normalized(Cross(vi, hi));
-		double[] VFMatrix = {
-			ri[0], ri[1], ri[2],
-			vi[0], vi[1], vi[2],
-			hi[0], hi[1], hi[2]
-		};
-		return VFMatrix;
+	private static double[] RelativeFrame(double[] r, double[] v, bool hill)
+	{
+		return RowMajorValues(RelativeFrame(new double3(r[0], r[1], r[2]), new double3(v[0], v[1], v[2]), hill));
 	}
+
+	internal static double3x3 ReadMatrix(System.Collections.Generic.IList<double> values)
+	{
+		return new double3x3(
+			values[0], values[1], values[2],
+			values[3], values[4], values[5],
+			values[6], values[7], values[8]);
+	}
+
+	internal static double[] RowMajorValues(double3x3 frame)
+	{
+		return new[]
+		{
+			frame.c0.x, frame.c1.x, frame.c2.x,
+			frame.c0.y, frame.c1.y, frame.c2.y,
+			frame.c0.z, frame.c1.z, frame.c2.z
+		};
+	}
+
+	public static double[] CalculateHillFrame(double[] rvec, double[] vvec) => RelativeFrame(rvec, vvec, true);
+
+	public static double[] CalculateVelocityFrame(double[] rvec, double[] vvec) => RelativeFrame(rvec, vvec, false);
 
 	public static double[] TransformFromUnityCStoBSK(double[] vec){
 		return new [] {-vec[2], vec[0], vec[1]};
@@ -313,6 +335,18 @@ public static class OrbitVectorMath
 	
 	public static int[] FindPrimaryBody(int thisIndex, bool isSpacecraft, bool test=false)
 	{
+		var bodies = PrimaryBodies(thisIndex, isSpacecraft, test);
+		return new[] { bodies.primary, bodies.nearby };
+	}
+
+	private static double3 UnityPosition(int index, bool spacecraft)
+	{
+		var p = MainCameraUtilities.ObjectPositionBSK(index, spacecraft);
+		return new double3(p.y, p.z, -p.x);
+	}
+
+	internal static (int primary, int nearby) PrimaryBodies(int thisIndex, bool isSpacecraft, bool test = false)
+	{
 		int nearbySmallBodyIndex = -1;
 
 		int bigIndex = -1;
@@ -327,23 +361,14 @@ public static class OrbitVectorMath
 
 		double minDistanceSqd=1E6;
 
-		double[] thisBodyPosition;
-		if (isSpacecraft)
-		{
-			thisBodyPosition= SpacecraftStateUtilities.GetAbsSpacecraftPositionUnityCS(thisIndex);
-		}
-		else
-		{
-			thisBodyPosition = CelestialBodyStateUtilities.GetAbsolutePlanetPositionUnityCS(thisIndex);
-		}
+		var thisBodyPosition = UnityPosition(thisIndex, isSpacecraft);
 
 		for (int bodyIndex = 0; bodyIndex < MessageList.CurrentMessage.CelestialBodies.Count; bodyIndex++)
 		{
 			if ((isSpacecraft) || (thisIndex != bodyIndex))
 			{
-				double[] r_sc_to_p = Subtract(thisBodyPosition,
-					CelestialBodyStateUtilities.GetAbsolutePlanetPositionUnityCS(bodyIndex));
-				double r_sc_to_p_sqd = Dot(r_sc_to_p, r_sc_to_p) / (1000 * 1000); //squared distance in km^2
+				var offset = thisBodyPosition - UnityPosition(bodyIndex, false);
+				double r_sc_to_p_sqd = math.lengthsq(offset) / (1000 * 1000); // [km^2]
 				double bodyMu;
 				if (test)
 				{
@@ -402,45 +427,39 @@ public static class OrbitVectorMath
 			}
 		}
 
-		Tuple<int, double> firstCompareResultBody = SphereOfInfluence(thisBodyPosition, medIndex, medMu,  bigIndex, bigMu);
-		Tuple<int, double> finalResultBody = SphereOfInfluence(thisBodyPosition, smallIndex, smallMu, firstCompareResultBody.Item1, firstCompareResultBody.Item2);
-		
-		int parentBodyIndex = finalResultBody.Item1;
-		
-		return new []{parentBodyIndex, nearbySmallBodyIndex};
+		var first = SphereOfInfluence(thisBodyPosition, medIndex, medMu, bigIndex, bigMu);
+		var parent = SphereOfInfluence(thisBodyPosition, smallIndex, smallMu, first.index, first.mu);
+		return (parent.index, nearbySmallBodyIndex);
 	}
 
-	public static Tuple<int, double> SphereOfInfluence(double[] spacecraftPosition, int body1Index, double body1Mu, int body2Index, double body2Mu){
+	public static Tuple<int, double> SphereOfInfluence(double[] spacecraftPosition, int body1Index, double body1Mu, int body2Index, double body2Mu)
+	{
+		var position = new double3(spacecraftPosition[0], spacecraftPosition[1], spacecraftPosition[2]);
+		var result = SphereOfInfluence(position, body1Index, body1Mu, body2Index, body2Mu);
+		return Tuple.Create(result.index, result.mu);
+	}
+
+	private static (int index, double mu) SphereOfInfluence(double3 spacecraftPosition,
+		int body1Index, double body1Mu, int body2Index, double body2Mu)
+	{
 		if ((body1Index != -1) && (body2Index != -1))
 		{
-			double[] body1Pos = CelestialBodyStateUtilities.GetAbsolutePlanetPositionUnityCS(body1Index);
-			double[] body2Pos = CelestialBodyStateUtilities.GetAbsolutePlanetPositionUnityCS(body2Index);
-			double R_btwn_bodies = Magnitude(Subtract(body1Pos, body2Pos));
-
+			var body1Pos = UnityPosition(body1Index, false);
+			var body2Pos = UnityPosition(body2Index, false);
+			double separation = math.length(body1Pos - body2Pos);
 			if (body1Mu < body2Mu)
 			{
-				double r_small = Magnitude(Subtract(spacecraftPosition, body1Pos));
-				double rSOI = R_btwn_bodies * Math.Pow(body1Mu / body2Mu, 0.4);
-				if (r_small < rSOI)
-				{
-					return Tuple.Create(body1Index, body1Mu);
-				}
-				return Tuple.Create(body2Index, body2Mu);
+				double radius = separation * Math.Pow(body1Mu / body2Mu, 0.4);
+				if (math.length(spacecraftPosition - body1Pos) < radius) return (body1Index, body1Mu);
+				return (body2Index, body2Mu);
 			}
-			else
-			{
-				double r_small = Magnitude(Subtract(spacecraftPosition, body2Pos));
-				double rSOI = R_btwn_bodies * Math.Pow(body2Mu / body1Mu, 0.4);
-				if (r_small < rSOI)
-				{
-					return Tuple.Create(body2Index, body2Mu);
-				}
-					
-				return Tuple.Create(body1Index, body1Mu);
-			}
+			double otherRadius = separation * Math.Pow(body2Mu / body1Mu, 0.4);
+			if (math.length(spacecraftPosition - body2Pos) < otherRadius) return (body2Index, body2Mu);
+			return (body1Index, body1Mu);
 		}
-		return Tuple.Create(body2Index, body2Mu);
+		return (body2Index, body2Mu);
 	}
+
 	 public static Color HSL2RGB(double h, double sl, double l)
       {
 	      //Courtesy of GeekyMonkey: https://geekymonkey.com/Programming/CSharp/RGB2HSL_HSL2RGB.htm

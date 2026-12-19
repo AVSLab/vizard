@@ -18,6 +18,7 @@
  */
 
 using UnityEngine;
+using Unity.Mathematics;
 /// <summary>
 /// Calculates the instantaneous osculating orbit line for a scenario object
 /// </summary>
@@ -39,17 +40,41 @@ public class OsculatingOrbitLine : MonoBehaviour
 	private bool currentTAInsideRange = true;
 	
 	private double currentScale = 1;
-	private double[] OE = new double[10]; //Orbit elements returned from orbitalMotion.rv2elem
-	private double[] bodyPosition = new double[]{0,0,0};
-	private double[] parentPosition = new double[]{0,0,0};
-	private double[] bodyVelocity = new double[]{0,0,0};
-	private double[] parentVelocity = new double[]{0,0,0};
-
+	// The ground track reads the deputy's elements. The chief must never overwrite them.
+	private readonly double[] OE = new double[10];
+	private readonly double[] chiefElem = new double[10];
 	private readonly OsculatingOrbitSampler sampler = new OsculatingOrbitSampler();
-	private Vector3[] pointsToPlot = new Vector3[1];
-	private double[,] chief_dT_Pos_Vel = new double[1, 7];
-	private double[] chief0 = new double[7];
-	
+	private Vector3[] relativePoints = System.Array.Empty<Vector3>();
+	private ChiefSample[] chiefSamples = System.Array.Empty<ChiefSample>();
+	private double3 initialChiefPosition, initialChiefVelocity;
+	private GravityParameter bodyGravity, chiefGravity;
+
+	private struct ChiefSample
+	{
+		public double deltaT; // [s]
+		public double3 position; // [km]
+		public double3 velocity; // [km/s]
+	}
+
+	// Reading Unity's object name allocates a string. Gravity is fixed for a scene
+	// body, but the selected parent can change as the spacecraft moves.
+	private struct GravityParameter
+	{
+		private GameObject body;
+		private double mu; // [km^3/s^2]
+
+		public double ForParent(int index)
+		{
+			var parent = CelestialBodyStateUtilities.CelestialBodiesList[index];
+			if (parent != body)
+			{
+				body = parent;
+				mu = CelestialBodyStateUtilities.GetMu(parent.name);
+			}
+			return mu;
+		}
+	}
+
 	private const double PI = System.Math.PI;
 
 	private bool drawThisOrbitLine = true;
@@ -60,17 +85,14 @@ public class OsculatingOrbitLine : MonoBehaviour
 	public GroundTrackOsculating groundTrackOsculating;
 	public GroundTrackTruePath groundTrackLineTruePath;
 
-	private double[] saveRvec;
-	private double[] saveVvec;
-	
 	public void InitializeOrbitLine(GameObject body, int BodyIndex, bool bodyIsSpacecraft){//string name, string parentName, bool bodyIsSpacecraft, bool bodyIsMoon, bool updateParentBody){
 		isSpacecraft = bodyIsSpacecraft;
 		gameObject.name = body.name+"OrbitLine";
 		bodyIndex = BodyIndex;
 		updatePrimaryBody = (isSpacecraft) || (body.GetComponent<PlanetController>().updateParentBody);
 		parentBodyIndex = updatePrimaryBody
-			? OrbitVectorMath.FindPrimaryBody(bodyIndex, isSpacecraft)[0]
-			: parentBodyIndex = body.GetComponent<PlanetController>().parentBodyIndex;
+			? OrbitVectorMath.PrimaryBodies(bodyIndex, isSpacecraft).primary
+			: body.GetComponent<PlanetController>().parentBodyIndex;
 
 		if (isSpacecraft)
 		{
@@ -86,7 +108,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 			Destroy(groundTrackLineTruePath.gameObject);
 		}
 		
-		parentBodyMu = CelestialBodyStateUtilities.GetMu (CelestialBodyStateUtilities.CelestialBodiesList[parentBodyIndex].name);
+		parentBodyMu = bodyGravity.ForParent(parentBodyIndex);
 		
 		UpdateOrbitLineSegmentCountAndOrbitRange();
 	}
@@ -116,17 +138,26 @@ public class OsculatingOrbitLine : MonoBehaviour
 			}
 
 			osculatingOrbitLinePlotter.enabled = drawThisOrbitLine;
-			if (drawThisOrbitLine){
-				int splitIndex = pastSegmentCount;
-				if (plotRelativeOrbitLine){
+			if (drawThisOrbitLine)
+			{
+				if (plotRelativeOrbitLine)
+				{
 					DrawSpacecraftRelativeOrbitLine();
-				}else{
-					splitIndex = DrawParentBodyRelativeOrbitLine();
+					PlotOrbit(relativePoints, relativePoints.Length, pastSegmentCount);
 				}
-				OrbitLineProjection.ProjectDistantVertices(parentBodyIndex, pointsToPlot);
-				osculatingOrbitLinePlotter.PlotLine(pointsToPlot, splitIndex);
+				else
+				{
+					int split = DrawParentBodyRelativeOrbitLine();
+					PlotOrbit(sampler.Vertices, sampler.PointCount, split);
+				}
 			}
 		}
+	}
+
+	private void PlotOrbit(Vector3[] vertices, int count, int split)
+	{
+		OrbitLineProjection.ProjectDistantVertices(parentBodyIndex, vertices, count);
+		osculatingOrbitLinePlotter.PlotLine(vertices, split, count);
 	}
 
 	private void SetOrbitLineVisibility(){
@@ -137,8 +168,6 @@ public class OsculatingOrbitLine : MonoBehaviour
 			if((plotRelativeOrbitLine)&&(VizardGUISettings.ChiefSpacecraftIndex == bodyIndex))
 			{
 				drawThisOrbitLine = false;
-				chief_dT_Pos_Vel = new double[1, 7];
-				pointsToPlot = new Vector3[1];
 			}
 		}else{ // it's a celestial body (not sun, because no orbit line for sun)
 			plotRelativeOrbitLine = false;
@@ -173,93 +202,62 @@ public class OsculatingOrbitLine : MonoBehaviour
 			currentScale = 1f/currentScale;
 		}
 
-		if (isSpacecraft) {
-			bodyPosition = SpacecraftStateUtilities.GetAbsSpacecraftPositionUnityCS (bodyIndex);
-			bodyVelocity = SpacecraftStateUtilities.GetAbsSpacecraftVelocityUnityCS (bodyIndex);
-			parentBodyIndex = (OrbitVectorMath.FindPrimaryBody (bodyIndex, true))[0];
-			parentBodyMu = CelestialBodyStateUtilities.GetMu (CelestialBodyStateUtilities.CelestialBodiesList[parentBodyIndex].name);
-		} else {
-			if (updatePrimaryBody){
-				parentBodyIndex = OrbitVectorMath.FindPrimaryBody(bodyIndex, false)[0];
-			}
-			bodyPosition = CelestialBodyStateUtilities.GetAbsolutePlanetPositionUnityCS (bodyIndex);
-			bodyVelocity = CelestialBodyStateUtilities.GetAbsPlanetVelocityUnityCS(bodyIndex);
+		if (isSpacecraft || updatePrimaryBody)
+		{
+			parentBodyIndex = OrbitVectorMath.PrimaryBodies(bodyIndex, isSpacecraft).primary;
+			if (isSpacecraft) parentBodyMu = bodyGravity.ForParent(parentBodyIndex);
 		}
 
-		parentPosition = CelestialBodyStateUtilities.GetAbsolutePlanetPositionUnityCS (parentBodyIndex);
-		parentVelocity = CelestialBodyStateUtilities.GetAbsPlanetVelocityUnityCS (parentBodyIndex);
+		RelativeState(bodyIndex, isSpacecraft, parentBodyIndex, out var position, out var velocity);
+		OrbitalMotion.WriteElements(parentBodyMu, position, velocity, OE);
+	}
 
-		//Note that I am also putting these vectors back into BSK CS and  changing them into km instead of meters at the same time
-		double[] rvec = new double[]{
-			(-bodyPosition [2] + parentPosition [2])/1000,
-			(bodyPosition [0] - parentPosition [0])/1000,
-			(bodyPosition [1] - parentPosition [1])/1000};
-		saveRvec = rvec;
-		double[] vvec = new double[]{
-			(-bodyVelocity [2] + parentVelocity [2])/1000,
-			(bodyVelocity [0] - parentVelocity [0])/1000,
-			(bodyVelocity [1] - parentVelocity [1])/1000};
-		saveVvec = vvec;
-		//Calculate the orbital elements
-		OE = OrbitalMotion.rv2elem (parentBodyMu, saveRvec, saveVvec);
+	private static void RelativeState(int index, bool spacecraft, int parentIndex,
+		out double3 position, out double3 velocity)
+	{
+		// Subtract in Basilisk axes before converting metres to kilometres.
+		var message = MessageList.CurrentMessage;
+		var v = spacecraft ? message.Spacecraft[index].Velocity : message.CelestialBodies[index].Velocity;
+		var parentV = message.CelestialBodies[parentIndex].Velocity;
+		position = (MainCameraUtilities.ObjectPositionBSK(index, spacecraft)
+			- MainCameraUtilities.ObjectPositionBSK(parentIndex, false)) / 1000.0;
+		velocity = new double3(v[0] - parentV[0], v[1] - parentV[1], v[2] - parentV[2]) / 1000.0;
 	}
 
 	private int DrawParentBodyRelativeOrbitLine()
 	{
-		double[] parent = CelestialBodyStateUtilities.ViewIsLocal
-			? MainCameraUtilities.GetScaledObjectPositionRelToCamTgt(parentBodyIndex)
-			: OrbitVectorMath.ScaleVector(parentPosition, 1.0 / currentScale);
+		double3 parent;
+		if (CelestialBodyStateUtilities.ViewIsLocal)
+		{
+			parent = MainCameraUtilities.ScaledObjectOffset(parentBodyIndex, false);
+		}
+		else
+		{
+			var p = MainCameraUtilities.ObjectPositionBSK(parentBodyIndex, false);
+			parent = new double3(p.y, p.z, -p.x) * (1.0 / currentScale);
+		}
 		double unitsPerKm = 1000.0 / currentScale;
-		OrbitLineProjection.ProjectOrigin(parentBodyIndex, parent, ref unitsPerKm);
+		parent = OrbitLineProjection.ProjectOrigin(parentBodyIndex, parent, ref unitsPerKm);
 		Camera camera = CelestialBodyStateUtilities.ViewIsSpacecraftLocal ? MainCameraUtilities.MainCamera : null;
 		return sampler.Sample(OE, parent, unitsPerKm, pastOrbitDegreeRangeRadians, futureOrbitDegreeRangeRadians,
-			segmentCount, camera, ref pointsToPlot);
+			segmentCount, camera);
 	}
 
-	public bool CalculateChiefSpacecraftPositionsAndVelocities(){
-		
-		if (chief_dT_Pos_Vel.GetLength(0) != segmentCount + 1)
+	public bool CalculateChiefSpacecraftPositionsAndVelocities()
+	{
+		if (chiefSamples.Length != segmentCount + 1)
 		{
-			chief_dT_Pos_Vel = new double[segmentCount + 1, 7];
+			chiefSamples = new ChiefSample[segmentCount + 1];
 		}
 		int chiefIndex = VizardGUISettings.ChiefSpacecraftIndex;
-		double[] chiefBodyPosition = SpacecraftStateUtilities.GetAbsSpacecraftPositionUnityCS (chiefIndex);
-		double[] chiefBodyVelocity = SpacecraftStateUtilities.GetAbsSpacecraftVelocityUnityCS (chiefIndex);
-
-		int chiefParentBodyIndex = (OrbitVectorMath.FindPrimaryBody (chiefIndex, true))[0];
-		double chiefParentBodyMu = CelestialBodyStateUtilities.GetMu (CelestialBodyStateUtilities.CelestialBodiesList[chiefParentBodyIndex].name);
-
-		double[] chiefParentPosition = CelestialBodyStateUtilities.GetAbsolutePlanetPositionUnityCS (chiefParentBodyIndex);
-		double[] chiefParentVelocity = CelestialBodyStateUtilities.GetAbsPlanetVelocityUnityCS (chiefParentBodyIndex);
-
-		//Note that I am also putting these vectors back into BSK CS and  changing them into km instead of meters at the same time
-		double[] chiefToParentRelativePosition = new double[]{
-			(-chiefBodyPosition [2] + chiefParentPosition [2])/1000,
-			(chiefBodyPosition [0] - chiefParentPosition [0])/1000,
-			(chiefBodyPosition [1] - chiefParentPosition [1])/1000};
-
-		double[] chiefToParentRelativeVelocity = new double[]{
-			(-chiefBodyVelocity [2] + chiefParentVelocity [2])/1000,
-			(chiefBodyVelocity [0] - chiefParentVelocity [0])/1000,
-			(chiefBodyVelocity [1] - chiefParentVelocity [1])/1000};
-
-		//Now get the orbital elements calculated
-		// order in returned array: a,  e,  i,  OMEGA, omega,  f,  rmag,  alpha,  rPeriap,  rApoap
-		double[] chiefElem =  OrbitalMotion.rv2elem(chiefParentBodyMu, chiefToParentRelativePosition, chiefToParentRelativeVelocity);
-
+		int parent = OrbitVectorMath.PrimaryBodies(chiefIndex, true).primary;
+		double chiefParentBodyMu = chiefGravity.ForParent(parent);
+		RelativeState(chiefIndex, true, parent, out initialChiefPosition, out initialChiefVelocity);
+		OrbitalMotion.WriteElements(chiefParentBodyMu, initialChiefPosition, initialChiefVelocity, chiefElem);
+		var geometry = new OrbitalMotion.OrbitGeometry(chiefElem);
 		double currentTA = chiefElem[5];
 		double eccentricity = chiefElem[1];
-		
-		chief0 = new double[] {
-			0,
-			chiefToParentRelativePosition[0],
-			chiefToParentRelativePosition[1],
-			chiefToParentRelativePosition[2],
-			chiefToParentRelativeVelocity[0],
-			chiefToParentRelativeVelocity[1],
-			chiefToParentRelativeVelocity[2]
-		};
-		
+
 		//Check for ellipticity
 		if (1/chiefElem[0]>0){ //Elliptic chief orbit
 			double aCubedOverMuSqrtd = System.Math.Sqrt(chiefElem[0]*chiefElem[0]*chiefElem[0]/chiefParentBodyMu);
@@ -274,10 +272,6 @@ public class OsculatingOrbitLine : MonoBehaviour
 				{
 					CTA = currentTA;
 				}
-				double[] rvForCurrentTA =
-					OrbitalMotion.elem2rv(CTA, chiefParentBodyMu, chiefElem);
-				chiefToParentRelativePosition = new double[] {rvForCurrentTA[0], rvForCurrentTA[1], rvForCurrentTA[2]};
-				chiefToParentRelativeVelocity = new double[] {rvForCurrentTA[3], rvForCurrentTA[4], rvForCurrentTA[5]};
 				double currentTACalc = CTA;
 				int addLoop = 0;
 				while (System.Math.Abs(currentTACalc) > 2.0 * PI)
@@ -291,13 +285,9 @@ public class OsculatingOrbitLine : MonoBehaviour
 
 				double deltaT = aCubedOverMuSqrtd * (meanAnom - meanAnomT0) + addLoop * totalPeriod;
 
-				chief_dT_Pos_Vel[i, 0] = deltaT;
-				chief_dT_Pos_Vel[i, 1] = chiefToParentRelativePosition[0];
-				chief_dT_Pos_Vel[i, 2] = chiefToParentRelativePosition[1];
-				chief_dT_Pos_Vel[i, 3] = chiefToParentRelativePosition[2];
-				chief_dT_Pos_Vel[i, 4] = chiefToParentRelativeVelocity[0];
-				chief_dT_Pos_Vel[i, 5] = chiefToParentRelativeVelocity[1];
-				chief_dT_Pos_Vel[i, 6] = chiefToParentRelativeVelocity[2];
+				ref var sample = ref chiefSamples[i];
+				sample.deltaT = deltaT;
+				geometry.State(CTA, chiefParentBodyMu, out sample.position, out sample.velocity);
 				CTA += TAincrementRad;
 			}
 		}
@@ -353,17 +343,9 @@ public class OsculatingOrbitLine : MonoBehaviour
 					timeIncrement = (timeHp90 - time0) / (segmentCount - pastSegmentCount);
 				}
 
-				double[] rvForCurrentTA = OrbitalMotion.elem2rv(CTA, chiefParentBodyMu, chiefElem);
-				chiefToParentRelativePosition = new double[] {rvForCurrentTA[0], rvForCurrentTA[1], rvForCurrentTA[2]};
-				chiefToParentRelativeVelocity = new double[] {rvForCurrentTA[3], rvForCurrentTA[4], rvForCurrentTA[5]};
-
-				chief_dT_Pos_Vel[i, 0] = deltaT;
-				chief_dT_Pos_Vel[i, 1] = chiefToParentRelativePosition[0];
-				chief_dT_Pos_Vel[i, 2] = chiefToParentRelativePosition[1];
-				chief_dT_Pos_Vel[i, 3] = chiefToParentRelativePosition[2];
-				chief_dT_Pos_Vel[i, 4] = chiefToParentRelativeVelocity[0];
-				chief_dT_Pos_Vel[i, 5] = chiefToParentRelativeVelocity[1];
-				chief_dT_Pos_Vel[i, 6] = chiefToParentRelativeVelocity[2];
+				ref var sample = ref chiefSamples[i];
+				sample.deltaT = deltaT;
+				geometry.State(CTA, chiefParentBodyMu, out sample.position, out sample.velocity);
 
 				//Calculate next time step's TA:
 				deltaT += timeIncrement;
@@ -381,32 +363,19 @@ public class OsculatingOrbitLine : MonoBehaviour
 	
 	private void DrawSpacecraftRelativeOrbitLine(){
 		bool useHillFrame = VizardGUISettings.SpacecraftRelativeOrbitMode==1;
-		bool competeChiefUpdate = CalculateChiefSpacecraftPositionsAndVelocities();
-		
-		if (pointsToPlot.Length != chief_dT_Pos_Vel.GetLength(0))
+		CalculateChiefSpacecraftPositionsAndVelocities();
+		if (relativePoints.Length != chiefSamples.Length)
 		{
-			pointsToPlot = new Vector3[chief_dT_Pos_Vel.GetLength(0)];
-		}
-		
-		double[] DCM_T0;
-		double[] DCMTranspose_T0;
-		if (useHillFrame){
-			DCM_T0 = OrbitVectorMath.CalculateHillFrame(new double[]{chief0[1], chief0[2], chief0[3]}, new double[]{chief0[4], chief0[5], chief0[6]});
-		}else{
-			DCM_T0 = OrbitVectorMath.CalculateVelocityFrame(new double[]{chief0[1], chief0[2], chief0[3]}, new double[]{chief0[4], chief0[5], chief0[6]});
+			relativePoints = new Vector3[chiefSamples.Length];
 		}
 
-		DCMTranspose_T0 = OrbitVectorMath.TransposeMatrix(DCM_T0);
-
-		double[] chiefPosition = MainCameraUtilities.GetScaledObjectPositionRelToCamTgt(
-			VizardGUISettings.ChiefSpacecraftIndex, isSpacecraft: true);
+		var initialToInertial = math.transpose(OrbitVectorMath.RelativeFrame(
+			initialChiefPosition, initialChiefVelocity, useHillFrame));
+		var chiefPosition = MainCameraUtilities.ScaledObjectOffset(VizardGUISettings.ChiefSpacecraftIndex, true);
 		double unitsPerKm = 1000.0 / currentScale;
-		OrbitLineProjection.ProjectOrigin(parentBodyIndex, chiefPosition, ref unitsPerKm);
+		chiefPosition = OrbitLineProjection.ProjectOrigin(parentBodyIndex, chiefPosition, ref unitsPerKm);
+		var deputy = new OrbitalMotion.OrbitGeometry(OE);
 
-		//TODO: Figure out why this has to be recalculated here. Execution order indicates CalculateOrbitalElements is happening first, so OE should be good, 
-		//but if it isn't recalculated here the relative line draws through chief instead of through deputy.
-		OE = OrbitalMotion.rv2elem(parentBodyMu, saveRvec, saveVvec);
-		
 		double aCubedOverMuSqrtd;
 		double eccentricAnomAtT0;
 		double hyperbolicAnomAtT0;
@@ -427,17 +396,12 @@ public class OsculatingOrbitLine : MonoBehaviour
 			meanAnomAtT0 = OrbitalMotion.HyperbolicAnomalyToMeanAnomaly(hyperbolicAnomAtT0 , eccentricity);
 		}
 		
-		double deltaT;
-		double meanAnom;
-		double[] chief = new double[7];
-		double CTA = currentTA + pastOrbitDegreeRangeRadians;
-		for(int i = 0; i<chief_dT_Pos_Vel.GetLength(0); i++)
+		for (int i = 0; i < chiefSamples.Length; ++i)
 		{
-			for (int j = 0; j < 7; j++)
-			{
-				chief[j] = chief_dT_Pos_Vel[i, j];
-			}; 
-			deltaT = chief[0];
+			ref readonly var chief = ref chiefSamples[i];
+			double deltaT = chief.deltaT;
+			double meanAnom;
+			double CTA;
 			int revCount = 0;
 			if (1/a > 0){
 				meanAnom = meanAnomAtT0+deltaT/aCubedOverMuSqrtd;
@@ -460,29 +424,15 @@ public class OsculatingOrbitLine : MonoBehaviour
 				//Calculate the true anomaly at new time
 				CTA = OrbitalMotion.HyperbolicAnomalyToTrueAnomaly(H1, eccentricity);
 			}
-			double[] DCM;
-			if (useHillFrame){
-				DCM = OrbitVectorMath.CalculateHillFrame(new double[]{chief[1], chief[2], chief[3]}, new double[]{chief[4], chief[5], chief[6]});
-			}else{
-				DCM = OrbitVectorMath.CalculateVelocityFrame(new double[]{chief[1], chief[2], chief[3]}, new double[]{chief[4], chief[5], chief[6]});
-			}
-
-			double[] current_rvec = OrbitalMotion.elem2pos(CTA, OE);
-
-			//Calculate the relative position of the deputy wrt the chief at this time step
-			double[] rrel = OrbitVectorMath.Subtract(new double[] {current_rvec[0], current_rvec[1], current_rvec[2]}, new double[] {chief[1], chief[2], chief[3]});
-
-			//Transform into Hill Frame
-			double[] relPos = OrbitVectorMath.ApplyTransformationMatrixToVector(DCM, rrel);
-
-			// This gets you the relative position of the deputy to the chief
-			double[] relInertialFromInitialDCM = OrbitVectorMath.ApplyTransformationMatrixToVector(DCMTranspose_T0, relPos);
-
-			// Convert the chief-relative offset from Basilisk (km) to Unity axes and units.
-			pointsToPlot[i] = new Vector3(
-				(float)(chiefPosition[0] + relInertialFromInitialDCM[1] * unitsPerKm),
-				(float)(chiefPosition[1] + relInertialFromInitialDCM[2] * unitsPerKm),
-				(float)(chiefPosition[2] - relInertialFromInitialDCM[0] * unitsPerKm));
+			// Express the deputy offset in the instantaneous chief frame, then
+			// place it in the orientation that frame has at the current time.
+			var frame = OrbitVectorMath.RelativeFrame(chief.position, chief.velocity, useHillFrame);
+			var relative = math.mul(frame, deputy.Position(CTA) - chief.position);
+			var offset = math.mul(initialToInertial, relative);
+			relativePoints[i] = new Vector3(
+				(float)(chiefPosition.x + offset.y * unitsPerKm),
+				(float)(chiefPosition.y + offset.z * unitsPerKm),
+				(float)(chiefPosition.z - offset.x * unitsPerKm));
 		}
 	}
 
@@ -533,10 +483,10 @@ public class OsculatingOrbitLine : MonoBehaviour
 		TAincrementRad = fullRange / segmentCount;
 	}
 
-	public double[] GetOrbitalElements()
-	{
-		return OE;
-	}
+	internal System.ReadOnlySpan<double> CurrentElements => OE;
+
+	// Callers can retain a snapshot across frames, even though the line reuses its storage.
+	public double[] GetOrbitalElements() => (double[])OE.Clone();
 	
 	public void ToggleTruePathLineGameObject(bool toggleOn)
 	{

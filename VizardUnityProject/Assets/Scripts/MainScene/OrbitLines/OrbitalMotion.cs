@@ -17,6 +17,7 @@
 
  */
 using UnityEngine;
+using Unity.Mathematics;
 using static System.Math;
 /// <summary>
 /// Math functions for calculating position and velocity from orbital elements
@@ -26,122 +27,84 @@ using static System.Math;
 /// </summary>
 public static class OrbitalMotion
 {
-	public static double[] elem2pos(double desiredTrueAnomaly, double[] OE)
+	// Compute the fixed geometry once for an entire arc. Only the anomaly changes
+	// between vertices, including the midpoints tested by the adaptive sampler.
+	internal readonly struct OrbitGeometry
 	{
-		double a = OE[0];
-		double e = OE[1];
-		double i = OE[2];
-		double OMEGA = OE[3];
-		double omega = OE[4];
-		double rPeriap = OE[8];
-		
-		double radius; //km
-		double angle = desiredTrueAnomaly;
-		double[] rvec;
-		if ((Abs(e - 1.0) < OrbitVectorMath.EPS) && (Abs(a) > OrbitVectorMath.EPS))
+		private readonly double a, e, p, omega;
+		private readonly double cosNode, sinNode, cosI, sinI;
+		private readonly bool rectilinear;
+
+		internal OrbitGeometry(System.ReadOnlySpan<double> elements)
 		{
-			/* 1D rectilinear elliptic/hyperbolic orbit case */
-			double[] ir;
-			if (a > 0.0)
+			a = elements[0]; // [km]
+			e = elements[1];
+			cosI = Cos(elements[2]);
+			sinI = Sin(elements[2]);
+			cosNode = Cos(elements[3]);
+			sinNode = Sin(elements[3]);
+			omega = elements[4]; // [rad]
+			rectilinear = Abs(e - 1) < OrbitVectorMath.EPS && Abs(a) > OrbitVectorMath.EPS;
+			p = Abs(a) > OrbitVectorMath.EPS ? a * (1 - e * e) : 2 * elements[8]; // [km]
+		}
+
+		private double3 Direction(double angle, out double radius, out double sinTheta, out double cosTheta)
+		{
+			if (rectilinear)
 			{
-				radius = a * (1.0 - e * Cos(angle));
+				// In a radial orbit the anomaly determines distance along a fixed axis.
+				radius = a * (1 - e * (a > 0 ? Cos(angle) : Cosh(angle)));
+				sinTheta = Sin(omega);
+				cosTheta = Cos(omega);
 			}
 			else
 			{
-				radius = a * (1.0 - e * Cosh(angle));
+				radius = p / (1 + e * Cos(angle));
+				sinTheta = Sin(omega + angle);
+				cosTheta = Cos(omega + angle);
 			}
-
-			ir = new []
-			{
-				Cos(OMEGA) * Cos(omega) - Sin(OMEGA) * Sin(omega) * Cos(i),
-				Sin(OMEGA) * Cos(omega) + Cos(OMEGA) * Sin(omega) * Cos(i),
-				Sin(omega) * Sin(i)
-			};
-			rvec = OrbitVectorMath.ScaleVector(ir, radius);
+			return new double3(
+				cosNode * cosTheta - sinNode * sinTheta * cosI,
+				sinNode * cosTheta + cosNode * sinTheta * cosI,
+				sinTheta * sinI);
 		}
-		else
+
+		internal double3 Position(double anomaly)
 		{
-			//general 2D orbit case
-			double p;
-			if (Abs(a) > OrbitVectorMath.EPS)
-			{
-				p = (a * (1.0 - e * e)); //elliptic or hyperbolic
-			}
-			else
-			{
-				p = 2 * rPeriap; //parabolic
-			}
-
-			radius = p / (1 + e * Cos(angle)); //orbit radius
-			double theta = omega + angle; //true latitude angle
-
-			rvec = new []
-			{
-				radius * (Cos(OMEGA) * Cos(theta) - Sin(OMEGA) * Sin(theta) * Cos(i)),
-				radius * (Sin(OMEGA) * Cos(theta) + Cos(OMEGA) * Sin(theta) * Cos(i)),
-				radius * (Sin(theta) * Sin(i))
-			};
+			var direction = Direction(anomaly, out double radius, out _, out _);
+			return radius * direction;
 		}
 
-		return new [] {rvec[0], rvec[1], rvec[2]};
+		internal void State(double anomaly, double mu, out double3 position, out double3 velocity)
+		{
+			var direction = Direction(anomaly, out double radius, out double sinTheta, out double cosTheta);
+			position = radius * direction;
+			if (rectilinear)
+			{
+				double speed = Sqrt(2 * mu / radius - mu / a); // [km/s]
+				velocity = (Sin(anomaly) > 0 ? speed : -speed) * direction;
+				return;
+			}
+
+			double x = sinTheta + e * Sin(omega);
+			double y = cosTheta + e * Cos(omega);
+			velocity = (-mu / Sqrt(mu * p)) * new double3(
+				cosNode * x + sinNode * y * cosI,
+				sinNode * x - cosNode * y * cosI,
+				-(y * sinI));
+		}
 	}
 
+	public static double[] elem2pos(double desiredTrueAnomaly, double[] OE)
+	{
+		var r = new OrbitGeometry(OE).Position(desiredTrueAnomaly);
+		return new[] { r.x, r.y, r.z };
+	}
 
-	public static double[] elem2rv(double desiredTrueAnomaly, double mu, double[] orbElem){
-		// a,  e,  i,  OMEGA (AN), omega (AP),  f,  rmag,  alpha,  rPeriap,  rApoap
-		double radius; //km
-		double angle = desiredTrueAnomaly;
-		double[] rvec;
-		double[] vvec;
-
-		if((Abs(orbElem[1]-1.0) < OrbitVectorMath.EPS) && (Abs(orbElem[0]) > OrbitVectorMath.EPS)) { /* 1D rectilinear elliptic/hyperbolic orbit case */
-			double vel;
-			double[] ir;
-			if (orbElem[0] >0.0){
-				radius = orbElem[0] *(1.0 - orbElem[1]*Cos(angle));
-			}else{
-				radius = orbElem[0] *(1.0 - orbElem[1]*Cosh(angle));
-			}
-			vel = Sqrt(2 * mu/radius - mu/orbElem[0]);
-			ir = new []{
-				Cos(orbElem[3]) * Cos(orbElem[4]) - Sin(orbElem[3]) * Sin(orbElem[4]) * Cos(orbElem[2]),
-				Sin(orbElem[3]) * Cos(orbElem[4]) + Cos(orbElem[3]) * Sin(orbElem[4]) * Cos(orbElem[2]),
-				Sin(orbElem[4]) * Sin(orbElem[2])
-			};
-			rvec = OrbitVectorMath.ScaleVector(ir, radius);
-			if (Sin(angle)>0){
-				vvec = OrbitVectorMath.ScaleVector(ir, vel);
-			}else{
-				vvec = OrbitVectorMath.ScaleVector(ir, -vel);
-			}
-		} else { //general 2D orbit case
-			double p;
-			if (Abs(orbElem[0]) >OrbitVectorMath.EPS){
-				p = (orbElem[0] * (1.0 - orbElem[1] * orbElem[1])); //elliptic or hyperbolic
-			} else{
-				p = 2 * orbElem[8]; //parabolic
-			}
-
-			radius = p / (1 + orbElem[1] * Cos(angle)); //orbit radius
-			double theta = orbElem[4] + angle; //true latitude angle
-			double h = Sqrt(mu * p); //orbit angular momentum magnitude
-
-			rvec = new[]
-			{
-				radius * (Cos(orbElem[3]) * Cos(theta) - Sin(orbElem[3]) * Sin(theta) * Cos(orbElem[2])),
-				radius * (Sin(orbElem[3]) * Cos(theta) + Cos(orbElem[3]) * Sin(theta) * Cos(orbElem[2])),
-				radius * (Sin(theta) * Sin(orbElem[2]))
-			};
-			vvec = new[]
-			{
-				-mu / h * (Cos(orbElem[3]) * (Sin(theta) + orbElem[1] * Sin(orbElem[4])) +
-				           Sin(orbElem[3]) * (Cos(theta) + orbElem[1] * Cos(orbElem[4])) * Cos(orbElem[2])),
-				-mu / h * (Sin(orbElem[3]) * (Sin(theta) + orbElem[1] * Sin(orbElem[4])) -
-				           Cos(orbElem[3]) * (Cos(theta) + orbElem[1] * Cos(orbElem[4])) * Cos(orbElem[2])),
-				-mu / h * (-(Cos(theta) + orbElem[1] * Cos(orbElem[4])) * Sin(orbElem[2]))
-			};
-		}
-		return new []{rvec[0],rvec[1],rvec[2],vvec[0],vvec[1],vvec[2]};
+	public static double[] elem2rv(double desiredTrueAnomaly, double mu, double[] orbElem)
+	{
+		new OrbitGeometry(orbElem).State(desiredTrueAnomaly, mu, out var r, out var v);
+		return new[] { r.x, r.y, r.z, v.x, v.y, v.z };
 	}
 
 	public static double CalculateEccentricAnomaly(double trueAnom, double e){
@@ -203,81 +166,39 @@ public static class OrbitalMotion
 	 */
 	public static double[] rv2elem(double mu, double[] rVec, double[] vVec)
 	{
-		double a;		//[km] semi-major axis
-		double e;		// eccentricity
-		double i;		//[rad] inclination
-		//double AN;		//[rad] ascending node
-		//double AP;		//[rad] argument of periapses
-		double f;		//[rad] true anomaly angle (if the orbit is rectilinear, then this will be the eccentric or hyperbolic anomaly)
-		double OMEGA;	//[rad] longitude of the ascending node (rad)
-		double omega;	//[rad] argument of perigee (rad)
-		double rmag;	// [km] magnitude of position vector
-		double alpha;	// [1/km] inverse of the semi-major axis
-		double rPeriap;	// [km] radius of periapsis
-		double rApoap;	// [km] radius of apoapsis
+		var elements = new double[10];
+		WriteElements(mu, new double3(rVec[0], rVec[1], rVec[2]), new double3(vVec[0], vVec[1], vVec[2]), elements);
+		return elements;
+	}
 
-		double[] hVec;             /* orbit angular momentum vector */
-		double[] ihHat;            /* normalized orbit angular momentum vector */
-		double h;                   /* orbit angular momentum magnitude */
-		double[] v3;               /* temp vector */
-		double[] n1Hat;            /* 1st inertial frame base vector */
-		double[] n3Hat;            /* 3rd inertial frame base vector */
-		double[] nVec;             /* line of nodes vector */
-		double[] inHat;            /* normalized line of nodes vector */
-		double[] irHat;            /* normalized position vector */
-		double r;                   /* current orbit radius */
-		double v;                   /* orbit velocity magnitude */
-		double[] eVec;             /* eccentricity vector */
-		double[] ieHat;            /* normalized eccentricity vector */
-		double p;                   /* the parameter, also called semi-latus rectum */
+	internal static void WriteElements(double mu, double3 rVec, double3 vVec, double[] elements)
+	{
+		var n1Hat = new double3(1, 0, 0);
+		var n3Hat = new double3(0, 0, 1);
 
-		double M_PI = PI;
-		/* define what is a small numerical value */
-
-
-		/* define inertial frame axes */
-		n1Hat = new []{1.0, 0.0, 0.0};
-		n3Hat = new []{0.0, 0.0, 1.0};
-
-		/* norms of position and velocity vectors */
-		r =OrbitVectorMath.Magnitude(rVec);
-		rmag = r;
-		v = OrbitVectorMath.Magnitude(vVec);
-		
-		irHat = OrbitVectorMath.Normalized(rVec);
+		double r = math.length(rVec); // [km]
+		double v = math.length(vVec); // [km/s]
+		var irHat = rVec * (1 / r);
 
 		/* Calculate the specific angular momentum and its magnitude */
-		hVec = OrbitVectorMath.Cross(rVec, vVec);
-		h = OrbitVectorMath.Magnitude(hVec);
-		ihHat = OrbitVectorMath.Normalized(hVec);
-		p = h*h / mu;
+		var hVec = math.cross(rVec, vVec);
+		double h = math.length(hVec); // [km^2/s]
+		var ihHat = hVec * (1 / h);
+		double p = h * h / mu; // [km]
 
-		/* Calculate the line of nodes */
-		nVec = OrbitVectorMath.Cross(n3Hat, hVec);
-		if (OrbitVectorMath.Magnitude(nVec) < OrbitVectorMath.EPS) {
-			/* near equatorial orbits */
-			inHat = n1Hat;
-		} else {
-			inHat = OrbitVectorMath.Normalized(nVec);
-		}
+		// Equatorial orbits use the inertial X axis as the line of nodes.
+		var nVec = math.cross(n3Hat, hVec);
+		var inHat = math.length(nVec) < OrbitVectorMath.EPS ? n1Hat : math.normalize(nVec);
 
-		/* Orbit eccentricity vector */
-		eVec = OrbitVectorMath.ScaleVector(rVec, v * v / mu - 1.0 / r);
-		v3 = OrbitVectorMath.ScaleVector(vVec, OrbitVectorMath.Dot(rVec, vVec) / mu);
-		eVec = OrbitVectorMath.Subtract(eVec, v3);
-		e = OrbitVectorMath.Magnitude(eVec);
-		rPeriap = p / (1.0 + e);
-
-		/* Orbit eccentricity unit vector */
-		if (e > OrbitVectorMath.EPS) {
-			ieHat = OrbitVectorMath.Normalized(eVec);
-		} else {
-			/* near circular orbits, make i_e_hat equal to line of nodes */
-			ieHat = inHat;
-		}
+		// Circular orbits measure anomaly from the line of nodes.
+		var eVec = rVec * (v * v / mu - 1.0 / r) - vVec * (math.dot(rVec, vVec) / mu);
+		double e = math.length(eVec);
+		double rPeriap = p / (1 + e); // [km]
+		var ieHat = e > OrbitVectorMath.EPS ? eVec * (1 / e) : inHat;
 
 		/* compute semi-major axis */
-		alpha = 2.0 / r - v*v / mu;
+		double a, rApoap; // [km]
+		double alpha = 2.0 / r - v * v / mu; // [1/km]
 		if(Abs(alpha) > OrbitVectorMath.EPS) {
 			/* elliptic or hyperbolic case */
 			a = 1.0 / alpha;
@@ -289,43 +210,52 @@ public static class OrbitalMotion
 		}
 
 		/* Calculate the inclination */
-		i = Acos(hVec[2] / h);
+		double i = Acos(hVec.z / h);
 
 		/* Calculate Ascending Node Omega */
-		v3= OrbitVectorMath.Cross(n1Hat, inHat);
-		OMEGA = Atan2(v3[2], inHat[0]);
+		var v3 = math.cross(n1Hat, inHat);
+		double OMEGA = Atan2(v3.z, inHat.x);
 		if (OMEGA < 0.0) {
-			OMEGA += 2*M_PI;
+			OMEGA += 2 * PI;
 		}
 
 		/* Calculate Argument of Periapses omega */
-		v3 = OrbitVectorMath.Cross(inHat, ieHat);
-		omega = Atan2(OrbitVectorMath.Dot(ihHat,v3), OrbitVectorMath.Dot(inHat, ieHat));
+		v3 = math.cross(inHat, ieHat);
+		double omega = Atan2(math.dot(ihHat, v3), math.dot(inHat, ieHat));
 		if (omega < 0.0) {
-			omega += 2*M_PI;
+			omega += 2 * PI;
 		}
 
 		/* Calculate true anomaly angle f */
-		v3 = OrbitVectorMath.Cross(ieHat, irHat);
-		f = Atan2(OrbitVectorMath.Dot(ihHat,v3), OrbitVectorMath.Dot(ieHat, irHat));
+		v3 = math.cross(ieHat, irHat);
+		double f = Atan2(math.dot(ihHat, v3), math.dot(ieHat, irHat));
 		if (f < 0.0) {
-			f  += 2*M_PI;
+			f  += 2 * PI;
 		}
 
-		//Try some stuff to fix hyperbolic true anomaly
+		// Hyperbolic trajectories use signed true anomaly.
 		if (1/a<0){
 			if (Abs(f) > 2*PI){
 				f = f%(2*PI);
 			}
 			if (f > PI){
-				f-=2*PI;
+				f-=2 * PI;
 			}
 			if (f < - PI){
-				f+=2*PI;
+				f+=2 * PI;
 			}
 		}
 
-		return new []{a, e, i, OMEGA,omega, f, rmag, alpha, rPeriap, rApoap};
+		elements[0] = a;
+		elements[1] = e;
+		elements[2] = i;
+		elements[3] = OMEGA;
+		elements[4] = omega;
+		elements[5] = f;
+		elements[6] = r;
+		elements[7] = alpha;
+		elements[8] = rPeriap;
+		elements[9] = rApoap;
 	}
 
 	public static double CalculateTrueAnomalyFromH(double H, double e){
@@ -403,46 +333,38 @@ public static class OrbitalMotion
 
 	public static double[] DCM2PRV(double[] diffDCM)
 	{
-		double cp = (diffDCM[0] + diffDCM[4] + diffDCM[8] - 1) / 2;
-		double p = Acos(cp);
-		double sp = p / 2.0 / Sin(p);
-		double[] q = new[]
-		{
-			(diffDCM[5]-diffDCM[7])*sp,
-			(diffDCM[6]-diffDCM[2])*sp,
-			(diffDCM[1]-diffDCM[3])*sp
-		};
-		return q;
+		var q = DCM2PRV(OrbitVectorMath.ReadMatrix(diffDCM));
+		return new[] { q.x, q.y, q.z };
+	}
+
+	internal static double3 DCM2PRV(double3x3 dcm)
+	{
+		double angle = Acos((dcm.c0.x + dcm.c1.y + dcm.c2.z - 1) / 2); // [rad]
+		double scale = angle / 2.0 / Sin(angle);
+		return new double3(dcm.c2.y - dcm.c1.z, dcm.c0.z - dcm.c2.x, dcm.c1.x - dcm.c0.y) * scale;
 	}
 
 	public static double[] PRV2DCM(double[] PRV)
 	{
-		double norm = Sqrt(PRV[0] * PRV[0] + PRV[1] * PRV[1] + PRV[2] * PRV[2]);
+		var vector = new double3(PRV[0], PRV[1], PRV[2]);
+		var dcm = PRV2DCM(vector, out var axis);
+		// Preserve the array API's in-place normalization.
+		PRV[0] = axis.x;
+		PRV[1] = axis.y;
+		PRV[2] = axis.z;
+		return OrbitVectorMath.RowMajorValues(dcm);
+	}
 
-		double[] q = PRV;
-		if (norm > 0.0)
-		{
-			q[0] /= norm;
-			q[1] /= norm;
-			q[2] /= norm;
-		}
-
+	internal static double3x3 PRV2DCM(double3 vector, out double3 q)
+	{
+		double norm = math.length(vector); // [rad]
+		q = norm > 0 ? vector / norm : vector;
 		double cp = Cos(norm);
 		double sp = Sin(norm);
 		double d1 = 1 - cp;
-		double[] C = new[]
-		{
-			q[0] * q[0] * d1 + cp,
-			q[0] * q[1] * d1 + q[2] * sp,
-			q[0] * q[2] * d1 - q[1] * sp,
-			q[1] * q[0] * d1 - q[2] * sp,
-			q[1] * q[1] * d1 + cp,
-			q[1] * q[2] * d1 + q[0] * sp,
-			q[2] * q[0] * d1 + q[1] * sp,
-			q[2] * q[1] * d1 - q[0] * sp,
-			q[2] * q[2] * d1 + cp
-		};
-		return C;
+		return new double3x3(
+			q.x * q.x * d1 + cp, q.x * q.y * d1 + q.z * sp, q.x * q.z * d1 - q.y * sp,
+			q.y * q.x * d1 - q.z * sp, q.y * q.y * d1 + cp, q.y * q.z * d1 + q.x * sp,
+			q.z * q.x * d1 + q.y * sp, q.z * q.y * d1 - q.x * sp, q.z * q.z * d1 + cp);
 	}
-
 }

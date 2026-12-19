@@ -18,8 +18,8 @@
  */
 
 using System;
-using System.Collections.Generic;
 using UnityEngine;
+using Unity.Mathematics;
 
 /// <summary>
 /// Samples a parent-relative osculating orbit. A spacecraft camera enables extra
@@ -32,22 +32,25 @@ internal sealed class OsculatingOrbitSampler
     private const int MaxDepth = 16;
     private const int MaxExtraPoints = 256;
 
-    private readonly List<Vector3> vertices = new List<Vector3>();
-    private double[] elements;
-    private double[] parent;
+    private Vector3[] vertices = Array.Empty<Vector3>();
+    internal Vector3[] Vertices => vertices;
+    internal int PointCount { get; private set; }
+
+    private OrbitalMotion.OrbitGeometry geometry;
+    private double3 parent;
     private double scale;
     private Matrix4x4 worldToClip;
     private Vector2 halfViewport;
     private int remaining;
 
     // The return value splits the plotted line into its past and future portions.
-    internal int Sample(double[] orbitalElements, double[] parentPosition, double unitsPerKm,
-        double startOffset, double endOffset, int segments, Camera camera, ref Vector3[] points)
+    internal int Sample(double[] elements, double3 parentPosition, double unitsPerKm,
+        double startOffset, double endOffset, int segments, Camera camera)
     {
-        elements = orbitalElements;
+        geometry = new OrbitalMotion.OrbitGeometry(elements);
         parent = parentPosition;
         scale = unitsPerKm;
-        vertices.Clear();
+        PointCount = 0;
         remaining = camera == null ? 0 : MaxExtraPoints;
         if (camera != null)
         {
@@ -71,7 +74,9 @@ internal sealed class OsculatingOrbitSampler
         int split = 0;
         if (end > start)
         {
-            vertices.Add(Position(start));
+            int minimum = Math.Max(2, segments) + 1;
+            if (vertices.Length < minimum) vertices = new Vector3[minimum];
+            vertices[PointCount++] = Position(start);
             if (start < current && current < end)
             {
                 // Anchor the spacecraft exactly once, without accumulating angular roundoff.
@@ -79,27 +84,25 @@ internal sealed class OsculatingOrbitSampler
                 int past = (int)Math.Round(segments * (current - start) / (end - start));
                 past = Mathf.Clamp(past, 1, segments - 1);
                 AppendRange(start, current, past);
-                split = vertices.Count - 1;
+                split = PointCount - 1;
                 AppendRange(current, end, segments - past);
             }
             else
             {
                 AppendRange(start, end, Math.Max(1, segments));
-                if (end <= current) split = vertices.Count - 1;
+                if (end <= current) split = PointCount - 1;
             }
         }
 
-        if (points.Length != vertices.Count) points = new Vector3[vertices.Count];
-        vertices.CopyTo(points);
         return split;
     }
 
     private Vector3 Position(double anomaly)
     {
-        double[] r = OrbitalMotion.elem2pos(anomaly, elements);
+        var r = geometry.Position(anomaly);
         // Subtract the camera target in double precision before converting to Unity coordinates.
-        return new Vector3((float)(parent[0] + r[1] * scale), (float)(parent[1] + r[2] * scale),
-            (float)(parent[2] - r[0] * scale));
+        return new Vector3((float)(parent.x + r.y * scale), (float)(parent.y + r.z * scale),
+            (float)(parent.z - r.x * scale));
     }
 
     private void AppendRange(double start, double end, int count)
@@ -108,7 +111,7 @@ internal sealed class OsculatingOrbitSampler
         for (int i = 1; i <= count; ++i)
         {
             double right = i == count ? end : start + (end - start) * i / count;
-            AppendSegment(left, vertices[vertices.Count - 1], right, Position(right), 0);
+            AppendSegment(left, vertices[PointCount - 1], right, Position(right), 0);
             left = right;
         }
     }
@@ -127,7 +130,9 @@ internal sealed class OsculatingOrbitSampler
                 return;
             }
         }
-        vertices.Add(end);
+        // Keep spare capacity when a camera move needs fewer subdivisions.
+        if (PointCount == vertices.Length) Array.Resize(ref vertices, 2 * vertices.Length);
+        vertices[PointCount++] = end;
     }
 
     private Vector4 Clip(Vector3 p)

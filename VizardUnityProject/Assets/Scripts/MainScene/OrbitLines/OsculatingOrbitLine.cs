@@ -182,7 +182,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 			}
 		}
 		drawThisOrbitLine = false;
-		if (showOrbits)
+		if (showOrbits && HasOrbit)
 		{
 			SetOrbitLineVisibility();
 			if (isSpacecraft)
@@ -219,7 +219,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 				var craft = MessageList.CurrentMessage.Spacecraft;
 				VizardGUISettings.UpdateErrorMessages(
 					$"Showing the ordinary osculating orbit for {craft[bodyIndex].SpacecraftName} " +
-					$"because the chief {craft[requested].SpacecraftName} has a different primary body.");
+					$"because the chief {craft[requested].SpacecraftName} has a different primary body or no defined orbital plane.");
 			}
 		}
 		else
@@ -300,6 +300,8 @@ public class OsculatingOrbitLine : MonoBehaviour
 		}
 	}
 
+	internal bool HasOrbit { get; private set; }
+
 	void CalculateOrbitalElements()
 	{
 		currentScale = CelestialBodyStateUtilities.GetCurrentScale ();
@@ -318,7 +320,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 		if (elementState is { } state && state.parent == parentBodyIndex && state.mu == parentBodyMu &&
 		    state.position.Equals(position) && state.velocity.Equals(velocity)) return;
 
-		using (ElementsMarker.Auto()) OrbitalMotion.WriteElements(parentBodyMu, position, velocity, OE);
+		using (ElementsMarker.Auto()) HasOrbit = OrbitalMotion.TryWriteElements(parentBodyMu, position, velocity, OE);
 		elementState = (parentBodyIndex, parentBodyMu, position, velocity);
 		ElementRevision++;
 	}
@@ -369,7 +371,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 		sharedChief.state = null;
 		using (PropagateChiefMarker.Auto())
 		{
-			OrbitalMotion.WriteElements(mu, position, velocity, sharedChief.elements);
+			if (!OrbitalMotion.TryWriteElements(mu, position, velocity, sharedChief.elements)) return false;
 			var initialToInertial = math.transpose(OrbitVectorMath.RelativeFrame(position, velocity, hill));
 			if (sharedChief.samples.Length != segmentCount + 1)
 			{

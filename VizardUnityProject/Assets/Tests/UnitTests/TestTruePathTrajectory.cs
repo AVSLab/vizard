@@ -1560,5 +1560,21 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         for (int i = 0; i < line.positionCount; i++)
             Assert.AreEqual(plot.pointsToDrawOnscreen[i], line.GetPosition(i));
     }
+
+    [TestCase(1)]
+    [TestCase(2)]
+    public void StationaryChiefUsesFiniteInertialAxes(int mode)
+    {
+        var frames = StartLiveTrajectory();
+        SpacecraftStateUtilities.SpacecraftList[1].GetComponent<SpacecraftController>().spacecraftParentBodyIndex = 1;
+        foreach (var frame in frames)
+        {
+            for (int j = 0; j < 3; j++)
+                frame.Spacecraft[1].Velocity[j] = frame.CelestialBodies[1].Velocity[j];
+        }
+        ConfigureTrajectory(2, mode, false, false);
+        UpdateLines();
+        CollectionAssert.AreEqual(new double[] { 1, 0, 0, 0, 1, 0, 0, 0, 1 }, line1.Sample_rotatingFrameDCMs(1));
+    }
 }
 #endif

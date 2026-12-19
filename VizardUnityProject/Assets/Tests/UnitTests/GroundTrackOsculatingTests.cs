@@ -890,5 +890,28 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         var matrix = OrbitalMotion.PRV2DCM((double[])expected.Clone());
         Assert.That(OrbitalMotion.DCM2PRV(matrix), Is.EqualTo(expected).Within(1e-12));
     }
+
+    [TestCase(-1.0)]
+    [TestCase(0.0)]
+    [TestCase(1.0)]
+    public void RadialFlightKeepsSubpointAndRecoversOnReturningToOrbit(double speed)
+    {
+        AddFrame();
+        AddFrame(Spin * SampleInterval);
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        Draw();
+        CheckTrack();
+        var craft = MessageList.CurrentMessage.Spacecraft[0];
+        craft.Position[0] = 7000000; // [m]
+        craft.Position[1] = 0;
+        craft.Velocity[0] = speed; // [m/s]
+        craft.Velocity[1] = 0;
+        Draw();
+        Assert.Zero(line.positionCount);
+        Assert.Less(Vector3.Distance(CurrentSubpoint(), track.markerSphere.transform.localPosition), 1e-5f);
+        AddFrame(2 * Spin * SampleInterval);
+        Draw();
+        CheckTrack();
+    }
 }
 #endif

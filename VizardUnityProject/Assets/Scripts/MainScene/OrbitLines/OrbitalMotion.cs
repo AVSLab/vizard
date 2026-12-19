@@ -253,22 +253,30 @@ public static class OrbitalMotion
 	public static double[] rv2elem(double mu, double[] rVec, double[] vVec)
 	{
 		var elements = new double[10];
-		WriteElements(mu, new double3(rVec[0], rVec[1], rVec[2]), new double3(vVec[0], vVec[1], vVec[2]), elements);
+		TryWriteElements(mu, new double3(rVec[0], rVec[1], rVec[2]), new double3(vVec[0], vVec[1], vVec[2]), elements);
 		return elements;
 	}
 
-	internal static void WriteElements(double mu, double3 rVec, double3 vVec, double[] elements)
+	internal static bool TryWriteElements(double mu, double3 rVec, double3 vVec, double[] elements)
 	{
 		var n1Hat = new double3(1, 0, 0);
 		var n3Hat = new double3(0, 0, 1);
 
 		double r = math.length(rVec); // [km]
 		double v = math.length(vVec); // [km/s]
-		var irHat = rVec * (1 / r);
 
 		/* Calculate the specific angular momentum and its magnitude */
 		var hVec = math.cross(rVec, vVec);
 		double h = math.length(hVec); // [km^2/s]
+		// A radial state has a subpoint but no orbital plane. Compare the sine
+		// of the flight direction relative to the radius without dividing by r or v.
+		if (!(mu > 0) || !double.IsFinite(mu) || !double.IsFinite(h) ||
+		    !(h > OrbitVectorMath.EPS * r * v))
+		{
+			System.Array.Clear(elements, 0, elements.Length);
+			return false;
+		}
+		var irHat = rVec * (1 / r);
 		var ihHat = hVec * (1 / h);
 		double p = h * h / mu; // [km]
 
@@ -296,7 +304,7 @@ public static class OrbitalMotion
 		}
 
 		/* Calculate the inclination */
-		double i = Acos(hVec.z / h);
+		double i = Acos(math.clamp(hVec.z / h, -1.0, 1.0));
 
 		/* Calculate Ascending Node Omega */
 		var v3 = math.cross(n1Hat, inHat);
@@ -342,6 +350,7 @@ public static class OrbitalMotion
 		elements[7] = alpha;
 		elements[8] = rPeriap;
 		elements[9] = rApoap;
+		return true;
 	}
 
 	public static double CalculateTrueAnomalyFromH(double H, double e){

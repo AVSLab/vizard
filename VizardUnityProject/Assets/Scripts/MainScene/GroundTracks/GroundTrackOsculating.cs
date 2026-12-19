@@ -153,6 +153,18 @@ public class GroundTrackOsculating : MonoBehaviour
 
     private void UpdateGroundTrack()
     {
+	    if (!oscOrbitLine.HasOrbit)
+	    {
+		    ClearTrack();
+		    if (pastOrbitDegreeRange <= 0 && futureOrbitDegreeRange >= 0)
+		    {
+			    var offset = MainCameraUtilities.ObjectPositionBSK(spacecraftIndex, true) -
+			                 MainCameraUtilities.ObjectPositionBSK(parentBodyIndex, false);
+			    var direction = math.normalizesafe(OrbitVectorMath.TransformFromBSKCStoUnity(offset));
+			    markerSphere.transform.localPosition = bodyOffsetFactor * (Vector3)(float3)direction;
+		    }
+		    return;
+	    }
 	    if (!TrySampleOrbit(out int currentTAIndex))
 	    {
 		    // The requested arc lies entirely beyond the open orbit's display limits.

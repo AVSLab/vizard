@@ -162,8 +162,9 @@ public static class OrbitVectorMath
 		}
 		else
 		{
+			normal = math.normalizesafe(math.cross(position, velocity));
+			if (math.lengthsq(normal) == 0) return double3x3.identity;
 			transverse = math.normalize(velocity);
-			normal = math.normalize(math.cross(position, velocity));
 			radial = math.normalize(math.cross(transverse, normal));
 		}
 		return math.transpose(new double3x3(radial, transverse, normal));

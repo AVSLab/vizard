@@ -1167,5 +1167,46 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
             for (int i = 0; i < arc.positionCount; i++)
                 Assert.Less(Vector3.Distance(epoch, arc.GetPosition(i)), 1e-4f, $"Vertex {i}");
     }
+
+    [TestCase(1)]
+    [TestCase(2)]
+    public void RadialChiefUsesOrdinaryOrbitUntilThePlaneIsDefined(int mode)
+    {
+        AddFrame();
+        var fleet = MessageList.CurrentMessage.Spacecraft;
+        var chief = fleet[0].Clone();
+        chief.Velocity[0] = -1; // [m/s]
+        chief.Velocity[1] = 0;
+        fleet.Add(chief);
+        Draw(View.Planet);
+        var expected = future.GetPosition(5);
+        Settings.ChiefSpacecraftIndex = 1;
+        Settings.SpacecraftRelativeOsculatingOrbits = true;
+        Settings.SpacecraftRelativeOrbitMode = mode;
+        var previous = Settings.ConsoleMsgText;
+        try
+        {
+            Draw(View.Planet);
+            Assert.AreEqual(expected, future.GetPosition(5));
+            fleet[1] = fleet[0].Clone();
+            Draw(View.Planet);
+            Assert.Less(Vector3.Distance(future.GetPosition(0), future.GetPosition(5)), 1e-4f);
+        }
+        finally { Settings.ConsoleMsgText = previous; }
+    }
+
+    [Test]
+    public void RadialMotionHidesTheUndefinedArcAndRecovers()
+    {
+        AddFrame();
+        Draw(View.Planet);
+        var craft = MessageList.CurrentMessage.Spacecraft[0];
+        craft.Velocity[0] = 1; // [m/s]
+        craft.Velocity[1] = 0;
+        orbit.SendMessage("Update");
+        Assert.IsFalse(future.enabled || past.enabled);
+        AddFrame();
+        Draw(View.Planet);
+    }
 }
 #endif

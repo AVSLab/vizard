@@ -423,6 +423,7 @@ public static class SpacecraftStateUtilities{
         ChiefPositions = new double[,]{};
         ChiefDCMs = new double[,]{};
         chiefHistoryKey = null;
+        OsculatingOrbitLine.ResetChiefOrbit();
 
         DefaultLocalViewSpacecraftScale = 5f;
         DefaultHelioViewSpacecraftScale = 5f;

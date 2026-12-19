@@ -54,7 +54,7 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
     private (Camera camera, bool test, double range) previousCamera;
     private (GameObject target, int index, bool spacecraft) previousTarget;
     private VizMessage.Types.VizSettingsPb previousSettings;
-    private (bool visible, bool relative) previousLines;
+    private (bool visible, bool relative, int mode) previousLines;
     private (bool live, bool mostRecent) previousStream;
     private Random.State previousRandom;
 
@@ -70,7 +70,8 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         previousCamera = (Cameras.MainCamera, Cameras.CameraInUnitTestMode, Cameras.TrueCameraDistanceToTargetMeters);
         previousTarget = (Cameras.CameraTarget, Cameras.CameraTargetIndex, Cameras.CameraTargetIsSpacecraftOrEffector);
         previousSettings = PersistentUserSettings.persistentSettingsFromLastSave;
-        previousLines = (Settings.OsculatingOrbitLinesVisible, Settings.SpacecraftRelativeOsculatingOrbits);
+        previousLines = (Settings.OsculatingOrbitLinesVisible, Settings.SpacecraftRelativeOsculatingOrbits,
+            Settings.SpacecraftRelativeOrbitMode);
         previousStream = (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage);
         previousRandom = Random.state;
 
@@ -127,7 +128,8 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         (Cameras.MainCamera, Cameras.CameraInUnitTestMode, Cameras.TrueCameraDistanceToTargetMeters) = previousCamera;
         (Cameras.CameraTarget, Cameras.CameraTargetIndex, Cameras.CameraTargetIsSpacecraftOrEffector) = previousTarget;
         PersistentUserSettings.persistentSettingsFromLastSave = previousSettings;
-        (Settings.OsculatingOrbitLinesVisible, Settings.SpacecraftRelativeOsculatingOrbits) = previousLines;
+        (Settings.OsculatingOrbitLinesVisible, Settings.SpacecraftRelativeOsculatingOrbits,
+            Settings.SpacecraftRelativeOrbitMode) = previousLines;
         (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage) = previousStream;
         Random.state = previousRandom;
     }
@@ -584,6 +586,181 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         {
             Settings.SpacecraftRelativeOrbitMode = previousMode;
         }
+    }
+
+    private void SetUpFormation(double eccentricity = 0.2)
+    {
+        AddFrame(eccentricity);
+        var fleet = MessageList.CurrentMessage.Spacecraft;
+        var chief = fleet[0].Clone();
+        fleet.Add(chief);
+
+        // One deputy has a rotated periapsis. The other has a polar orbit.
+        var other = chief.Clone();
+        other.Position[1] = other.Position[0];
+        other.Position[0] = 0;
+        other.Velocity[0] = -other.Velocity[1];
+        other.Velocity[1] = 0;
+        fleet.Add(other);
+        fleet[0].Velocity[2] = fleet[0].Velocity[1];
+        fleet[0].Velocity[1] = 0;
+        Settings.ChiefSpacecraftIndex = 1;
+        Settings.SpacecraftRelativeOrbitMode = 1;
+        Settings.SpacecraftRelativeOsculatingOrbits = true;
+        Draw(View.Planet);
+    }
+
+    private OsculatingOrbitLine SecondDeputy()
+    {
+        var template = Resources.Load<GameObject>("Prefabs/OrbitLineTemplate");
+        var line = Object.Instantiate(template, earth.transform).GetComponent<OsculatingOrbitLine>();
+        line.bodyIndex = 2;
+        line.isSpacecraft = true;
+        line.UpdateOrbitLineSegmentCountAndOrbitRange();
+        return line;
+    }
+
+    [TestCase(0.2)]
+    [TestCase(1.5)]
+    public void SharedChiefNeedsNoAdditionalSampleStoragePerDeputy(double eccentricity)
+    {
+        SetUpFormation(eccentricity);
+        var other = SecondDeputy();
+        // Only the first line should have to allocate chief samples.
+        AllocationAssert.NoManagedAllocations(() => other.CalculateChiefSpacecraftPositionsAndVelocities());
+    }
+
+    [TestCase(0.2, 1)]
+    [TestCase(1.5, 2)]
+    public void SharedChiefPropagatesOnceAcrossDeputiesAndCameraChanges(double eccentricity, int mode)
+    {
+        SetUpFormation(eccentricity);
+        var other = SecondDeputy();
+        var updateOther = (Action)Delegate.CreateDelegate(typeof(Action), other, "Update");
+        Settings.SpacecraftRelativeOrbitMode = mode;
+        // Change the chief velocity in place without changing the message or frame number.
+        MessageList.CurrentMessage.Spacecraft[1].Velocity[1] *= 1.01;
+
+        var recorder = UnityEngine.Profiling.Recorder.Get("Vizard.PropagateChiefOrbit");
+        Assert.IsTrue(recorder.isValid);
+        recorder.enabled = false;
+        recorder.FilterToCurrentThread();
+        try
+        {
+            recorder.enabled = true;
+            updateOther();
+            updateOrbit();
+            Bodies.LocalPlanetViewScale *= 2;
+            updateOrbit();
+        }
+        finally
+        {
+            recorder.enabled = false;
+            recorder.CollectFromAllThreads();
+        }
+        Assert.AreEqual(1, recorder.sampleBlockCount, "One propagation for the changed chief");
+        float radius = (float)(Periapsis * 1000 / Bodies.LocalPlanetViewScale);
+        Assert.Less(Vector3.Distance(radius * Vector3.back, future.GetPosition(0)), 2e-5f);
+        var otherArc = other.osculatingOrbitLinePlotter.oscOrbitFutureLineRenderer;
+        Assert.Less(Vector3.Distance(2 * radius * Vector3.right, otherArc.GetPosition(0)), 2e-5f);
+    }
+
+    [Test]
+    public void SharedChiefRecomputesAxesWhenModeChanges()
+    {
+        SetUpFormation();
+        int quarter = Segments / 4;
+        Vector3 hill = future.GetPosition(quarter);
+        Settings.SpacecraftRelativeOrbitMode = 2;
+        AllocationAssert.NoManagedAllocations(updateOrbit);
+        // The velocity frame is tilted by atan(e) at 90 degrees true anomaly.
+        double p = 1.2 * Periapsis * 1000 / Bodies.LocalPlanetViewScale; // [Unity units]
+        Assert.AreEqual(-p * Math.Sin(Math.Atan(0.2)), future.GetPosition(quarter).x, 2e-5);
+        Settings.SpacecraftRelativeOrbitMode = 1;
+        updateOrbit();
+        Assert.AreEqual(hill, future.GetPosition(quarter));
+    }
+
+    [Test]
+    public void SharedChiefFollowsNewChiefAndInPlaceStateChanges()
+    {
+        SetUpFormation();
+        var fleet = MessageList.CurrentMessage.Spacecraft;
+        Vector3 original = future.GetPosition(Segments / 4);
+        // Turning the chief's orbit to coincide with the deputy collapses their separation.
+        fleet[1].Velocity[2] = fleet[1].Velocity[1];
+        fleet[1].Velocity[1] = 0;
+        updateOrbit();
+        Assert.Less(Vector3.Distance(future.GetPosition(0), future.GetPosition(Segments / 4)), 2e-5f);
+
+        Settings.ChiefSpacecraftIndex = 2;
+        updateOrbit();
+        float radius = (float)(Periapsis * 1000 / Bodies.LocalPlanetViewScale);
+        Assert.Less(Vector3.Distance(radius * Vector3.back, future.GetPosition(0)), 2e-5f);
+        Assert.Greater(Vector3.Distance(original, future.GetPosition(Segments / 4)), 1f);
+
+        // The chief moves while the deputy and camera target stay fixed.
+        fleet[2].Position[1] += 100000; // [m]
+        updateOrbit();
+        Assert.Less(Vector3.Distance(radius * Vector3.back, future.GetPosition(0)), 2e-5f);
+    }
+
+    [Test]
+    public void SharedChiefResamplesShiftedRangeAndNewResolution()
+    {
+        SetUpFormation();
+        Vector3 quarter = future.GetPosition(Segments / 4);
+        var settings = PersistentUserSettings.persistentSettingsFromLastSave;
+        // Shift the split without changing the number of vertices.
+        settings.OsculatingOrbitLineRange[0] = -90; // [deg]
+        settings.OsculatingOrbitLineRange[1] = 270; // [deg]
+        orbit.UpdateOrbitLineSegmentCountAndOrbitRange();
+        updateOrbit();
+        Assert.AreEqual(Segments / 4 + 1, past.positionCount);
+        Assert.Less(Vector3.Distance(quarter, future.GetPosition(Segments / 4)), 2e-5f);
+
+        settings.OrbitLineSegments = 2 * Segments;
+        orbit.UpdateOrbitLineSegmentCountAndOrbitRange();
+        updateOrbit();
+        Assert.AreEqual(Segments / 2 + 1, past.positionCount);
+        Assert.Less(Vector3.Distance(quarter, future.GetPosition(Segments / 2)), 2e-5f);
+    }
+
+    [Test]
+    public void SharedChiefUsesParentMotionAtUnchangedPlaybackIndex()
+    {
+        SetUpFormation();
+        var message = MessageList.CurrentMessage;
+        // Co-located spacecraft must stay together when the parent's velocity changes.
+        message.Spacecraft[0].Velocity[1] = message.Spacecraft[1].Velocity[1];
+        message.Spacecraft[0].Velocity[2] = 0;
+        updateOrbit();
+        int index = MessageList.CurrentIndex;
+        message.CelestialBodies[0].Velocity[1] = 500; // [m/s]
+        AllocationAssert.NoManagedAllocations(updateOrbit);
+        Assert.AreEqual(index, MessageList.CurrentIndex);
+        Assert.Less(Vector3.Distance(future.GetPosition(0), future.GetPosition(Segments / 4)), 2e-5f);
+    }
+
+    [Test]
+    public void SharedChiefRebuildsWhenNewParentHasSameIndex()
+    {
+        SetUpFormation();
+        // A replacement scene can have identical state vectors and indices but different gravity.
+        var venus = new GameObject("Venus");
+        venus.transform.SetParent(earth.transform);
+        double mu = Bodies.GetMu(venus.name); // [km^3/s^2]
+        venus.AddComponent<PlanetController>().mu = (float)mu;
+        Bodies.CelestialBodiesList[0] = venus;
+        MessageList.CurrentMessage.CelestialBodies[0].BodyName = venus.name;
+        Cameras.CameraTarget = venus;
+        Cameras.CameraTargetName = venus.name;
+        updateOrbit();
+
+        // The two orbits still share their periapsis speed, so both reach 90 degrees together.
+        double speed = MessageList.CurrentMessage.Spacecraft[1].Velocity[1] / 1000; // [km/s]
+        double p = Periapsis * Periapsis * speed * speed / mu; // [km]
+        Assert.AreEqual(p * 1000 / Bodies.LocalPlanetViewScale, future.GetPosition(Segments / 4).y, 2e-5);
     }
 }
 #endif

@@ -19,6 +19,7 @@
 
 using UnityEngine;
 using Unity.Mathematics;
+using Unity.Profiling;
 /// <summary>
 /// Calculates the instantaneous osculating orbit line for a scenario object
 /// </summary>
@@ -42,18 +43,42 @@ public class OsculatingOrbitLine : MonoBehaviour
 	private double currentScale = 1;
 	// The ground track reads the deputy's elements. The chief must never overwrite them.
 	private readonly double[] OE = new double[10];
-	private readonly double[] chiefElem = new double[10];
 	private readonly OsculatingOrbitSampler sampler = new OsculatingOrbitSampler();
 	private Vector3[] relativePoints = System.Array.Empty<Vector3>();
-	private ChiefSample[] chiefSamples = System.Array.Empty<ChiefSample>();
-	private double3 initialChiefPosition, initialChiefVelocity;
-	private GravityParameter bodyGravity, chiefGravity;
+	private GravityParameter bodyGravity;
 
-	private struct ChiefSample
+	// All deputies draw on the main thread and share one chief and sampling range.
+	// Keep only the most recent trajectory, independent of the camera and deputy.
+	private static ChiefOrbit sharedChief = new ChiefOrbit();
+	private static readonly ProfilerMarker PropagateChiefMarker = new ProfilerMarker("Vizard.PropagateChiefOrbit");
+
+	private sealed class ChiefOrbit
 	{
-		public double deltaT; // [s]
-		public double3 position; // [km]
-		public double3 velocity; // [km/s]
+		public GravityParameter gravity;
+		public readonly double[] elements = new double[10];
+		public ChiefSample[] samples = System.Array.Empty<ChiefSample>();
+		public double3x3 initialToInertial;
+		public (int chief, int parent, double mu, double3 position, double3 velocity, bool hill)? state;
+		public (int count, int split, float start, float end, double step, bool includesCurrent) sampling;
+	}
+
+	private readonly struct ChiefSample
+	{
+		public readonly double deltaT; // [s]
+		public readonly double3 position; // [km]
+		public readonly double3x3 frame;
+
+		public ChiefSample(double deltaT, in OrbitalMotion.OrbitGeometry geometry, double anomaly, double mu, bool hill)
+		{
+			this.deltaT = deltaT;
+			geometry.State(anomaly, mu, out position, out var velocity);
+			frame = OrbitVectorMath.RelativeFrame(position, velocity, hill);
+		}
+	}
+
+	internal static void ResetChiefOrbit()
+	{
+		sharedChief = new ChiefOrbit();
 	}
 
 	// Reading Unity's object name allocates a string. Gravity is fixed for a scene
@@ -245,15 +270,43 @@ public class OsculatingOrbitLine : MonoBehaviour
 
 	public bool CalculateChiefSpacecraftPositionsAndVelocities()
 	{
-		if (chiefSamples.Length != segmentCount + 1)
-		{
-			chiefSamples = new ChiefSample[segmentCount + 1];
-		}
 		int chiefIndex = VizardGUISettings.ChiefSpacecraftIndex;
 		int parent = OrbitVectorMath.PrimaryBodies(chiefIndex, true).primary;
-		double chiefParentBodyMu = chiefGravity.ForParent(parent);
-		RelativeState(chiefIndex, true, parent, out initialChiefPosition, out initialChiefVelocity);
-		OrbitalMotion.WriteElements(chiefParentBodyMu, initialChiefPosition, initialChiefVelocity, chiefElem);
+		double mu = sharedChief.gravity.ForParent(parent);
+		RelativeState(chiefIndex, true, parent, out var position, out var velocity);
+		bool hill = VizardGUISettings.SpacecraftRelativeOrbitMode == 1;
+
+		// A live buffer can replace the state at an unchanged playback index.
+		// Match the physical inputs exactly, including the parent's motion and gravity.
+		var sampling = (segmentCount, pastSegmentCount, pastOrbitDegreeRangeRadians,
+			futureOrbitDegreeRangeRadians, TAincrementRad, currentTAInsideRange);
+		if (sharedChief.state is { } state && state.chief == chiefIndex && state.parent == parent
+			&& state.mu == mu && state.hill == hill && state.position.Equals(position)
+			&& state.velocity.Equals(velocity) && sharedChief.sampling == sampling)
+		{
+			return true;
+		}
+
+		// Publish the key only after every sample has been overwritten successfully.
+		sharedChief.state = null;
+		using (PropagateChiefMarker.Auto())
+		{
+			OrbitalMotion.WriteElements(mu, position, velocity, sharedChief.elements);
+			sharedChief.initialToInertial = math.transpose(OrbitVectorMath.RelativeFrame(position, velocity, hill));
+			if (sharedChief.samples.Length != segmentCount + 1)
+			{
+				sharedChief.samples = new ChiefSample[segmentCount + 1];
+			}
+			PropagateChiefOrbit(mu, hill);
+		}
+		sharedChief.sampling = sampling;
+		sharedChief.state = (chiefIndex, parent, mu, position, velocity, hill);
+		return true;
+	}
+
+	private void PropagateChiefOrbit(double chiefParentBodyMu, bool hill)
+	{
+		var chiefElem = sharedChief.elements;
 		var geometry = new OrbitalMotion.OrbitGeometry(chiefElem);
 		double currentTA = chiefElem[5];
 		double eccentricity = chiefElem[1];
@@ -285,9 +338,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 
 				double deltaT = aCubedOverMuSqrtd * (meanAnom - meanAnomT0) + addLoop * totalPeriod;
 
-				ref var sample = ref chiefSamples[i];
-				sample.deltaT = deltaT;
-				geometry.State(CTA, chiefParentBodyMu, out sample.position, out sample.velocity);
+				sharedChief.samples[i] = new ChiefSample(deltaT, geometry, CTA, chiefParentBodyMu, hill);
 				CTA += TAincrementRad;
 			}
 		}
@@ -343,9 +394,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 					timeIncrement = (timeHp90 - time0) / (segmentCount - pastSegmentCount);
 				}
 
-				ref var sample = ref chiefSamples[i];
-				sample.deltaT = deltaT;
-				geometry.State(CTA, chiefParentBodyMu, out sample.position, out sample.velocity);
+				sharedChief.samples[i] = new ChiefSample(deltaT, geometry, CTA, chiefParentBodyMu, hill);
 
 				//Calculate next time step's TA:
 				deltaT += timeIncrement;
@@ -357,20 +406,18 @@ public class OsculatingOrbitLine : MonoBehaviour
 				CTA = OrbitalMotion.HyperbolicAnomalyToTrueAnomaly(H1, eccentricity);
 			}
 		}
-		return true;
 	}
 
-	
-	private void DrawSpacecraftRelativeOrbitLine(){
-		bool useHillFrame = VizardGUISettings.SpacecraftRelativeOrbitMode==1;
+	private void DrawSpacecraftRelativeOrbitLine()
+	{
 		CalculateChiefSpacecraftPositionsAndVelocities();
+		var chiefSamples = sharedChief.samples;
+		var initialToInertial = sharedChief.initialToInertial;
 		if (relativePoints.Length != chiefSamples.Length)
 		{
 			relativePoints = new Vector3[chiefSamples.Length];
 		}
 
-		var initialToInertial = math.transpose(OrbitVectorMath.RelativeFrame(
-			initialChiefPosition, initialChiefVelocity, useHillFrame));
 		var chiefPosition = MainCameraUtilities.ScaledObjectOffset(VizardGUISettings.ChiefSpacecraftIndex, true);
 		double unitsPerKm = 1000.0 / currentScale;
 		chiefPosition = OrbitLineProjection.ProjectOrigin(parentBodyIndex, chiefPosition, ref unitsPerKm);
@@ -426,8 +473,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 			}
 			// Express the deputy offset in the instantaneous chief frame, then
 			// place it in the orientation that frame has at the current time.
-			var frame = OrbitVectorMath.RelativeFrame(chief.position, chief.velocity, useHillFrame);
-			var relative = math.mul(frame, deputy.Position(CTA) - chief.position);
+			var relative = math.mul(chief.frame, deputy.Position(CTA) - chief.position);
 			var offset = math.mul(initialToInertial, relative);
 			relativePoints[i] = new Vector3(
 				(float)(chiefPosition.x + offset.y * unitsPerKm),

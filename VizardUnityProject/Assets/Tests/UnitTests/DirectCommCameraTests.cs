@@ -248,5 +248,23 @@ public class DirectCommCameraTests : PlaybackTestFixture
         }
         finally { (DataManager.IsLiveSim, DataManager.SocketIsReceiveOnly) = previous; }
     }
+
+    [TestCase(0L)]
+    [TestCase(2147483648L)]
+    [TestCase(long.MaxValue)]
+    public void ImageRequestPreservesTheFullCameraId(long id)
+    {
+        MessageList.FirstMessage.Cameras[0].CameraID = id;
+        var message = new NetMQMessage();
+        message.Append($"REQUEST_IMAGE_{id}");
+        reply = Task.Run(() => controller.RequestCallback(message));
+        Assert.IsTrue(SpinWait.SpinUntil(() => AtomicImageBuffer.IsRequestPending || reply.IsCompleted, 2000));
+        var request = AtomicImageBuffer.Pending;
+        Assert.IsNotNull(request);
+        Assert.AreEqual(id, request.CameraID);
+        request.Complete(new byte[] { 1, 2, 3 });
+        Assert.IsTrue(reply.Wait(2000));
+        Assert.AreEqual(3, reply.Result[1].MessageSize);
+    }
 }
 #endif

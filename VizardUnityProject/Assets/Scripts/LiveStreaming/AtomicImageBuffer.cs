@@ -25,13 +25,13 @@ internal sealed class AtomicImageBuffer
 {
     private static AtomicImageBuffer pending;
     private readonly TaskCompletionSource<byte[]> result = new TaskCompletionSource<byte[]>();
-    internal readonly int CameraID;
+    internal readonly long CameraID;
 
-    private AtomicImageBuffer(int cameraID) => CameraID = cameraID;
+    private AtomicImageBuffer(long cameraID) => CameraID = cameraID;
     internal static AtomicImageBuffer Pending => Volatile.Read(ref pending);
     internal static bool IsRequestPending => Pending != null;
 
-    internal static byte[] RequestScreenshot(int cameraID, CancellationToken stopping, int timeoutMs = 30_000)
+    internal static byte[] RequestScreenshot(long cameraID, CancellationToken stopping, int timeoutMs = 30_000)
     {
         var request = new AtomicImageBuffer(cameraID);
         if (Interlocked.CompareExchange(ref pending, request, null) != null) return null;

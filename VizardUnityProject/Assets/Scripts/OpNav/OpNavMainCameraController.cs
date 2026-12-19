@@ -108,7 +108,7 @@ public class OpNavMainCameraController : MonoBehaviour
     /// for the camera requested by cameraID in the AtomicImageBuffer image request
     /// </summary>
     /// <param name="instCameraID">camera ID of instrument camera for requested image</param>
-    internal void ConfigureMainCameraToInstrumentCamera(int instCameraID)
+    internal void ConfigureMainCameraToInstrumentCamera(long instCameraID)
     {
         //Get the VizMessage.CameraConfig message for the requested instrument camera
         VizMessage.Types.CameraConfig thisConfigMessage = CameraMessageUtilities.GetCameraSetup(instCameraID);
@@ -319,7 +319,7 @@ public class OpNavMainCameraController : MonoBehaviour
     }
 
     /// <summary>Send the current instrument image to Basilisk.</summary>
-    internal byte[] CaptureScreenshot(int cameraID)
+    internal byte[] CaptureScreenshot(long cameraID)
     {
         byte[] bytes = RenderImage();
 

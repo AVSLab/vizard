@@ -401,5 +401,23 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         CheckReply(Send(other));
         CheckReply(Send(frame));
     }
+
+    [TestCase(-1L, false)]
+    [TestCase(5L, true)]
+    [TestCase(2147483648L, true)]
+    public void InvalidInitialCameraIdentityIsRejectedBeforeAdmittingTelemetry(long id, bool duplicate)
+    {
+        var frame = Frame(1);
+        frame.Cameras.Add(new Types.CameraConfig { CameraID = id, ParentName = "sat0" });
+        if (duplicate) frame.Cameras.Add(frame.Cameras[0].Clone());
+        CheckReply(Send(frame), "camera ID");
+        Assert.Zero(MessageList.TimestepsTotal);
+        frame.Cameras.Clear();
+        frame.Cameras.Add(new Types.CameraConfig { CameraID = 0, ParentName = "sat0" });
+        frame.Cameras.Add(new Types.CameraConfig { CameraID = 1L << 32, ParentName = "sat0" });
+        CheckReply(Send(frame));
+        CheckReply(Send(frame));
+        Assert.AreEqual(2, MessageList.TimestepsTotal);
+    }
 }
 #endif

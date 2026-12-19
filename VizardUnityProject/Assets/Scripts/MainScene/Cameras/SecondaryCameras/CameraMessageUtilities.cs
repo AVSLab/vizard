@@ -60,7 +60,7 @@ public static class CameraMessageUtilities{
 		camera.nearClipPlane = near * scale;
 	}
 
-	public static VizMessage.Types.CameraConfig GetCurrentCameraMessage(int cameraID)
+	public static VizMessage.Types.CameraConfig GetCurrentCameraMessage(long cameraID)
 	{
 		foreach (VizMessage.Types.CameraConfig thisConfig in MessageList.CurrentMessage.Cameras)
 		{
@@ -71,7 +71,7 @@ public static class CameraMessageUtilities{
 		return null;
 	}
 
-	public static VizMessage.Types.CameraConfig GetCameraSetup(int cameraID){
+	public static VizMessage.Types.CameraConfig GetCameraSetup(long cameraID){
 		foreach (VizMessage.Types.CameraConfig thisConfig in MessageList.CurrentMessage.Cameras)
 		{
 			if (thisConfig.CameraID == cameraID){
@@ -100,7 +100,7 @@ public static class CameraMessageUtilities{
 		return null;
 	}
 
-	public static string GetCameraParentName(int cameraID){
+	public static string GetCameraParentName(long cameraID){
 		VizMessage.Types.CameraConfig desiredCamConfig = GetCameraSetup(cameraID);
 		return desiredCamConfig.ParentName;
 	}

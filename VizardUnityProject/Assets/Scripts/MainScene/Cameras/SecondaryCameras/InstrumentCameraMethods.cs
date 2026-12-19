@@ -28,7 +28,7 @@ using UnityEngine.ResourceManagement.AsyncOperations;
 /// </summary>
 public class InstrumentCameraMethods : MonoBehaviour {
 	
-	public int cameraID;
+	public long cameraID;
 	public GameObject myAttachedBody;
 	public SecondaryCameraHUDMethods secondaryCameraHUD;
 
@@ -181,7 +181,7 @@ public class InstrumentCameraMethods : MonoBehaviour {
 		{
 			if (!isInstrumentCamera) myCamera.gameObject.AddComponent<SpacecraftCameraShadows>();
 			isInstrumentCamera = true;
-			cameraID = (int) thisConfigMessage.CameraID;
+			cameraID = thisConfigMessage.CameraID;
 
 			transform.gameObject.name = "InstrumentCamera" + cameraID;
 			//Set the camera field of view to what was requested, not sure this will end up doing anything if you are using sensor size and focal length, it may be overwritten.

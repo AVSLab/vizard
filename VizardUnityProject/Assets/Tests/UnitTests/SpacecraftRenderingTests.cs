@@ -386,5 +386,17 @@ public class SpacecraftRenderingTests : PlaybackTestFixture
         instrument.ConfigureInstrumentCamera(config);
         Assert.AreEqual(CameraClearFlags.SolidColor, camera.clearFlags);
     }
+
+    [TestCase(2147483648L)]
+    [TestCase(long.MaxValue)]
+    public void InstrumentPreservesTheFullCameraId(long id)
+    {
+        var camera = Instrument(1).GetComponent<InstrumentCameraMethods>();
+        var config = Reconfigure(32, 32);
+        config.CameraID = id;
+        camera.ConfigureInstrumentCamera(config);
+        Assert.AreEqual(id, camera.cameraID);
+        Assert.AreEqual($"InstrumentCamera{id}", camera.name);
+    }
 }
 #endif

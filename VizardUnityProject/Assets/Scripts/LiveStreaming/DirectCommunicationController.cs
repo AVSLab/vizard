@@ -230,7 +230,7 @@ public class DirectCommunicationController : MonoBehaviour
         const string prefix = "REQUEST_IMAGE_";
         string command = message[0].ConvertToString();
         if (!command.StartsWith(prefix, StringComparison.Ordinal) ||
-            !int.TryParse(command.Substring(prefix.Length), out int id) ||
+            !long.TryParse(command.Substring(prefix.Length), out long id) ||
             id < 0 || MessageList.TimestepsTotal == 0) return null;
 
         foreach (var camera in MessageList.FirstMessage.Cameras)
@@ -274,7 +274,9 @@ public class DirectCommunicationController : MonoBehaviour
     // state, even if the main thread has not yet finished loading the initial scene.
     private string AcceptLiveUpdate(VizMessage frame)
     {
-        string mismatch = liveScene?.GetMismatch(frame);
+        string mismatch = liveScene == null
+            ? LiveSceneCompatibility.CheckInitialCameraIds(frame)
+            : liveScene.GetMismatch(frame);
         if (mismatch != null)
         {
             // A broadcast publisher can send many incompatible frames before the user intervenes.

@@ -315,7 +315,9 @@ public class TruePathOrbitLine : MonoBehaviour
             // OpenGL reads the retained points directly. Catch up once if LineRenderers were off.
             if (useRenderer)
             {
-                truePathLinePlotter.PlotPointsTruePathLineRenderers();
+                if (!sameProjection || needsUpload || previousCount == 0 || count <= previousCount ||
+                    !truePathLinePlotter.TryAppendOrbitPoints(previousCount))
+                    truePathLinePlotter.PlotPointsTruePathLineRenderers();
                 uploadPending = false;
             }
         }

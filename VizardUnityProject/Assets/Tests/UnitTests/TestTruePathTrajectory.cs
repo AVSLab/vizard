@@ -1491,5 +1491,74 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         Assert.AreEqual(colors, plot.lineColors);
         Assert.AreEqual(indices, plot.colorChangeIndices);
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void StableProjectionAppendsWithoutRewritingSubmittedVertices(bool colorChange)
+    {
+        var frames = StartLiveTrajectory();
+        var path = CreateLiveOrbit().truePathOrbitLine;
+        Bodies.ViewIsLocal = false;
+        foreach (var frame in frames)
+        {
+            frame.Spacecraft[0].TrueTrajectoryLineColor.Clear();
+            frame.Spacecraft[0].TrueTrajectoryLineColor.Add(new[] { 255, 0, 0 });
+        }
+        if (colorChange)
+        {
+            frames[2].Spacecraft[0].TrueTrajectoryLineColor.Clear();
+            frames[2].Spacecraft[0].TrueTrajectoryLineColor.Add(new[] { 0, 0, 255 });
+        }
+        path.CallTruePathUpdate();
+        var plot = path.truePathLinePlotter;
+        var first = plot.GetComponentInChildren<LineRenderer>(true);
+        var sentinel = new Vector3(4, 5, 6);
+        first.SetPosition(0, sentinel);
+        for (int i = 2; i < frames.Length; i++) MessageList.AddLiveMessage(frames[i]);
+        MessageList.SetNextIndex(4);
+        path.CallTruePathUpdate();
+        Assert.AreEqual(sentinel, first.GetPosition(0), "Re-uploaded the unchanged prefix");
+        var pieces = plot.GetComponentsInChildren<LineRenderer>(true);
+        Assert.AreEqual(colorChange ? 3 : 1, pieces.Length);
+        for (int i = 0; i < pieces.Length; i++)
+        {
+            int start = plot.colorChangeIndices[i];
+            int end = i + 1 < pieces.Length ? plot.colorChangeIndices[i + 1] : 4;
+            Assert.AreEqual(end - start + 1, pieces[i].positionCount);
+            for (int row = start; row <= end; row++)
+                if (row > 0) Assert.AreEqual(plot.pointsToDrawOnscreen[row], pieces[i].GetPosition(row - start));
+        }
+
+        Bodies.ViewIsLocal = true;
+        path.CallTruePathUpdate();
+        Assert.AreEqual(plot.pointsToDrawOnscreen[0], first.GetPosition(0), "Missed projection change");
+        Assert.AreNotEqual(sentinel, first.GetPosition(0));
+    }
+
+    [TestCase(1, true)]
+    [TestCase(80, false)]
+    public void OrbitRendererCatchesUpAcrossSkippedUploads(int batch, bool glOnly)
+    {
+        var frames = StartLiveTrajectory();
+        var path = CreateLiveOrbit().truePathOrbitLine;
+        Bodies.ViewIsLocal = false;
+        foreach (var frame in frames) frame.Spacecraft[0].TrueTrajectoryLineColor.Clear();
+        var plot = path.truePathLinePlotter;
+        var line = plot.GetComponentInChildren<LineRenderer>(true);
+        path.CallTruePathUpdate();
+        if (glOnly)
+        {
+            plot.ToggleLinePlotters(true, false);
+            MessageList.AddLiveMessage(frames[2]);
+            path.CallTruePathUpdate();
+            Assert.AreEqual(2, line.positionCount);
+            plot.ToggleLinePlotters(false, true);
+        }
+        for (int i = 0; i < batch; i++) MessageList.AddLiveMessage(frames[3 + i % 2]);
+        path.CallTruePathUpdate();
+        Assert.AreEqual(MessageList.TimestepsTotal, line.positionCount);
+        for (int i = 0; i < line.positionCount; i++)
+            Assert.AreEqual(plot.pointsToDrawOnscreen[i], line.GetPosition(i));
+    }
 }
 #endif

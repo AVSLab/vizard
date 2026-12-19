@@ -202,6 +202,43 @@ public class TruePathLinePlotter : MonoBehaviour
         }
     }
 
+    // Only the last submitted piece can grow. A new color shares its first vertex
+    // with the preceding piece, including when several changes arrive in one batch.
+    internal bool TryAppendOrbitPoints(int previousCount)
+    {
+        int first = MessageList.FirstMessageIndexOfPlottedMessages;
+        int piece = colorChangeIndices.Count - 1;
+        while (piece >= 0 && colorChangeIndices[piece] >= first + previousCount) piece--;
+        if (piece < 0 || piece >= truePathLinePieces.Count) return false;
+
+        var line = truePathLinePieces[piece];
+        int start = colorChangeIndices[piece] - first;
+        if (line.positionCount != previousCount - start) return false;
+        int end = piece + 1 < colorChangeIndices.Count ? colorChangeIndices[piece + 1] - first : PointCount - 1;
+        // A large catch-up is cheaper as a bulk copy than hundreds of native calls.
+        const int maxIndividualWrites = 64;
+        if (end - previousCount + 1 > maxIndividualWrites)
+        {
+            SetCurrentLineRenderer(piece, pointsToDrawOnscreen, start, end - start + 1);
+        }
+        else
+        {
+            line.positionCount = end - start + 1;
+            for (int i = previousCount; i <= end; i++)
+                line.SetPosition(i - start, pointsToDrawOnscreen[i]);
+        }
+
+        if (piece + 1 == colorChangeIndices.Count) return true;
+        EnsureLineRenderers();
+        while (++piece < colorChangeIndices.Count)
+        {
+            start = end;
+            end = piece + 1 < colorChangeIndices.Count ? colorChangeIndices[piece + 1] - first : PointCount - 1;
+            SetCurrentLineRenderer(piece, pointsToDrawOnscreen, start, end - start + 1);
+        }
+        return true;
+    }
+
     public void PlotPointsTruePathLineRenderers()
     {
         PlotPointsTruePathLineRenderers(pointsToDrawOnscreen, MessageList.FirstMessageIndexOfPlottedMessages,

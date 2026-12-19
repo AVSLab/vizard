@@ -36,6 +36,12 @@ internal sealed class OsculatingOrbitSampler
     internal Vector3[] Vertices => vertices;
     internal int PointCount { get; private set; }
 
+#if UNITY_INCLUDE_TESTS
+    // Count work without depending on timing or instrumenting the player.
+    internal int ClipEvaluations { get; private set; }
+    internal int BaseMidpointEvaluations { get; private set; }
+#endif
+
     private OrbitalMotion.OrbitGeometry geometry;
     private double3 parent;
     private double scale;
@@ -44,6 +50,8 @@ internal sealed class OsculatingOrbitSampler
     private int remaining;
     private bool adaptive;
     private double3[] basePositions = Array.Empty<double3>(); // [km]
+    private double3[] baseMidpoints = Array.Empty<double3>(); // [km]
+    private int cachedMidpointCount;
     private int baseIndex;
     private bool reuseBase;
 
@@ -62,10 +70,14 @@ internal sealed class OsculatingOrbitSampler
         parent = parentPosition;
         scale = unitsPerKm;
         PointCount = 0;
+#if UNITY_INCLUDE_TESTS
+        ClipEvaluations = BaseMidpointEvaluations = 0;
+#endif
         adaptive = camera != null;
         remaining = adaptive ? MaxExtraPoints : 0;
         baseIndex = 0;
         reuseBase = reuseSamples;
+        if (!reuseSamples) cachedMidpointCount = 0;
         if (camera != null)
         {
             worldToClip = camera.projectionMatrix * camera.worldToCameraMatrix;
@@ -91,20 +103,23 @@ internal sealed class OsculatingOrbitSampler
             int minimum = Math.Max(2, segments) + 1;
             if (vertices.Length < minimum) vertices = new Vector3[minimum];
             if (basePositions.Length < minimum) basePositions = new double3[minimum];
+            if (adaptive && baseMidpoints.Length < minimum - 1) baseMidpoints = new double3[minimum - 1];
             vertices[PointCount++] = BasePosition(start);
+            // Carry each endpoint into the next segment, including across the spacecraft.
+            Vector4 leftClip = adaptive ? Clip(vertices[0]) : default;
             if (start < current && current < end)
             {
                 // Anchor the spacecraft exactly once, without accumulating angular roundoff.
                 segments = Math.Max(2, segments);
                 int past = (int)Math.Round(segments * (current - start) / (end - start));
                 past = Mathf.Clamp(past, 1, segments - 1);
-                AppendRange(start, current, past);
+                AppendRange(start, current, past, ref leftClip);
                 split = PointCount - 1;
-                AppendRange(current, end, segments - past);
+                AppendRange(current, end, segments - past, ref leftClip);
             }
             else
             {
-                AppendRange(start, end, Math.Max(1, segments));
+                AppendRange(start, end, Math.Max(1, segments), ref leftClip);
                 if (end <= current) split = PointCount - 1;
             }
         }
@@ -112,12 +127,29 @@ internal sealed class OsculatingOrbitSampler
         return split;
     }
 
-    // Base samples are independent of the camera. Subdivision points depend on its view.
+    // Base endpoints and their angular midpoints are independent of the camera.
+    // Only deeper subdivision depends on which segments needed refinement.
     private Vector3 BasePosition(double anomaly)
     {
         ref var point = ref basePositions[baseIndex++];
         if (!reuseBase) point = geometry.Position(anomaly);
         return Project(point);
+    }
+
+    private Vector3 BaseMidpoint(double anomaly)
+    {
+        // Both endpoints have been sampled. The extra-point limit can leave only
+        // a prefix of the midpoints populated for the next camera view.
+        int index = baseIndex - 2;
+        if (index >= cachedMidpointCount)
+        {
+#if UNITY_INCLUDE_TESTS
+            BaseMidpointEvaluations++;
+#endif
+            baseMidpoints[index] = geometry.Position(anomaly);
+            cachedMidpointCount = index + 1;
+        }
+        return Project(baseMidpoints[index]);
     }
 
     private Vector3 Project(in double3 r)
@@ -127,33 +159,45 @@ internal sealed class OsculatingOrbitSampler
             (float)(parent.z - r.x * scale));
     }
 
-    private void AppendRange(double start, double end, int count)
+    private void AppendRange(double start, double end, int count, ref Vector4 leftClip)
     {
         double left = start;
         for (int i = 1; i <= count; ++i)
         {
             double right = i == count ? end : start + (end - start) * i / count;
             Vector3 point = BasePosition(right);
-            if (adaptive) AppendSegment(left, vertices[PointCount - 1], right, point, 0);
-            else vertices[PointCount++] = point;
+            if (!adaptive) vertices[PointCount++] = point;
+            else if (remaining > 0)
+            {
+                Vector4 rightClip = Clip(point);
+                AppendSegment(left, leftClip, right, rightClip, point, 0);
+                leftClip = rightClip;
+            }
+            else AppendPoint(point);
             left = right;
         }
     }
 
-    private void AppendSegment(double a, Vector3 start, double b, Vector3 end, int depth)
+    private void AppendSegment(double a, in Vector4 startClip, double b, in Vector4 endClip, Vector3 end, int depth)
     {
         if (remaining > 0 && depth < MaxDepth)
         {
             double mid = (a + b) * 0.5;
-            Vector3 midpoint = Project(geometry.Position(mid));
-            if (NeedsSubdivision(start, midpoint, end))
+            Vector3 midpoint = depth == 0 ? BaseMidpoint(mid) : Project(geometry.Position(mid));
+            Vector4 midClip = Clip(midpoint);
+            if (NeedsSubdivision(startClip, midClip, endClip))
             {
                 --remaining;
-                AppendSegment(a, start, mid, midpoint, depth + 1);
-                AppendSegment(mid, midpoint, b, end, depth + 1);
+                AppendSegment(a, startClip, mid, midClip, midpoint, depth + 1);
+                AppendSegment(mid, midClip, b, endClip, end, depth + 1);
                 return;
             }
         }
+        AppendPoint(end);
+    }
+
+    private void AppendPoint(Vector3 end)
+    {
         // Keep spare capacity when a camera move needs fewer subdivisions.
         if (PointCount == vertices.Length) Array.Resize(ref vertices, 2 * vertices.Length);
         vertices[PointCount++] = end;
@@ -161,7 +205,15 @@ internal sealed class OsculatingOrbitSampler
 
     private Vector4 Clip(Vector3 p)
     {
-        return worldToClip * new Vector4(p.x, p.y, p.z, 1);
+#if UNITY_INCLUDE_TESTS
+        ClipEvaluations++;
+#endif
+        // Homogeneous point with w = 1. Avoid copying the matrix for each vertex.
+        return new Vector4(
+            worldToClip.m00 * p.x + worldToClip.m01 * p.y + worldToClip.m02 * p.z + worldToClip.m03,
+            worldToClip.m10 * p.x + worldToClip.m11 * p.y + worldToClip.m12 * p.z + worldToClip.m13,
+            worldToClip.m20 * p.x + worldToClip.m21 * p.y + worldToClip.m22 * p.z + worldToClip.m23,
+            worldToClip.m30 * p.x + worldToClip.m31 * p.y + worldToClip.m32 * p.z + worldToClip.m33);
     }
 
     private Vector2 Pixel(Vector4 p)
@@ -169,9 +221,8 @@ internal sealed class OsculatingOrbitSampler
         return new Vector2(halfViewport.x * p.x / p.w, halfViewport.y * p.y / p.w);
     }
 
-    private bool NeedsSubdivision(Vector3 start, Vector3 middle, Vector3 end)
+    private bool NeedsSubdivision(in Vector4 a, in Vector4 m, in Vector4 b)
     {
-        Vector4 a = Clip(start), m = Clip(middle), b = Clip(end);
         // Reject arcs outside a common clip plane. Split near-plane crossings
         // before dividing by depth, including the arc behind the spacecraft.
         if ((a.x < -a.w && m.x < -m.w && b.x < -b.w) ||
@@ -182,10 +233,16 @@ internal sealed class OsculatingOrbitSampler
         if (a.z < -a.w || m.z < -m.w || b.z < -b.w) return true;
 
         // Use the finite chord. A projected turnaround can extend beyond both endpoints.
-        Vector2 fromStart = Pixel(m) - Pixel(a);
-        Vector2 chord = Pixel(b) - Pixel(a);
+        // Keep the same float rounding at each screen-space step near the tolerance.
+        Vector2 start = Pixel(a);
+        Vector2 middle = Pixel(m);
+        Vector2 end = Pixel(b);
+        var chord = new Vector2(end.x - start.x, end.y - start.y);
+        var fromStart = new Vector2(middle.x - start.x, middle.y - start.y);
         float lengthSquared = chord.sqrMagnitude;
         float t = lengthSquared > 0 ? Mathf.Clamp01(Vector2.Dot(fromStart, chord) / lengthSquared) : 0;
-        return (fromStart - t * chord).sqrMagnitude > MidpointTolerance * MidpointTolerance;
+        var closest = new Vector2(t * chord.x, t * chord.y);
+        var error = new Vector2(fromStart.x - closest.x, fromStart.y - closest.y);
+        return error.sqrMagnitude > MidpointTolerance * MidpointTolerance;
     }
 }

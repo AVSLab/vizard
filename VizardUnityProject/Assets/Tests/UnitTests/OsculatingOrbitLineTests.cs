@@ -20,6 +20,7 @@
 using System;
 using System.Collections.Generic;
 using NUnit.Framework;
+using Unity.Mathematics;
 using UnityEngine;
 using VizProtobufferMessage;
 using Bodies = CelestialBodyStateUtilities;
@@ -794,6 +795,97 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         AssertProfilerSamples("Vizard.OsculatingElements", 1, updateOrbit);
         Assert.AreEqual(0.0201, orbit.GetOrbitalElements()[1], 1e-9);
         AssertProfilerSamples("Vizard.RedrawOsculatingOrbit", 0, updateOrbit);
+    }
+
+    [Test]
+    public void AdaptiveSegmentsShareProjectedEndpointsAcrossBothArcs()
+    {
+        AddFrame();
+        LookAlongOrbit(1);
+        Draw(View.Spacecraft);
+        var sampler = new OsculatingOrbitSampler();
+        var center = new double3(0, 0, Periapsis * 1000); // [m]
+        int split = sampler.Sample(orbit.GetOrbitalElements(), center, 1000, -Math.PI, Math.PI, Segments, camera);
+        Assert.Greater(sampler.PointCount, Segments + 1);
+        Assert.Less(sampler.Vertices[split].magnitude, 1e-6f); // [m] roundoff from state to elements
+        // Each final vertex plus at most one rejected midpoint per final segment.
+        Assert.That(sampler.ClipEvaluations, Is.InRange(sampler.PointCount, 2 * sampler.PointCount - 1));
+    }
+
+    [Test]
+    public void CameraMoveReusesBaseMidpointsAndRechecksSubdivision()
+    {
+        AddFrame();
+        LookAlongOrbit(1);
+        Draw(View.Spacecraft);
+        var elements = orbit.GetOrbitalElements();
+        var center = new double3(0, 0, Periapsis * 1000); // [m]
+        var sampler = new OsculatingOrbitSampler();
+        int split = sampler.Sample(elements, center, 1000, -Math.PI, Math.PI, Segments, camera);
+        Assert.AreEqual(Segments, sampler.BaseMidpointEvaluations);
+
+        LookAlongOrbit(-1);
+        int moved = sampler.Sample(elements, center, 1000, -Math.PI, Math.PI, Segments, camera, reuseSamples: true);
+        Assert.AreNotEqual(split, moved);
+        Assert.AreEqual(0, sampler.BaseMidpointEvaluations);
+        CheckAgainstFreshSampler(sampler, moved, elements, center, 1000, Math.PI, Segments);
+        LookAlongOrbit(1);
+        AllocationAssert.NoManagedAllocations(() =>
+            sampler.Sample(elements, center, 1000, -Math.PI, Math.PI, Segments, camera, reuseSamples: true));
+    }
+
+    [Test]
+    public void PlanetViewStateChangeInvalidatesSpacecraftMidpoints()
+    {
+        AddFrame();
+        LookAlongOrbit(1);
+        Draw(View.Spacecraft);
+        var center = new double3(0, 0, Periapsis * 1000); // [m]
+        var sampler = new OsculatingOrbitSampler();
+        sampler.Sample(orbit.GetOrbitalElements(), center, 1000, -Math.PI, Math.PI, Segments, camera);
+
+        AddFrame(eccentricity: 0.65);
+        Draw(View.Planet);
+        var elements = orbit.GetOrbitalElements();
+        sampler.Sample(elements, double3.zero, 1, -Math.PI, Math.PI, Segments, null);
+        Assert.AreEqual(0, sampler.ClipEvaluations);
+        Assert.AreEqual(0, sampler.BaseMidpointEvaluations);
+        int split = sampler.Sample(elements, center, 1000, -Math.PI, Math.PI, Segments, camera, reuseSamples: true);
+        Assert.AreEqual(Segments, sampler.BaseMidpointEvaluations);
+        CheckAgainstFreshSampler(sampler, split, elements, center, 1000, Math.PI, Segments);
+    }
+
+    [Test]
+    public void ZoomOutCompletesMidpointsAfterSubdivisionLimit()
+    {
+        AddFrame();
+        Draw(View.Planet);
+        var elements = orbit.GetOrbitalElements();
+        var sampler = new OsculatingOrbitSampler();
+        const int segments = 40;
+        const double extent = 4 * Math.PI; // [rad]
+        // Four revolutions seen face-on use up the extra vertices before the final arc.
+        camera.transform.rotation = Quaternion.LookRotation(Vector3.down, Vector3.forward);
+        camera.transform.position = Vector3.up * (float)(2 * Periapsis); // [km]
+        sampler.Sample(elements, double3.zero, 1, -extent, extent, segments, camera);
+        int sampled = sampler.BaseMidpointEvaluations;
+        Assert.That(sampled, Is.InRange(1, segments - 1));
+
+        camera.transform.position = Vector3.up * (float)(100 * Periapsis); // [km]
+        int split = sampler.Sample(elements, double3.zero, 1, -extent, extent, segments, camera, reuseSamples: true);
+        Assert.AreEqual(segments - sampled, sampler.BaseMidpointEvaluations);
+        CheckAgainstFreshSampler(sampler, split, elements, double3.zero, 1, extent, segments);
+    }
+
+    private void CheckAgainstFreshSampler(OsculatingOrbitSampler sampler, int split, double[] elements,
+        double3 center, double scale, double extent, int segments)
+    {
+        var fresh = new OsculatingOrbitSampler();
+        int expected = fresh.Sample(elements, center, scale, -extent, extent, segments, camera);
+        Assert.AreEqual(expected, split);
+        Assert.AreEqual(fresh.PointCount, sampler.PointCount);
+        for (int i = 0; i < fresh.PointCount; i++)
+            Assert.AreEqual(fresh.Vertices[i], sampler.Vertices[i], $"Vertex {i}");
     }
 
     [Test]

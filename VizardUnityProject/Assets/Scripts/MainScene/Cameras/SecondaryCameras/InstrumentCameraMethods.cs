@@ -54,6 +54,7 @@ public class InstrumentCameraMethods : MonoBehaviour {
 	private DepthOfField dof;
 	public PostProcessResources postProcessResources;
 	private bool updateConfig;
+	private VizMessage.Types.CameraConfig appliedConfig;
 	private float scLocalScaleInUse = 1f;
 
 	private bool takeDepthImage;
@@ -121,10 +122,11 @@ public class InstrumentCameraMethods : MonoBehaviour {
 
 			if (!isTestCamera)
 			{
-				VizMessage.Types.CameraConfig currentConfig = CameraMessageUtilities.GetCurrentCameraMessage(cameraID);
-				if ((currentConfig != null) && (currentConfig.UpdateCameraParameters))
+				var live = DataManager.IsLiveSim ? MessageList.GetLiveCameraSettings(cameraID) : null;
+				var config = live ?? CameraMessageUtilities.GetCurrentCameraMessage(cameraID);
+				if (config != null && config != appliedConfig && (live != null || config.UpdateCameraParameters))
 				{
-					ConfigureInstrumentCamera(currentConfig);
+					ConfigureInstrumentCamera(config);
 				}
 			}
 
@@ -238,6 +240,7 @@ public class InstrumentCameraMethods : MonoBehaviour {
 			}
 
 			ApplyDepthModeSettings(thisConfigMessage);
+			appliedConfig = thisConfigMessage;
 		}
 	}
 

@@ -184,10 +184,32 @@ public static class MessageList
         }
     }
 
+    // A complete setup can arrive between Unity ticks. Keep its effective camera
+    // settings until explicitly superseded, even when the next sample omits them.
+    private static readonly Dictionary<long, VizMessage.Types.CameraConfig> liveCameraSettings =
+        new Dictionary<long, VizMessage.Types.CameraConfig>();
+
+    internal static VizMessage.Types.CameraConfig GetLiveCameraSettings(long id)
+    {
+        lock (liveHistoryLock)
+        {
+            if (timestepsTotal == 0 || CurrentIndex != timestepsTotal - 1) return null;
+            liveCameraSettings.TryGetValue(id, out var settings);
+            return settings;
+        }
+    }
+
     public static void AddLiveMessage(VizMessage message)
     {
         lock (liveHistoryLock)
         {
+            bool setup = timestepsTotal == 0 || message.Settings != null;
+            if (setup) liveCameraSettings.Clear();
+            foreach (var camera in message.Cameras)
+            {
+                if (setup || camera.UpdateCameraParameters)
+                    liveCameraSettings[camera.CameraID] = camera;
+            }
             AddMessage(timestepsTotal, message);
             DataManager.DisplayMostRecentMessage = true;
             timestepsTotal++;
@@ -439,8 +461,12 @@ public static class MessageList
 
     public static void ClearMessages()
     {
-        timestepsTotal = 0;
-        ClearBuffer();
+        lock (liveHistoryLock)
+        {
+            liveCameraSettings.Clear();
+            timestepsTotal = 0;
+            ClearBuffer();
+        }
     }
 
     public static void SaveMessages(string filename)

@@ -27,7 +27,7 @@ using Cameras = MainCameraUtilities;
 using Craft = SpacecraftStateUtilities;
 
 /// <summary>Local camera rendering with separately modeled docking hardware (Vizard #1).</summary>
-public class SpacecraftRenderingTests
+public class SpacecraftRenderingTests : PlaybackTestFixture
 {
     private GameObject root;
     private SpacecraftController chaser;
@@ -317,6 +317,50 @@ public class SpacecraftRenderingTests
         instrument.postProcessVolume = root.AddComponent<UnityEngine.Rendering.PostProcessing.PostProcessVolume>();
         instrument.ConfigureInstrumentCamera(Reconfigure(32, 32));
         Assert.IsFalse(instrument.postProcessVolume.enabled);
+    }
+
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void ReusedInstrumentAppliesRestartSettingsEvenWhenFirstFrameWasSkipped(bool initialDepth, bool omit)
+    {
+        var old = (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage);
+        try
+        {
+            DataManager.IsLiveSim = true;
+            var camera = Instrument(2, initialDepth);
+            var instrument = camera.GetComponent<InstrumentCameraMethods>();
+            var initial = Reconfigure(32, 32);
+            initial.RenderMode = initialDepth ? 1 : 0;
+            MessageList.AddLiveMessage(new VizMessage { Settings = new VizMessage.Types.VizSettingsPb(), Cameras = { initial } });
+            var changed = Reconfigure(80, 60);
+            changed.RenderMode = initialDepth ? 0 : 1;
+            MessageList.AddLiveMessage(new VizMessage { Cameras = { changed } });
+            MessageList.CurrentIndex = 1;
+            instrument.SendMessage("Update");
+            Assert.AreEqual(32, instrument.reqWidth, "Ordinary telemetry must respect the update flag.");
+
+            MessageList.AddLiveMessage(new VizMessage { Settings = new VizMessage.Types.VizSettingsPb(), Cameras = { changed } });
+            var next = new VizMessage();
+            if (!omit) next.Cameras.Add(changed.Clone());
+            MessageList.AddLiveMessage(next);
+            MessageList.CurrentIndex = 3;
+            instrument.SendMessage("Update");
+            Assert.AreEqual(!initialDepth, camera.GetComponent<EnableDepthLayer>().enabled);
+            Assert.AreEqual(80, instrument.reqWidth);
+            Assert.AreEqual(60, instrument.reqHeight);
+
+            var update = Reconfigure(40, 40);
+            update.UpdateCameraParameters = true;
+            MessageList.AddLiveMessage(new VizMessage { Cameras = { update } });
+            MessageList.CurrentIndex = 4;
+            instrument.SendMessage("Update");
+            Assert.AreEqual(40, instrument.reqWidth);
+        }
+        finally
+        {
+            (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage) = old;
+        }
     }
 }
 #endif

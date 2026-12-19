@@ -17,6 +17,7 @@
 
  */
 #if UNITY_INCLUDE_TESTS
+using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEngine;
 using VizProtobufferMessage;
@@ -42,6 +43,9 @@ public class SpacecraftTransformTests : PlaybackTestFixture
     private SpacecraftFactory factory;
     private SpacecraftController target, deputy, panel;
     private System.Action updatePanel;
+    private GameObject previousCanvas, previousLabelHolder;
+    private List<GameObject> previousLabelGroups;
+    private readonly List<ObjectLabel> labels = new List<ObjectLabel>();
 
     private static void ResetScene()
     {
@@ -55,6 +59,9 @@ public class SpacecraftTransformTests : PlaybackTestFixture
     public void SetUpScene()
     {
         previousCamera = Cameras.MainCamera;
+        previousCanvas = Settings.GUICanvas;
+        previousLabelHolder = LabelMaker.allLabelsHolder;
+        previousLabelGroups = LabelMaker.labelHolders;
         previousSun = Bodies.SunTransform;
         previousLive = DataManager.IsLiveSim;
         previousAutoSync = Physics.autoSyncTransforms;
@@ -135,6 +142,10 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         Physics.autoSyncTransforms = previousAutoSync;
         Object.DestroyImmediate(root);
         ResetScene();
+        labels.Clear();
+        Settings.GUICanvas = previousCanvas;
+        LabelMaker.allLabelsHolder = previousLabelHolder;
+        LabelMaker.labelHolders = previousLabelGroups;
         Cameras.MainCamera = previousCamera;
         Bodies.SunTransform = previousSun;
         DataManager.IsLiveSim = previousLive;
@@ -272,6 +283,10 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         foreach (GameObject craft in Craft.SpacecraftList) craft.SendMessage("FixedUpdate");
         Physics.SyncTransforms();
         foreach (GameObject craft in Craft.SpacecraftList) craft.SendMessage("Update", SendMessageOptions.DontRequireReceiver);
+        foreach (var label in labels)
+        {
+            if (label.isActiveAndEnabled) label.SendMessage("Update");
+        }
     }
 
     [Test]
@@ -311,17 +326,27 @@ public class SpacecraftTransformTests : PlaybackTestFixture
     }
 
 #if !VIZARD_OPENXR
+    private const string VisibilityMarker = "Vizard.SpacecraftLabelVisibility";
+
     private TMPro.TextMeshProUGUI AddLabel(SpacecraftController craft)
     {
-        Settings.SomeSpacecraftLabelsAreOn = true;
-        var label = new GameObject("Test label");
-        label.transform.SetParent(root.transform);
-        label.SetActive(false);
-        var text = label.AddComponent<TMPro.TextMeshProUGUI>();
-        var labels = typeof(SpacecraftController).GetField("allMyLabels",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-        ((System.Collections.Generic.List<GameObject>)labels.GetValue(craft)).Add(label);
-        return text;
+        // Use the production name and axis prefabs, including their actual enable/disable lifecycle.
+        var canvas = new GameObject("Label canvas", typeof(RectTransform));
+        canvas.transform.SetParent(root.transform, false);
+        Settings.GUICanvas = LabelMaker.allLabelsHolder = canvas;
+        LabelMaker.labelHolders = new List<GameObject>();
+        Settings.ShowSpacecraftLabels = Settings.ShowEffectorLabels = Settings.SomeSpacecraftLabelsAreOn = true;
+        craft.SendMessage("CreateLabels");
+        return StartLabel(LabelMaker.labelHolders[0].transform.GetChild(0));
+    }
+
+    private TMPro.TextMeshProUGUI StartLabel(Transform instance)
+    {
+        instance.gameObject.SetActive(true);
+        var label = instance.GetComponent<ObjectLabel>();
+        label.SendMessage("Start");
+        labels.Add(label);
+        return instance.GetComponent<TMPro.TextMeshProUGUI>();
     }
 
     private static void UseSphereColliders()
@@ -372,6 +397,165 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         Place(deputy, Vector3.left * 25); // [Unity units]
         DisplayStep();
         Assert.IsTrue(text.enabled);
+    }
+
+    [Test]
+    public void NestedModelColliderDoesNotObscureItsOwnName()
+    {
+        UseSphereColliders();
+        var text = AddLabel(target);
+        var surface = target.transform.Find("Model");
+        var assembly = new GameObject("Assembly");
+        assembly.transform.SetParent(target.transform, false);
+        surface.SetParent(assembly.transform, false);
+        Place(deputy, Vector3.left * 25); // [Unity units]
+        Place(panel, Vector3.right * 25); // [Unity units]
+        DisplayStep();
+        Assert.IsTrue(text.enabled);
+        CreateBlocker(Vector3.back * 20); // [Unity units]
+        DisplayStep();
+        Assert.IsFalse(text.enabled);
+    }
+
+    [Test]
+    public void OnlyActiveLabelsRequestVisibilityAndShareOneCheckPerSpacecraft()
+    {
+        UseSphereColliders();
+        var name = AddLabel(target);
+        var axis = StartLabel(LabelMaker.labelHolders[1].transform.GetChild(0));
+        labels[1].targetTransform = target.transform;
+        DisplayStep();
+        AssertProfilerSamples(VisibilityMarker, 1, DisplayStep);
+        name.gameObject.SetActive(false);
+        AssertProfilerSamples(VisibilityMarker, 1, DisplayStep);
+        axis.gameObject.SetActive(false);
+        AssertProfilerSamples(VisibilityMarker, 0, DisplayStep);
+        CreateBlocker(Vector3.right * 15); // [Unity units]
+        DisplayStep();
+        Assert.AreEqual(7, target.spacecraftModel.layer, "Hidden labels must not skip eclipse checks.");
+    }
+
+    [Test]
+    public void EffectorLabelResumesAfterGroupReactivationWithoutSpacecraftNames()
+    {
+        UseSphereColliders();
+        var text = AddLabel(panel);
+        Settings.ShowSpacecraftLabels = Settings.SomeSpacecraftLabelsAreOn = false;
+        Place(deputy, Vector3.left * 25); // [Unity units]
+        Place(panel, Vector3.right * 25); // [Unity units]
+        CreateBlocker(new Vector3(12.5f, 0, -25)); // [Unity units]
+        DisplayStep();
+        Assert.IsFalse(text.enabled);
+        var group = text.transform.parent.gameObject;
+        group.SetActive(false);
+        Place(panel, Vector3.up * 20); // [Unity units]
+        DisplayStep();
+        group.SetActive(true);
+        DisplayStep();
+        Assert.IsTrue(text.enabled);
+    }
+
+    [Test]
+    public void OffscreenAndBehindCameraNamesSkipRaycastsAndReappear()
+    {
+        var text = AddLabel(deputy);
+        UseSphereColliders();
+        Place(panel, Vector3.left * 25); // [Unity units]
+        Place(deputy, Vector3.right * 200); // [Unity units]
+        DisplayStep();
+        Assert.IsFalse(text.enabled);
+        AssertProfilerSamples(VisibilityMarker, 0, DisplayStep);
+        Place(deputy, Vector3.back * 100); // [Unity units]
+        AssertProfilerSamples(VisibilityMarker, 0, DisplayStep);
+        Assert.IsFalse(text.enabled);
+        Place(deputy, Vector3.right * 20); // [Unity units]
+        AssertProfilerSamples(VisibilityMarker, 1, DisplayStep);
+        Assert.IsTrue(text.enabled);
+    }
+
+    [Test]
+    public void ScreenEdgeUsesTextSizeAndOffsetForEachLabel()
+    {
+        UseSphereColliders();
+        var name = AddLabel(target);
+        var axis = StartLabel(LabelMaker.labelHolders[1].transform.GetChild(0));
+        labels[1].targetTransform = target.transform;
+        float halfWidth = Cameras.MainCamera.pixelWidth * 0.5f; // [pixels]
+        labels[0].screenOffset = Vector2.left * (halfWidth + 1000); // [pixels]
+        labels[1].screenOffset = Vector2.left * (halfWidth + 1); // [pixels]
+        DisplayStep();
+        Assert.IsFalse(name.enabled);
+        Assert.IsTrue(axis.enabled, "Text crossing the viewport edge is still visible.");
+        labels[0].screenOffset = Vector2.zero;
+        DisplayStep();
+        Assert.IsTrue(name.enabled);
+    }
+
+    [Test]
+    public void UnchangedLabelsSkipWritesButFollowCameraAndCanvasChanges()
+    {
+        var text = AddLabel(target);
+        UseSphereColliders();
+        DisplayStep();
+        var first = text.rectTransform.anchoredPosition;
+        AssertProfilerSamples("Vizard.MoveLabel", 0, DisplayStep);
+        AssertProfilerSamples("Vizard.SetLabelVisibility", 0, DisplayStep);
+        Cameras.MainCamera.transform.rotation = Quaternion.Euler(0, 5, 0); // [deg]
+        AssertProfilerSamples("Vizard.MoveLabel", 1, DisplayStep);
+        var moved = text.rectTransform.anchoredPosition;
+        Assert.AreNotEqual(first, moved);
+        Settings.GUICanvas.transform.localScale = 2 * Vector3.one;
+        DisplayStep();
+        Assert.AreEqual(0.5f * moved, text.rectTransform.anchoredPosition);
+        CreateBlocker(Vector3.back * 20); // [Unity units]
+        AssertProfilerSamples("Vizard.SetLabelVisibility", 1, DisplayStep);
+        AssertProfilerSamples("Vizard.SetLabelVisibility", 0, DisplayStep);
+    }
+
+    [Test]
+    public void MovingCameraBetweenPhysicsTicksRechecksOcclusion()
+    {
+        var text = AddLabel(target);
+        UseSphereColliders();
+        CreateBlocker(Vector3.back * 25); // [Unity units]
+        DisplayStep();
+        Assert.IsFalse(text.enabled);
+        Cameras.MainCamera.transform.position += Vector3.right * 10; // [Unity units]
+        labels[0].SendMessage("Update");
+        Assert.IsTrue(text.enabled);
+    }
+
+    [Test]
+    public void UnownedLabelsKeepTheirOwnVisibilityAndTrackTheirTarget()
+    {
+        AddLabel(target);
+        var other = LabelMaker.CreateLabel("Other", "Label", target.gameObject, Vector2.zero, "Locations");
+        var text = StartLabel(other.transform);
+        text.enabled = false;
+        DisplayStep();
+        Assert.IsFalse(text.enabled);
+        Vector3 screen = Cameras.MainCamera.WorldToScreenPoint(target.transform.position);
+        Assert.AreEqual(new Vector2(screen.x, screen.y), text.rectTransform.anchoredPosition);
+        text.enabled = true;
+        Cameras.MainCamera.transform.rotation = Quaternion.Euler(0, 180, 0); // [deg]
+        DisplayStep();
+        Assert.IsTrue(text.enabled);
+        var canvas = Settings.GUICanvas.GetComponent<RectTransform>();
+        Assert.AreEqual(canvas.rect.position + new Vector2(100, 100), text.rectTransform.anchoredPosition);
+    }
+
+    [Test]
+    public void WarmedNameProjectionAndVisibilityAllocateNothing()
+    {
+        AddLabel(target);
+        UseSphereColliders();
+        DisplayStep();
+        var update = (System.Action)System.Delegate.CreateDelegate(typeof(System.Action), labels[0], "Update");
+        AllocationAssert.NoManagedAllocations(() =>
+        {
+            target.UpdateSpacecraft();
+            update();
+        });
     }
 #endif
 

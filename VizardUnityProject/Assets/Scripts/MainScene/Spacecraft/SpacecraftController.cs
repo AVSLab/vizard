@@ -20,7 +20,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
-using TMPro;
+using Unity.Profiling;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
@@ -57,14 +57,18 @@ public class SpacecraftController : MonoBehaviour {
     public GameObject antennaCollider;
     public List<Vector3> hillFrameAxes = new List<Vector3>();
 
-    private GameObject nameLabel;
-    private List<GameObject> allMyLabels = new List<GameObject>();
     private Dictionary<string, GameObject> HUDcontainers = new Dictionary<string, GameObject>();
 
-    private bool isVisible=true;
+    private static readonly ProfilerMarker LabelVisibilityMarker = new ProfilerMarker("Vizard.SpacecraftLabelVisibility");
+    private bool? labelsVisible;
     private Camera cameraToUse;
 #if !VIZARD_OPENXR
-    private readonly int layerMask = ((1 << 7)| (1 << 9)|(1 << 11)); //7 = Unlit Spacecraft 9 = True Body Size Colliders, 11 = Spacecraft 
+    private Vector3 lastLabelEye;
+    private const int LabelOccluders = (1 << 7) | (1 << 9) | (1 << 11); // Unlit spacecraft, bodies, lit spacecraft
+#else
+    private int labelFrame;
+    private readonly Plane[] labelPlanes = new Plane[6];
+    private Collider labelCollider;
 #endif
 
     private double ratioProjectionToTrueDistanceFromCam=1f;
@@ -221,8 +225,7 @@ public class SpacecraftController : MonoBehaviour {
     {
         if (!visibilityPending) return;
         visibilityPending = false;
-        if (isEffector) UpdateEffectorVisibility();
-        else UpdateSpacecraftVisibility();
+        if (!isEffector) UpdateSpacecraftVisibility();
     }
 
     private void UpdatePrimaryBodies()
@@ -288,6 +291,7 @@ public class SpacecraftController : MonoBehaviour {
 
     internal void UpdateSpacecraftPose()
     {
+        labelsVisible = null;
         Vector3 proposedPosition = (float3)CalculatePosition(out bool scBeyondThresholdForSprites);
         float scaleToUse = GetDesiredSpacecraftScale();
 
@@ -307,6 +311,7 @@ public class SpacecraftController : MonoBehaviour {
 
     private void UpdateEffector()
     {
+        labelsVisible = null;
         var offset = MainCameraUtilities.ObjectPositionBSK(spacecraftIndex, true) -
                      MainCameraUtilities.ObjectPositionBSK(parentSpacecraftIndex, true);
         var parentController = parentSpacecraft.GetComponent<SpacecraftController>();
@@ -349,27 +354,6 @@ public class SpacecraftController : MonoBehaviour {
     internal void UpdateSpacecraftVisibility()
     {
         if (CelestialBodyStateUtilities.ViewIsLocal) CheckForEclipsed();
-
-        if (!VizardGUISettings.SomeSpacecraftLabelsAreOn)
-        {
-            isVisible = false;
-            return;
-        }
-
-        int visibility = CheckForVisibleInCamera();
-        if (visibility == 0) return;
-        isVisible = visibility == 1;
-        UpdateLabelVisibility();
-    }
-
-    private void UpdateEffectorVisibility()
-    {
-        if (!VizardGUISettings.SomeSpacecraftLabelsAreOn) return;
-
-        int visibility = CheckForVisibleInCamera();
-        bool wasVisible = isVisible;
-        isVisible = visibility == 1;
-        if (visibility != 0 && wasVisible != isVisible) UpdateLabelVisibility();
     }
 
     public float GetDesiredSpacecraftScale()
@@ -482,7 +466,7 @@ public class SpacecraftController : MonoBehaviour {
                 string rwName = $"RW{i}";
                 Vector2 rwScreenOffset = new Vector2(10,-20);
                 GameObject rwLabel=LabelMaker.CreateLabel(rwName, spacecraftName, rwHUDUnit, rwScreenOffset, "ReactionWheels");
-                allMyLabels.Add(rwLabel);
+                RegisterLabel(rwLabel);
                 rwHUDUnit.GetComponent<ReactionWheelHUDMethods>().rwLabel = rwLabel;
                 if ((!labelsOn)||(!HUDon)){
                     rwLabel.SetActive(false);
@@ -571,7 +555,7 @@ public class SpacecraftController : MonoBehaviour {
                 string thrusterName = $"Th{i}";
                 GameObject thrusterLabel = LabelMaker.CreateLabel(thrusterName, spacecraftName, thrusterHUDUnit,
                     Vector2.zero, "Thrusters");
-                allMyLabels.Add(thrusterLabel);
+                RegisterLabel(thrusterLabel);
                 thrusterHUDUnit.GetComponent<ThrusterHUDMethods>().thrusterLabel = thrusterLabel;
                 if ((!labelsOn) || (!HUDon))
                 {
@@ -597,13 +581,13 @@ public class SpacecraftController : MonoBehaviour {
         {
             labelType = "Effectors";
         }
-        nameLabel = LabelMaker.CreateLabel(spacecraftName, "Label", transform.gameObject, screenOffset, labelType);
+        var nameLabel = LabelMaker.CreateLabel(spacecraftName, "Label", transform.gameObject, screenOffset, labelType);
 
         nameLabel.SetActive(labelType == "Spacecraft"
             ? VizardGUISettings.ShowSpacecraftLabels
             : VizardGUISettings.ShowEffectorLabels);
 
-        allMyLabels.Add(nameLabel);
+        RegisterLabel(nameLabel);
         //Inertial Coordinate System
         char prefix = '\u0062';
         string xLabel = $"{prefix.ToString()}{LabelMaker.Circumflex.ToString()}<sub>1</sub>";
@@ -613,9 +597,9 @@ public class SpacecraftController : MonoBehaviour {
         GameObject y = LabelMaker.CreateLabel(yLabel, spacecraftName, inertialCoordinateAxes.transform.GetChild(1).gameObject, Vector2.zero, "CoordinateSystems");
         GameObject z = LabelMaker.CreateLabel(zLabel, spacecraftName, inertialCoordinateAxes.transform.GetChild(2).gameObject, Vector2.zero, "CoordinateSystems");
         inertialCoordinateAxes.GetComponent<DrawAxes>().AttachCSLabels(x,y,z);
-        allMyLabels.Add(x);
-        allMyLabels.Add(y);
-        allMyLabels.Add(z);
+        RegisterLabel(x);
+        RegisterLabel(y);
+        RegisterLabel(z);
 
         //Hill Frame Coordinate System
         xLabel = "i<sub>r</sub>";
@@ -625,9 +609,9 @@ public class SpacecraftController : MonoBehaviour {
         y = LabelMaker.CreateLabel(yLabel, spacecraftName, hillFrameCoordinateAxes.transform.GetChild(1).gameObject, Vector2.zero, "CoordinateSystems");
         z = LabelMaker.CreateLabel(zLabel, spacecraftName, hillFrameCoordinateAxes.transform.GetChild(2).gameObject, Vector2.zero, "CoordinateSystems");
         hillFrameCoordinateAxes.GetComponent<DrawAxes>().AttachCSLabels(x,y,z);
-        allMyLabels.Add(x);
-        allMyLabels.Add(y);
-        allMyLabels.Add(z);
+        RegisterLabel(x);
+        RegisterLabel(y);
+        RegisterLabel(z);
 
         //Velocity Frame Coordinate System
         xLabel = "i<sub>n</sub>";
@@ -637,42 +621,42 @@ public class SpacecraftController : MonoBehaviour {
         y = LabelMaker.CreateLabel(yLabel, spacecraftName, velocityFrameCoordinateAxes.transform.GetChild(1).gameObject, Vector2.zero, "CoordinateSystems");
         z = LabelMaker.CreateLabel(zLabel, spacecraftName, velocityFrameCoordinateAxes.transform.GetChild(2).gameObject, Vector2.zero, "CoordinateSystems");
         velocityFrameCoordinateAxes.GetComponent<DrawAxes>().AttachCSLabels(x,y,z);
-        allMyLabels.Add(x);
-        allMyLabels.Add(y);
-        allMyLabels.Add(z);
+        RegisterLabel(x);
+        RegisterLabel(y);
+        RegisterLabel(z);
     }
 	
-    private void UpdateLabelVisibility(){
-        foreach(GameObject label in allMyLabels){
-            label.GetComponent<TextMeshProUGUI>().enabled = isVisible;
-        }
+    private void RegisterLabel(GameObject label)
+    {
+        label.GetComponent<ObjectLabel>().spacecraft = this;
     }
 
-    private int CheckForVisibleInCamera(){
+    // Only active, on-screen labels request a check. Share it until the next pose write,
+    // allowing the camera to move between physics ticks.
+    internal bool LabelsVisible()
+    {
 #if VIZARD_OPENXR
-		Plane[] planes = GeometryUtility.CalculateFrustumPlanes(cameraToUse);
-		if (GeometryUtility.TestPlanesAABB(planes, clickableCollider.GetComponent<Collider>().bounds))
-			return 1;
-		else
-		{
-			return 2;
-		}
+        if (labelsVisible.HasValue && labelFrame == Time.frameCount) return labelsVisible.Value;
+        labelFrame = Time.frameCount;
 #else
-
         Vector3 origin = cameraToUse.transform.position;
-        Vector3 direction = transform.position - origin;
-        int maxDistance = (int) direction.magnitude;
-
-        if (Physics.Raycast(origin, direction, out var hit, maxDistance, layerMask)){
-				
-            if (transform.gameObject == hit.collider.gameObject.transform.parent.gameObject){
-                return 1;
-            } else{
-                return 2;
-            }
-        }
-        return 0;
+        if (labelsVisible.HasValue && lastLabelEye.Equals(origin)) return labelsVisible.Value;
+        lastLabelEye = origin;
 #endif
+        using (LabelVisibilityMarker.Auto())
+        {
+#if VIZARD_OPENXR
+            if (!labelCollider) labelCollider = clickableCollider.GetComponent<Collider>();
+            GeometryUtility.CalculateFrustumPlanes(cameraToUse, labelPlanes);
+            labelsVisible = GeometryUtility.TestPlanesAABB(labelPlanes, labelCollider.bounds);
+#else
+            Vector3 direction = transform.position - origin;
+            // A hit on any part of this spacecraft's model is not an obstruction.
+            labelsVisible = !Physics.Raycast(origin, direction, out var hit, direction.magnitude, LabelOccluders)
+                            || hit.collider.transform.IsChildOf(transform);
+#endif
+            return labelsVisible.Value;
+        }
     }
 
     private void CalculateMeshDimension()
@@ -780,7 +764,7 @@ public class SpacecraftController : MonoBehaviour {
                 string cssName = "CSS "+i;
                 Vector2 cssScreenOffset = new Vector2(10,-10);
                 GameObject cssLabel=LabelMaker.CreateLabel(cssName, spacecraftName, cssHUDUnit.transform.GetChild(1).GetChild(0).GetChild(0).gameObject, cssScreenOffset, "CoarseSunSensors");
-                allMyLabels.Add(cssLabel);
+                RegisterLabel(cssLabel);
                 cssHUDUnit.GetComponent<CSSHUDMethods>().cssLabel = cssLabel;
                 if ((!labelsOn)||(!boresightOn)){
                     cssLabel.SetActive(false);
@@ -816,7 +800,7 @@ public class SpacecraftController : MonoBehaviour {
                 GameObject gsHUDUnit = Instantiate(Resources.Load("Prefabs/SpacecraftHUD/GenericSensorHUD")as GameObject, gsGroup.transform, true);
                 GameObject gsHUDUnitLabel = gsHUDUnit.GetComponent<GenericSensorHUDMethods>().InitializeGenericSensorHUDUnit(spacecraftIndex,  i, meshDimension, labelsOn);
 
-                allMyLabels.Add(gsHUDUnitLabel);
+                RegisterLabel(gsHUDUnitLabel);
             }
 
             VizardGUISettings.PanelViewMgr.AddHUDToggle(spacecraftName, "Generic Sensors", "HUD", gsGroup, false, true, parentSpacecraftName);
@@ -855,7 +839,7 @@ public class SpacecraftController : MonoBehaviour {
                 GameObject txHUDUnit = Instantiate(Resources.Load("Prefabs/SpacecraftHUD/TransceiverHUD")as GameObject, txGroup.transform, true);
                 GameObject txLabel = txHUDUnit.GetComponent<TransceiverHUDMethods>().InitializeTransceiverHUDUnit(spacecraftIndex, spacecraftName, i, meshDimension, frustumOn,labelsOn);
 
-                allMyLabels.Add(txLabel);
+                RegisterLabel(txLabel);
             }
 
             VizardGUISettings.PanelViewMgr.AddHUDToggle(spacecraftName, "Transceivers", "Comm", txGroup, false, true, parentSpacecraftName);

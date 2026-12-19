@@ -40,13 +40,9 @@ public class GroundTrackOsculating : MonoBehaviour
     private readonly float helioMarkerScale = 0.02f;
     private readonly float planetMarkerScale = 0.01f;
     private readonly float scMarkerScale = 0.005f;
-    private Vector3[] groundTrackPoints= new Vector3[1];
-    
-    private Vector3[] oscOrbitPoints = new Vector3[1];
-    private double[] timesOfFlight = new double[1];
+    private Vector3[] groundTrackPoints = Array.Empty<Vector3>();
+    private double[] timesOfFlight = Array.Empty<double>();
     private double currentTimeOfFlight;
-
-    //public double currentHAtoRemember;
 
     private int segmentsPer360 = 180;
     private int pastOrbitDegreeRange=-180;
@@ -163,7 +159,7 @@ public class GroundTrackOsculating : MonoBehaviour
 		    ClearTrack();
 		    return;
 	    }
-	    TransformOsculatingOrbitToGroundTrack();
+	    ProjectGroundTrack();
 	    PlotGroundTrack(currentTAIndex);
     }
     
@@ -199,16 +195,15 @@ public class GroundTrackOsculating : MonoBehaviour
     }
 
 
+    // Sample into the line buffer in Basilisk coordinates, then project in place.
     // A clipped arc can be drawable without containing the current sample (index -1).
     private bool TrySampleOrbit(out int currentTAIndex)
     {
-	    if (oscOrbitPoints.Length != segmentCount + 1)
+	    if (groundTrackPoints.Length != segmentCount + 1)
 	    {
-		    oscOrbitPoints = new Vector3[segmentCount + 1];
-	    }
-	    if (parentAngularVelocity != null && timesOfFlight.Length != oscOrbitPoints.Length)
-	    {
-		    timesOfFlight = new double[oscOrbitPoints.Length];
+		    groundTrackPoints = new Vector3[segmentCount + 1];
+		    // Reserve both buffers together. A later live frame may reveal rotation.
+		    timesOfFlight = new double[groundTrackPoints.Length];
 	    }
 
 	    var elements = oscOrbitLine.CurrentElements;
@@ -233,7 +228,7 @@ public class GroundTrackOsculating : MonoBehaviour
 		    for (int i = 0; i <= segmentCount; i++)
 		    {
 
-			    oscOrbitPoints[i] = PositionMeters(geometry, cta);
+			    groundTrackPoints[i] = PositionMeters(geometry, cta);
 			    if ((currentTAWithinDegreeRange)&&(Math.Abs(cta - currentTA) < 0.001))
 			    {
 				    currentTAIndex = i;
@@ -274,7 +269,7 @@ public class GroundTrackOsculating : MonoBehaviour
 			    // Snapping the current sample must not shift the rest of the arc.
 			    double cta = i == segmentCount ? endTA : startTA + i * step;
 			    if (i == currentTAIndex) cta = currentTA;
-			    oscOrbitPoints[i] = PositionMeters(geometry, cta);
+			    groundTrackPoints[i] = PositionMeters(geometry, cta);
 			    if (parentAngularVelocity != null)
 			    {
 				    timesOfFlight[i]=CalculateTimeOfFlightOpenOrbit(cta, eccentricity, aCubedOverMuSqrtd);
@@ -292,8 +287,10 @@ public class GroundTrackOsculating : MonoBehaviour
 
     private static Vector3 PositionMeters(in OrbitalMotion.OrbitGeometry geometry, double anomaly)
     {
-	    var position = geometry.Position(anomaly) * 1000.0; // [m] Basilisk axes
-	    return new Vector3((float)position.x, (float)position.y, (float)position.z);
+	    var position = geometry.Position(anomaly); // [km] Basilisk axes
+	    const double metersPerKm = 1000.0; // [m/km]
+	    return new Vector3((float)(position.x * metersPerKm), (float)(position.y * metersPerKm),
+		    (float)(position.z * metersPerKm));
     }
 
     private int OpenOrbitCurrentIndex(double startTA, double currentTA, double endTA)
@@ -410,44 +407,57 @@ public class GroundTrackOsculating : MonoBehaviour
 	    rateEndIndex = toIndex;
     }
 
-    private void TransformOsculatingOrbitToGroundTrack()
+    private void ProjectGroundTrack()
     {
-	    if (groundTrackPoints.Length != oscOrbitPoints.Length)
-	    {
-		    groundTrackPoints = new Vector3[oscOrbitPoints.Length];
-	    }
-
 	    if (parentAngularVelocity is double3 rate)
 	    {
-		    var transpose = math.transpose(lastAttitude);
+		    double speed = math.length(rate); // [rad/s]
+		    var axis = speed > 0 ? rate / speed : double3.zero;
+		    // Keep the attitude columns and spin axis fixed for the whole arc.
+		    // Scalar components avoid per-vertex matrix products in the Mono player.
+		    var x = lastAttitude.c0;
+		    var y = lastAttitude.c1;
+		    var z = lastAttitude.c2;
 		    for (int i = 0; i < groundTrackPoints.Length; i++)
 		    {
-			    var rotation = rate * (timesOfFlight[i] - currentTimeOfFlight);
-			    var future = math.mul(OrbitalMotion.PRV2DCM(rotation, out _), lastAttitude);
-			    var point = oscOrbitPoints[i];
-			    var fixedPosition = math.mul(future, new double3(point.x, point.y, point.z));
-			    var position = math.mul(transpose, fixedPosition);
-			    groundTrackPoints[i] = new Vector3((float)position.y, (float)position.z, (float)-position.x);
+			    var point = groundTrackPoints[i];
+			    double bx = x.x * point.x + y.x * point.y + z.x * point.z;
+			    double by = x.y * point.x + y.y * point.y + z.y * point.z;
+			    double bz = x.z * point.x + y.z * point.y + z.z * point.z;
+
+			    // The signed time offset reverses the rotation for past positions.
+			    double angle = speed * (timesOfFlight[i] - currentTimeOfFlight); // [rad]
+			    double c = Math.Cos(angle);
+			    double s = Math.Sin(angle);
+			    // Passive Rodrigues rotation in body axes uses position cross axis.
+			    double parallel = (bx * axis.x + by * axis.y + bz * axis.z) * (1 - c);
+			    double rx = bx * c + (by * axis.z - bz * axis.y) * s + axis.x * parallel;
+			    double ry = by * c + (bz * axis.x - bx * axis.z) * s + axis.y * parallel;
+			    double rz = bz * c + (bx * axis.y - by * axis.x) * s + axis.z * parallel;
+
+			    // Return through the transpose of the current attitude, in Unity axes.
+			    var position = new Vector3(
+				    (float)(y.x * rx + y.y * ry + y.z * rz),
+				    (float)(z.x * rx + z.y * ry + z.z * rz),
+				    (float)-(x.x * rx + x.y * ry + x.z * rz));
+			    groundTrackPoints[i] = bodyOffsetFactor * position.normalized;
 		    }
 	    }
 	    else
 	    {
-		    for (int i = 0; i < oscOrbitPoints.Length; i++)
+		    for (int i = 0; i < groundTrackPoints.Length; i++)
 		    {
-			    groundTrackPoints[i] = OrbitVectorMath.TransformFromBSKCStoUnity(oscOrbitPoints[i]);
+			    var point = groundTrackPoints[i];
+			    groundTrackPoints[i] = bodyOffsetFactor * new Vector3(point.y, point.z, -point.x).normalized;
 		    }
 	    }
     }
 
     private void PlotGroundTrack(int currentTAIndex)
     {
-        for (int i = 0; i < groundTrackPoints.Length; i++)
-        {
-            groundTrackPoints[i] = bodyOffsetFactor * groundTrackPoints[i].normalized;
-        }
-        markerSphere.transform.localPosition = currentTAIndex >= 0 ? groundTrackPoints[currentTAIndex] : Vector3.zero;
-		groundTrackLine.positionCount = groundTrackPoints.Length;
-		groundTrackLine.SetPositions(groundTrackPoints);
+	    markerSphere.transform.localPosition = currentTAIndex >= 0 ? groundTrackPoints[currentTAIndex] : Vector3.zero;
+	    groundTrackLine.positionCount = groundTrackPoints.Length;
+	    groundTrackLine.SetPositions(groundTrackPoints);
     }
 
     public void UpdateOrbitLineSegmentCountAndGroundTrackRange()

@@ -20,6 +20,7 @@
 using System;
 using System.Collections.Generic;
 using NUnit.Framework;
+using Unity.Mathematics;
 using UnityEngine;
 using VizProtobufferMessage;
 using Bodies = CelestialBodyStateUtilities;
@@ -218,6 +219,69 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         Draw();
         CheckTrack();
         CheckQuarterOrbit(Math.PI / 2);
+    }
+
+    [Test]
+    public void FirstDistinctLiveAttitudeReusesStationaryTrackBuffers()
+    {
+        AddFrame();
+        AddFrame();
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        Draw();
+        CheckQuarterOrbit(Math.PI / 2);
+
+        // The first change spans two intervals. No sample buffer should grow on this update.
+        AddFrame(2 * SampleInterval * meanMotion / 4);
+        AllocationAssert.NoManagedAllocations((Action)Delegate.CreateDelegate(typeof(Action), orbit, "Update"));
+        CheckTrack();
+        CheckQuarterOrbit(3 * Math.PI / 8);
+    }
+
+    [TestCase(0.0, 3, TestName = "TiltedSpinAcrossMultipleGroundTrackRevolutions")]
+    [TestCase(0.72, 1, TestName = "TiltedSpinAlongAnEccentricGroundTrack")]
+    public void InclinedTrackMatchesFullAttitudeMatrices(double eccentricity, int revolutions)
+    {
+        // The body starts tilted and its spin is not aligned with any coordinate axis.
+        var attitude = OrbitalMotion.PRV2DCM(new double3(0.45, -0.22, 0.35), out _); // [rad]
+        var spin = new double3(0.23, -0.16, 0.31) * meanMotion; // [rad/s]
+        var next = math.mul(OrbitalMotion.PRV2DCM(spin * SampleInterval, out _), attitude);
+        AddFrame();
+        AddFrame();
+        for (int i = 0; i < 2; i++)
+        {
+            var rotation = MessageList.GetMessageAtIndex(i).CelestialBodies[0].Rotation;
+            rotation.Clear();
+            rotation.Add(OrbitVectorMath.RowMajorValues(i == 0 ? attitude : next));
+        }
+
+        // Begin at periapsis on +X. Incline the orbital plane about that axis.
+        MessageList.SetNextIndex(0);
+        const double inclination = 0.6; // [rad]
+        var craft = MessageList.CurrentMessage.Spacecraft[0];
+        double speed = craft.Velocity[1] * Math.Sqrt(1 + eccentricity); // [m/s]
+        craft.Velocity[1] = speed * Math.Cos(inclination);
+        craft.Velocity[2] = speed * Math.Sin(inclination);
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        ChangeGroundTrackRange(-180 * revolutions, 180 * revolutions);
+        int count = Segments * revolutions;
+        Assert.AreEqual(count + 1, line.positionCount);
+        Assert.Less(Vector3.Distance(CurrentSubpoint(), track.markerSphere.transform.localPosition), 1e-6f);
+
+        double e = eccentricity;
+        double n = meanMotion * Math.Pow(1 - e, 1.5); // [rad/s]
+        for (int i = 0; i <= count; i++)
+        {
+            double f = (i - count / 2) * (2 * Math.PI / Segments); // [rad]
+            // Keep the full angle for the circular, multi-revolution case.
+            double anomaly = e == 0 ? f : Math.Atan2(Math.Sqrt(1 - e * e) * Math.Sin(f), e + Math.Cos(f)); // [rad]
+            double time = (anomaly - e * Math.Sin(anomaly)) / n; // [s]
+            var direction = new double3(Math.Cos(f), Math.Sin(f) * Math.Cos(inclination),
+                Math.Sin(f) * Math.Sin(inclination));
+            var future = math.mul(OrbitalMotion.PRV2DCM(time * spin, out _), attitude);
+            var projected = math.mul(math.transpose(attitude), math.mul(future, direction));
+            var expected = SurfaceRadius * new Vector3((float)projected.y, (float)projected.z, (float)-projected.x);
+            Assert.Less(Vector3.Distance(expected, line.GetPosition(i)), 1e-6f, $"Vertex {i}");
+        }
     }
 
     [TestCase(true, TestName = "FirstRotationUpdateOnThirdFrameCorrectsTheTrack")]

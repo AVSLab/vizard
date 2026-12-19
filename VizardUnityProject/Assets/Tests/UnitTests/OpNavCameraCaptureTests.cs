@@ -201,5 +201,38 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
             RenderTexture.ReleaseTemporary(other);
         }
     }
+
+    [TestCase(40f)]
+    [TestCase(100f)]
+    public void HeadlessDepthEncodesPhysicalRangeAndRestoresColor(float farMeters)
+    {
+        CreateCamera();
+        var config = MessageList.CurrentMessage.Cameras[0];
+        config.RenderMode = 1;
+        config.DepthMapClippingPlanes.Add(new[] { 0.1, (double)farMeters }); // [m]
+        controller.ConfigureMainCameraToInstrumentCamera(1);
+        var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        var image = new Texture2D(2, 2);
+        try
+        {
+            float scale = (float)CelestialBodyStateUtilities.SpacecraftLocalViewScale;
+            cube.transform.SetParent(camera.transform, false);
+            cube.transform.localPosition = Vector3.forward * (11 * scale); // [Unity units]
+            cube.transform.localScale = Vector3.one * (2 * scale);
+            cube.layer = 30;
+            camera.cullingMask = 1 << cube.layer;
+            Assert.IsTrue(image.LoadImage(controller.RenderImage()));
+            Color32 pixel = image.GetPixel(16, 12);
+            double distance = farMeters * (pixel.r / 255.0 + pixel.g / 65025.0 + pixel.b / 16581375.0);
+            Assert.AreEqual(10, distance, 0.002); // [m] Front face of cube.
+            camera.cullingMask = 0;
+            AssertImage(3, Color.green, 16, 12);
+        }
+        finally
+        {
+            Object.DestroyImmediate(image);
+            Object.DestroyImmediate(cube);
+        }
+    }
 }
 #endif

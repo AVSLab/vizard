@@ -49,6 +49,7 @@ public class OpNavMainCameraController : MonoBehaviour
     private int desiredTextureWidth; //[pixels] Output texture width
     private int desiredTextureHeight; //[pixels] Output texture height
     private float fieldOfView; //[degrees] Current Main Camera Field of View
+    private EnableDepthLayer depthLayer;
     private DepthOfField depthOfField; //[Unity Units] Post-processing depth of field setting
 
     private readonly bool saveImageToFile = false; //True if saving a copy of image to file (for debugging)
@@ -161,7 +162,18 @@ public class OpNavMainCameraController : MonoBehaviour
                 (float) thisConfigMessage.CameraPosB[2], (float) -thisConfigMessage.CameraPosB[0]); // [m]
             transform.localPosition = mount * (float)CelestialBodyStateUtilities.SpacecraftLocalViewScale;
             MainCameraUtilities.TrueCameraDistanceToTargetMeters = mount.magnitude;
-            CameraMessageUtilities.SetLocalColorClippingPlanes(mainCamera);
+            if (thisConfigMessage.RenderMode == 1)
+            {
+                if (!depthLayer) depthLayer = mainCamera.gameObject.AddComponent<EnableDepthLayer>();
+                depthLayer.enabled = true;
+                var range = CameraMessageUtilities.DepthRange(thisConfigMessage);
+                CameraMessageUtilities.SetDepthClippingPlanes(mainCamera, range.near, range.far);
+            }
+            else
+            {
+                if (depthLayer) depthLayer.enabled = false;
+                CameraMessageUtilities.SetLocalColorClippingPlanes(mainCamera);
+            }
 
             //Camera orientation provided in MRP, convert to quaternion in left-handed unity frame
             double[] providedCameraMRP =

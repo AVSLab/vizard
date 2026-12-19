@@ -87,9 +87,7 @@ public class InstrumentCameraMethods : MonoBehaviour {
 		if (!isInstrumentCamera) return;
 		if (takeDepthImage)
 		{
-			float scale = (float)CelestialBodyStateUtilities.SpacecraftLocalViewScale;
-			myCamera.farClipPlane = farClipPlane * scale;
-			myCamera.nearClipPlane = nearClipPlane * scale;
+			CameraMessageUtilities.SetDepthClippingPlanes(myCamera, nearClipPlane, farClipPlane);
 		}
 		else if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
 		{
@@ -276,21 +274,7 @@ public class InstrumentCameraMethods : MonoBehaviour {
 		GetComponent<EnableDepthLayer>().enabled = takeDepthImage;
 		if (takeDepthImage)
 		{
-			if (thisConfigMessage.DepthMapClippingPlanes.Count >= 2)
-			{
-				float proposedNearClip = (float) thisConfigMessage.DepthMapClippingPlanes[0];
-				float proposedFarClip = (float) thisConfigMessage.DepthMapClippingPlanes[1];
-				
-				if ((proposedNearClip > proposedFarClip) || (proposedNearClip <= 0) || (proposedFarClip <= 0))
-				{
-					VizardGUISettings.UpdateErrorMessages(
-						$"Instrument Camera {cameraID} depth map clipping planes must be non-zero and must be in order of near to far in message.");
-				}else
-				{
-					nearClipPlane = proposedNearClip;
-					farClipPlane = proposedFarClip;
-				}
-			}
+			(nearClipPlane, farClipPlane) = CameraMessageUtilities.DepthRange(thisConfigMessage);
 		}
 	}
 

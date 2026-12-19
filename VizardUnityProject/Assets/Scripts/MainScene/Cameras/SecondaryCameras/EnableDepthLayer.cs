@@ -28,6 +28,8 @@ public class EnableDepthLayer : MonoBehaviour
     public RenderTexture camOutput;
     public void OnEnable()
     {
+        // The shared no-display camera adds this effect at runtime.
+        if (!postProcessMaterial) postProcessMaterial = Resources.Load<Material>("Materials/DepthMapMat");
         Camera cam = GetComponent<Camera>();
         cam.depthTextureMode = cam.depthTextureMode | DepthTextureMode.Depth;
     }

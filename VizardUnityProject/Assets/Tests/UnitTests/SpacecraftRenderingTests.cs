@@ -262,5 +262,19 @@ public class SpacecraftRenderingTests
             Camera.onPreRender -= Measure;
         }
     }
+
+    [Test]
+    public void OmittedDepthRangeRestoresDefaultsAfterAnExplicitRange()
+    {
+        var camera = Instrument(4, true);
+        camera.GetComponent<InstrumentCameraMethods>().ConfigureInstrumentCamera(new VizMessage.Types.CameraConfig
+        {
+            CameraID = 1, ParentName = chaser.name, FieldOfView = 50,
+            CameraPosB = { 0, 0, 0 }, CameraDirB = { 0, 0, 0 }, Resolution = { 32, 32 }, RenderMode = 1
+        });
+        camera.Render();
+        Assert.AreEqual(0.4f, camera.nearClipPlane, 1e-5f);
+        Assert.AreEqual(400, camera.farClipPlane, 1e-4f);
+    }
 }
 #endif

@@ -40,6 +40,26 @@ public static class CameraMessageUtilities{
 		if (camera.nearClipPlane != near) camera.nearClipPlane = near;
 	}
 
+	internal static (float near, float far) DepthRange(VizMessage.Types.CameraConfig config)
+	{
+		var planes = config.DepthMapClippingPlanes;
+		if (planes.Count >= 2)
+		{
+			float near = (float)planes[0], far = (float)planes[1]; // [m]
+			if (near > 0 && far > near && float.IsFinite(far)) return (near, far);
+			VizardGUISettings.UpdateErrorMessages(
+				$"Camera {config.CameraID} requires positive, increasing depth planes. Using the default range.");
+		}
+		return (0.1f, 100f); // [m]
+	}
+
+	internal static void SetDepthClippingPlanes(Camera camera, float near, float far)
+	{
+		float scale = (float)CelestialBodyStateUtilities.SpacecraftLocalViewScale;
+		camera.farClipPlane = far * scale;
+		camera.nearClipPlane = near * scale;
+	}
+
 	public static VizMessage.Types.CameraConfig GetCurrentCameraMessage(int cameraID)
 	{
 		foreach (VizMessage.Types.CameraConfig thisConfig in MessageList.CurrentMessage.Cameras)

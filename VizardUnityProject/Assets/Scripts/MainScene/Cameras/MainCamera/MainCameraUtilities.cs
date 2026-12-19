@@ -50,6 +50,22 @@ public static class MainCameraUtilities
     public static double DistanceToProjectionWallUnityUnits = 1000; //[Unity Units] Distance from camera target to projection wall for distance objects in spacecraft and planet local views
     public static double ProjectionWallStackingConstantUnityUnits = 10000; //[Unity Units]
 
+    // All three object types must stack at the same depth for a given range.
+    internal static double ProjectedDistanceMeters(double distance, double wall)
+    {
+        if (distance <= wall) return distance;
+        if (distance <= TrueCameraDistanceToTargetMeters) return wall;
+
+        // Below e meters use the tangent to log10(x) that passes through zero.
+        // This preserves the distant projection and joins it with matching slope.
+        double excess = distance - wall; // [m]
+        double layers = excess < System.Math.E
+            ? excess / (System.Math.E * System.Math.Log(10.0))
+            : System.Math.Log10(excess);
+        return wall + layers * ProjectionWallStackingConstantUnityUnits /
+            CelestialBodyStateUtilities.SpacecraftLocalViewScale;
+    }
+
     public static float LineAndSpriteProjectionCorrectionThreshold = 1000; //[Unity Units] Use parent body ratioProjectionToTrueDistanceFromCam to project orbit lines and sprites beyond this threshold in spacecraft local view
 
     public static bool ForceSpacecraftLocalView; //Prevent zoom-out to planet local by ignoring spacecraft local threshold

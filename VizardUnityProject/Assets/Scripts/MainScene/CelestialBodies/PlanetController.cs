@@ -207,20 +207,11 @@ public class PlanetController : MonoBehaviour {
                     double distanceToProjectionWallMeters =
                         MainCameraUtilities.DistanceToProjectionWallUnityUnits /
                         CelestialBodyStateUtilities.SpacecraftLocalViewScale;
-                    double projectionWallStackingConstantMeters = MainCameraUtilities.ProjectionWallStackingConstantUnityUnits /
-                                                                  CelestialBodyStateUtilities.SpacecraftLocalViewScale;
-					
+
                     if (trueDistanceFromCamMeters > distanceToProjectionWallMeters)
                     {
-                        if (trueDistanceFromCamMeters > MainCameraUtilities.TrueCameraDistanceToTargetMeters)
-                        {
-                            ratioProjectionToTrueDistanceFromCam =
-                                (distanceToProjectionWallMeters + projectionWallStackingConstantMeters * System.Math.Log10(trueDistanceFromCamMeters-distanceToProjectionWallMeters)) / trueDistanceFromCamMeters;
-                        }
-                        else
-                        {
-                            ratioProjectionToTrueDistanceFromCam = distanceToProjectionWallMeters/ trueDistanceFromCamMeters;
-                        }
+                        ratioProjectionToTrueDistanceFromCam = MainCameraUtilities.ProjectedDistanceMeters(
+                            trueDistanceFromCamMeters, distanceToProjectionWallMeters) / trueDistanceFromCamMeters;
                         myPosition = OrbitVectorMath.ScaleVector(truePositionFromCameraMeters,
                             ratioProjectionToTrueDistanceFromCam); //meters
                         myPosition = OrbitVectorMath.ScaleVector(myPosition,

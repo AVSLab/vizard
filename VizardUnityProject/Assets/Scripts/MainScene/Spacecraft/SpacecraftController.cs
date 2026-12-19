@@ -269,14 +269,8 @@ public class SpacecraftController : MonoBehaviour {
         double wall = MainCameraUtilities.DistanceToProjectionWallUnityUnits / scale; // [m]
         if (distance > wall)
         {
-            // With a clamped camera, nearer objects stay on the wall. Stack more distant ones behind it.
-            double projectedDistance = wall;
-            if (distance > MainCameraUtilities.TrueCameraDistanceToTargetMeters)
-            {
-                double stacking = MainCameraUtilities.ProjectionWallStackingConstantUnityUnits / scale; // [m]
-                projectedDistance += stacking * Math.Log10(distance - wall);
-            }
-            ratioProjectionToTrueDistanceFromCam = projectedDistance / distance;
+            ratioProjectionToTrueDistanceFromCam =
+                MainCameraUtilities.ProjectedDistanceMeters(distance, wall) / distance;
             double3 eye = (float3)MainCameraUtilities.MainCamera.transform.position; // [Unity units]
             return eye + fromCamera * ratioProjectionToTrueDistanceFromCam * scale;
         }

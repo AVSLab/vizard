@@ -631,5 +631,32 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         target.UpdateSpacecraft();
         AllocationAssert.NoManagedAllocations(target.UpdateSpacecraft);
     }
+
+    [TestCase(1f)]
+    [TestCase(8f)]
+    [TestCase(0.25f)]
+    public void ProjectionRemainsInFrontAndOrderedAcrossWall(float scale)
+    {
+        Bodies.SpacecraftLocalViewScale = scale;
+        Cameras.DistanceToProjectionWallUnityUnits = Wall * scale;
+        Cameras.ProjectionWallStackingConstantUnityUnits = 10000; // [Unity units]
+        Cameras.TrueCameraDistanceToTargetMeters = 20; // [m]
+        Cameras.MainCamera.transform.position = Vector3.back * (20 * scale);
+        var position = MessageList.CurrentMessage.Spacecraft[1].Position;
+        position[1] = position[2] = 0;
+        target.UpdateSpacecraft();
+
+        double previous = 0; // [Unity units]
+        foreach (double beyond in new[] { -0.5, 0, 0.01, 0.5, 1, 2.71, 2.72, 100 }) // [m]
+        {
+            position[0] = TargetX - (Wall - 20) - beyond;
+            deputy.UpdateSpacecraft();
+            double depth = deputy.transform.position.z - Cameras.MainCamera.transform.position.z;
+            Assert.Greater(depth, previous, $"Projection reversed at {beyond} m beyond wall");
+            if (beyond <= 0) Assert.AreEqual((Wall + beyond) * scale, depth, 0.001);
+            Assert.Greater(deputy.GetRatioProjectionToTrueDistanceFromCam(), 0);
+            previous = depth;
+        }
+    }
 }
 #endif

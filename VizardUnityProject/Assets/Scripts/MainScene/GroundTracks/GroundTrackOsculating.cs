@@ -209,13 +209,15 @@ public class GroundTrackOsculating : MonoBehaviour
 	    var elements = oscOrbitLine.CurrentElements;
 	    var geometry = new OrbitalMotion.OrbitGeometry(elements);
 	    double currentTA = elements[5];
+	    bool parabolic = elements[0] == 0;
+	    if (parabolic && currentTA > Math.PI) currentTA -= 2 * Math.PI;
 	    double startTA = currentTA + pastOrbitDegreeRange * Deg2Rad;
 	    double endTA = currentTA + futureOrbitDegreeRange * Deg2Rad;
 	    double eccentricity = elements[1];
 	    double a = elements[0];
 	    currentTAIndex = -1;
 
-	    if ((1 / a) > 0.0)
+	    if (a > 0)
 	    {
 		    //Closed orbit
 		    bool currentTAWithinDegreeRange = currentTA >= startTA && currentTA <= endTA;
@@ -256,12 +258,14 @@ public class GroundTrackOsculating : MonoBehaviour
 	    else
 	    {
 		    // Stay inside the asymptotes. Only the clipped interval can contain the marker.
-		    double limit = 0.99 * (Math.PI - Math.Acos(1.0 / eccentricity)); // [rad]
+		    double limit = parabolic ? 0.99 * Math.PI : 0.99 * (Math.PI - Math.Acos(1.0 / eccentricity)); // [rad]
 		    startTA = Math.Max(startTA, -limit);
 		    endTA = Math.Min(endTA, limit);
 		    if (startTA > endTA) return false;
 
-		    double aCubedOverMuSqrtd = Math.Sqrt(-a * a * a / parentBodyMu);
+		    double timeScale = parabolic
+			    ? OrbitalMotion.ParabolicTimeScale(elements[8], parentBodyMu)
+			    : Math.Sqrt(-a * a * a / parentBodyMu); // [s]
 		    double step = (endTA - startTA) / segmentCount; // [rad]
 		    currentTAIndex = OpenOrbitCurrentIndex(startTA, currentTA, endTA);
 		    for (int i = 0; i <= segmentCount; i++)
@@ -272,14 +276,14 @@ public class GroundTrackOsculating : MonoBehaviour
 			    groundTrackPoints[i] = PositionMeters(geometry, cta);
 			    if (parentAngularVelocity != null)
 			    {
-				    timesOfFlight[i]=CalculateTimeOfFlightOpenOrbit(cta, eccentricity, aCubedOverMuSqrtd);
+				    timesOfFlight[i] = CalculateTimeOfFlightOpenOrbit(cta, eccentricity, timeScale, parabolic);
 			    }
 		    }
 		    if (parentAngularVelocity != null)
 		    {
 			    currentTimeOfFlight = currentTAIndex >= 0
 				    ? timesOfFlight[currentTAIndex]
-				    : CalculateTimeOfFlightOpenOrbit(currentTA, eccentricity, aCubedOverMuSqrtd);
+				    : CalculateTimeOfFlightOpenOrbit(currentTA, eccentricity, timeScale, parabolic);
 		    }
 	    }
 	    return true;
@@ -304,10 +308,11 @@ public class GroundTrackOsculating : MonoBehaviour
 	    return Mathf.Clamp((int)Math.Round(fraction * segmentCount), 1, segmentCount - 1);
     }
 
-    private double CalculateTimeOfFlightOpenOrbit(double cta, double eccentricity, double aCubedOverMuSqrtd)
+    private static double CalculateTimeOfFlightOpenOrbit(double cta, double eccentricity, double timeScale, bool parabolic)
     {
+	    if (parabolic) return timeScale * OrbitalMotion.ParabolicMeanAnomaly(cta);
 	    double H = OrbitalMotion.CalculateHyperbolicAnomaly(cta, eccentricity);
-	    return aCubedOverMuSqrtd * (eccentricity * Math.Sinh(H) - H);
+	    return timeScale * (eccentricity * Math.Sinh(H) - H);
     }
 
     private double CalculateTimeOfFlightClosedOrbit(double cta, double eccentricity, double aCubedOverMuSqrtd,

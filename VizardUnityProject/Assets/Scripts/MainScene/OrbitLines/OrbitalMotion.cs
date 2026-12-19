@@ -95,6 +95,16 @@ public static class OrbitalMotion
 		}
 	}
 
+	// Barker's equation gives signed seconds from periapsis as scale * mean.
+	internal static double ParabolicTimeScale(double periapsisKm, double mu) =>
+		Sqrt(2 * periapsisKm * periapsisKm * periapsisKm / mu);
+
+	internal static double ParabolicMeanAnomaly(double trueAnomaly)
+	{
+		double d = Tan(trueAnomaly / 2);
+		return d + d * d * d / 3;
+	}
+
 	// Evaluate the deputy at the chief's sample times directly in eccentric or
 	// hyperbolic anomaly. The scaled perifocal axes are constant for the whole arc.
 	internal readonly struct PropagatedOrbit
@@ -132,9 +142,8 @@ public static class OrbitalMotion
 				// so the time step never divides by a zero semimajor axis.
 				pScale = elements[8]; // [km] periapsis radius
 				qScale = 2 * pScale;
-				timeScale = Sqrt(2 * pScale * pScale * pScale / mu);
-				double D = Tan(current / 2);
-				initialMeanAnomaly = D + D * D * D / 3;
+				timeScale = ParabolicTimeScale(pScale, mu);
+				initialMeanAnomaly = ParabolicMeanAnomaly(current);
 			}
 
 			double inclination = elements[2], node = elements[3], omega = elements[4]; // [rad]

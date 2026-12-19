@@ -390,8 +390,32 @@ public class OsculatingOrbitLine : MonoBehaviour
 		double currentTA = chiefElem[5];
 		double eccentricity = chiefElem[1];
 
-		//Check for ellipticity
-		if (1/chiefElem[0]>0){ //Elliptic chief orbit
+		if (chiefElem[0] == 0)
+		{
+			if (currentTA > PI) currentTA -= 2 * PI;
+			// Clip before either asymptote and sample both sides of the exact epoch.
+			double limit = System.Math.Max(0.99 * PI, (PI + System.Math.Abs(currentTA)) / 2); // [rad]
+			double start = math.clamp(currentTA + pastOrbitDegreeRangeRadians, -limit, limit);
+			double end = math.clamp(currentTA + futureOrbitDegreeRangeRadians, -limit, limit);
+			double scale = OrbitalMotion.ParabolicTimeScale(chiefElem[8], chiefParentBodyMu); // [s]
+			double epoch = OrbitalMotion.ParabolicMeanAnomaly(currentTA);
+			for (int i = 0; i <= segmentCount; i++)
+			{
+				double angle;
+				if (!currentTAInsideRange)
+					angle = math.lerp(start, end, (double)i / segmentCount);
+				else if (i == pastSegmentCount)
+					angle = currentTA;
+				else if (i < pastSegmentCount)
+					angle = math.lerp(start, currentTA, (double)i / pastSegmentCount);
+				else
+					angle = math.lerp(currentTA, end, (double)(i - pastSegmentCount) / (segmentCount - pastSegmentCount));
+
+				double elapsed = scale * (OrbitalMotion.ParabolicMeanAnomaly(angle) - epoch); // [s]
+				sharedChief.samples[i] = new ChiefSample(elapsed, geometry, angle, chiefParentBodyMu, hill, initialToInertial);
+			}
+		}
+		else if (chiefElem[0] > 0){ // Elliptic chief orbit
 			double aCubedOverMuSqrtd = System.Math.Sqrt(chiefElem[0]*chiefElem[0]*chiefElem[0]/chiefParentBodyMu);
 			double eccentricAnomT0 = OrbitalMotion.CalculateEccentricAnomaly(currentTA, eccentricity);
 			double meanAnomT0 = eccentricAnomT0 - eccentricity*System.Math.Sin(eccentricAnomT0);

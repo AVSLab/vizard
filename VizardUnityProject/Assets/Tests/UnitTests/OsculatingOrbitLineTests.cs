@@ -1147,5 +1147,25 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
             Settings.ConsoleMsgText = previous;
         }
     }
+
+    [TestCase(-1.0, 1)]
+    [TestCase(1.0, 1)]
+    [TestCase(-1.0, 2)]
+    [TestCase(1.0, 2)]
+    public void IdenticalParabolicDeputiesStayWithChief(double anomaly, int mode)
+    {
+        AddFrame(1.0, anomaly);
+        var fleet = MessageList.CurrentMessage.Spacecraft;
+        fleet.Add(fleet[0].Clone());
+        Settings.ChiefSpacecraftIndex = 1;
+        Settings.SpacecraftRelativeOsculatingOrbits = true;
+        Settings.SpacecraftRelativeOrbitMode = mode;
+        Draw(View.Planet);
+        Assert.AreEqual(0, orbit.GetOrbitalElements()[0]);
+        var epoch = future.GetPosition(0);
+        foreach (var arc in new[] { past, future })
+            for (int i = 0; i < arc.positionCount; i++)
+                Assert.Less(Vector3.Distance(epoch, arc.GetPosition(i)), 1e-4f, $"Vertex {i}");
+    }
 }
 #endif

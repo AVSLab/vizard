@@ -807,5 +807,40 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         CheckQuarterOrbit(Math.PI / 2);
         AssertProfilerSamples("Vizard.RedrawOsculatingGroundTrack", 0, () => Draw());
     }
+
+    [TestCase(-0.8)]
+    [TestCase(0.8)]
+    public void ParabolicTrackUsesSignedTimeFromPeriapsis(double anomaly)
+    {
+        AddFrame();
+        AddFrame(Spin * SampleInterval);
+        double p = Radius * 2; // [km]
+        double r = 1000 * p / (1 + Math.Cos(anomaly)); // [m]
+        double speed = 1000 * Math.Sqrt(Bodies.GetMu(earth.name) / p); // [m/s]
+        var craft = MessageList.CurrentMessage.Spacecraft[0];
+        craft.Position[0] = r * Math.Cos(anomaly);
+        craft.Position[1] = r * Math.Sin(anomaly);
+        craft.Velocity[0] = -speed * Math.Sin(anomaly);
+        craft.Velocity[1] = speed * (1 + Math.Cos(anomaly));
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        Draw();
+        Assert.AreEqual(0, orbit.GetOrbitalElements()[0]);
+        CheckTrack();
+        ChangeGroundTrackRange(-90, 90);
+
+        double TimeFromPeriapsis(double angle)
+        {
+            double d = Math.Tan(angle / 2);
+            return Math.Sqrt(2 * Math.Pow(Radius, 3) / Bodies.GetMu(earth.name)) * (d + d * d * d / 3);
+        }
+
+        foreach (int step in new[] { -5, 5 })
+        {
+            var position = line.GetPosition(Segments / 4 + step);
+            double next = anomaly + step * 2 * RadiansPerDegree;
+            double expected = next - (TimeFromPeriapsis(next) - TimeFromPeriapsis(anomaly)) * Spin;
+            Assert.AreEqual(expected, Math.Atan2(position.x, -position.z), 1e-5);
+        }
+    }
 }
 #endif

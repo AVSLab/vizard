@@ -221,7 +221,7 @@ public static class MessageList
         if (RollingHeadless && expired >= 0 && messages.TryRemove(expired, out var sample))
         {
             evictedOverlays.Apply(expired, sample);
-            RememberDialogs(evictedDialogs, sample);
+            RememberEvictedDialogs(sample);
         }
     }
 
@@ -648,7 +648,7 @@ public static class MessageList
                 if (IsRunStart(first - 1))
                 {
                     evictedOverlays.Clear();
-                    evictedDialogs.Clear();
+                    ClearEvictedDialogs();
                     evictedRunStart = first - 1;
                 }
                 if (runStarts.Length > 0 && runStarts[0] < first)
@@ -967,7 +967,7 @@ public static class MessageList
             liveCameraSettings.Clear();
             cameraHistory.Clear();
             evictedOverlays.Clear();
-            evictedDialogs.Clear();
+            ClearEvictedDialogs();
             overlayOffsets.Clear();
             dialogIndices.Clear();
             recordedDialogs.Clear();
@@ -1146,6 +1146,40 @@ public static class MessageList
     }
 
     private static readonly Dictionary<string, (double time, VizEventDialog command)> evictedDialogs = new();
+
+    private static double nextDialogExpiry = double.PositiveInfinity;
+    private static readonly List<string> expiredDialogIds = new();
+
+    private static void ClearEvictedDialogs()
+    {
+        evictedDialogs.Clear();
+        nextDialogExpiry = double.PositiveInfinity;
+    }
+
+    private static void RememberEvictedDialogs(VizMessage sample)
+    {
+        // No export can start before this sample in the current run. Wall
+        // timers have no equivalent on this clock and must survive the cut.
+        double now = sample.CurrentTime.SimTimeElapsed; // [ns]
+        if (now >= nextDialogExpiry)
+        {
+            nextDialogExpiry = double.PositiveInfinity;
+            foreach (var pair in evictedDialogs)
+            {
+                var (start, command) = pair.Value;
+                if (!command.UseSimElapsedTimeForDuration || command.DurationOfDisplay <= 0) continue;
+                double end = start + command.DurationOfDisplay;
+                if (now >= end) expiredDialogIds.Add(pair.Key);
+                else nextDialogExpiry = Math.Min(nextDialogExpiry, end);
+            }
+            foreach (string id in expiredDialogIds) evictedDialogs.Remove(id);
+            expiredDialogIds.Clear();
+        }
+        RememberDialogs(evictedDialogs, sample);
+        foreach (var command in sample.VizEventDialogs)
+            if (command.UseSimElapsedTimeForDuration && command.DurationOfDisplay > 0)
+                nextDialogExpiry = Math.Min(nextDialogExpiry, now + command.DurationOfDisplay);
+    }
 
     private static void RememberDialogs(Dictionary<string, (double time, VizEventDialog command)> state,
         VizMessage sample)
@@ -1690,7 +1724,7 @@ public static class MessageList
         VisibleHistoryUpdateCount = 0;
         cameraHistory.Clear();
         evictedOverlays.Clear();
-        evictedDialogs.Clear();
+        ClearEvictedDialogs();
         overlayOffsets.Clear();
         dialogIndices.Clear();
         recordedDialogs.Clear();

@@ -712,5 +712,41 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         SendOptionUpdate(allow ? 0 : -1, "Two");
         Assert.AreEqual(allow, panel.exitButton.gameObject.activeSelf);
     }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ExpiredSimulationWarningsLeaveRollingHistory(bool explicitClose)
+    {
+        var old = (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit);
+        try
+        {
+            DataManager.InNoDisplayMode = true;
+            DataManager.SaveMsgFileOnQuit = false;
+            for (int i = 0; i < 1024; i++)
+            {
+                var frame = Frame();
+                frame.CurrentTime.SimTimeElapsed = i * 1e9; // [ns]
+                var d = Dialog("Timed warning");
+                d.EventHandlerID = "Warning" + i;
+                d.UseSimElapsedTimeForDuration = true;
+                d.DurationOfDisplay = 5e8; // [ns]
+                frame.VizEventDialogs.Add(d);
+                if (explicitClose && i > 0)
+                    frame.VizEventDialogs.Add(
+                        new VizEventDialog { EventHandlerID = "Warning" + (i - 1), DurationOfDisplay = -1 });
+                MessageList.AddLiveMessage(frame);
+            }
+            Assert.AreEqual(20, MessageList.NumberOfMessagesInBuffer());
+            var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+            var cache = (System.Collections.IDictionary)typeof(MessageList)
+                            .GetField("evictedDialogs", flags)
+                            .GetValue(null);
+            Assert.LessOrEqual(cache.Count, 1, "Expired commands still retained outside the rolling window.");
+        }
+        finally
+        {
+            (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit) = old;
+        }
+    }
 }
 #endif

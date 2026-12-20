@@ -444,5 +444,59 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         frame.Settings.AtmospheresOff = -1;
         CheckReply(Send(frame));
     }
+
+    [TestCase(2025, false)]
+    [TestCase(2027, false)]
+    [TestCase(2025, true)]
+    [TestCase(2027, true)]
+    public void MissionTimeFollowsPlaybackAcrossRunBoundaries(int year, bool paused)
+    {
+        var old = (DataManager.IsLiveSim, MessageList.PlaybackPaused);
+        var go = new GameObject("Mission time test", typeof(RectTransform));
+        try
+        {
+            DataManager.IsLiveSim = true;
+            MessageList.PlaybackPaused = false;
+            var clock = go.AddComponent<ItsAboutTime>();
+            clock.simTimeElapsedText = go.AddComponent<TMPro.TextMeshProUGUI>();
+            var first = Frame();
+            first.Epoch = new Types.EpochDateTime { Year = 2025, Month = 1, Day = 1 };
+            CheckReply(Send(first));
+            MessageList.CurrentIndex = 0;
+            clock.SendMessage("CalculateEpoch");
+            clock.SendMessage("UpdateMissionDateTimeDisplay");
+            StringAssert.Contains("2025", clock.simTimeElapsedText.text);
+            var restart = first.Clone();
+            restart.Epoch.Year = year;
+            CheckReply(Send(restart));
+            var next = restart.Clone();
+            next.Settings = null;
+            next.Epoch = null;
+            next.CurrentTime.FrameNumber = 2;
+            next.CurrentTime.SimTimeElapsed = 12e9; // [ns]
+            CheckReply(Send(next));
+            MessageList.CurrentIndex = 2;
+            MessageList.PlaybackPaused = paused;
+            clock.SendMessage("UpdateMissionDateTimeDisplay");
+            StringAssert.Contains(year.ToString(), clock.simTimeElapsedText.text);
+            StringAssert.Contains(":00:12", clock.simTimeElapsedText.text);
+            MessageList.PlaybackPaused = true;
+            MessageList.CurrentIndex = 0;
+            clock.SendMessage("UpdateMissionDateTimeDisplay");
+            StringAssert.Contains("2025", clock.simTimeElapsedText.text);
+            StringAssert.Contains(":00:00", clock.simTimeElapsedText.text);
+            MessageList.CompressLiveMessages(1, 2);
+            if (year != 2025) Assert.AreEqual(year, MessageList.MessageForRecording(1, 0).Epoch.Year);
+            MessageList.CurrentIndex = 1;
+            clock.SendMessage("UpdateMissionDateTimeDisplay");
+            StringAssert.Contains(year.ToString(), clock.simTimeElapsedText.text);
+            StringAssert.Contains(":00:12", clock.simTimeElapsedText.text);
+        }
+        finally
+        {
+            Object.DestroyImmediate(go);
+            (DataManager.IsLiveSim, MessageList.PlaybackPaused) = old;
+        }
+    }
 }
 #endif

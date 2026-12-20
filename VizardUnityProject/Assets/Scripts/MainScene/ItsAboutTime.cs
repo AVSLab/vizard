@@ -54,7 +54,9 @@ public class ItsAboutTime : MonoBehaviour
     private int fps;
     private bool firstCycle = true;
 
-    private DateTime epoch;
+    private DateTime epoch = new DateTime(2019, 1, 1);
+    private VizMessage.Types.EpochDateTime appliedEpoch;
+    private (DateTime time, bool use24Hours)? displayedMissionTime;
     private DateTime systemRestartTime;
     private double simRestartSeconds;
     private DateTime missionMsgRolloverSystemTime;
@@ -107,7 +109,9 @@ public class ItsAboutTime : MonoBehaviour
 
     private void CalculateEpoch()
     {
-        VizMessage.Types.EpochDateTime vizEpoch = MessageList.FirstMessage.Epoch;
+        var vizEpoch = MessageList.CurrentEpoch;
+        if (vizEpoch == appliedEpoch) return;
+        appliedEpoch = vizEpoch;
         if (vizEpoch != null)
         {
             try
@@ -332,6 +336,7 @@ public class ItsAboutTime : MonoBehaviour
 
     private void UpdateSimElapsedTimeDisplay()
     {
+        displayedMissionTime = null;
         double currentSimElapsedSeconds =
             MessageList.CurrentMessage.CurrentTime.SimTimeElapsed / (1e9); //Gets sim time in seconds
 
@@ -371,24 +376,16 @@ public class ItsAboutTime : MonoBehaviour
 
     private void UpdateMissionDateTimeDisplay()
     {
-        double currentSimElapsedSeconds =
-            MessageList.CurrentMessage.CurrentTime.SimTimeElapsed / (1e9); //time in seconds
-        if (!MessageList.PlaybackPaused)
-        {
-            if (runInRealTimeMode)
-            {
-                TimeSpan systemInterval = DateTime.Now - missionMsgRolloverSystemTime;
-                double systemSecondsElapsed = systemInterval.TotalSeconds;
-                DateTime currentMissionTime =
-                    epoch.AddSeconds(currentSimElapsedSeconds + systemSecondsElapsed * playbackControlMultiplier);
-                simTimeElapsedText.text = CreateEpochDisplayString(currentMissionTime);
-            }
-            else
-            {
-                DateTime currentMissionTime = epoch.AddSeconds(currentSimElapsedSeconds);
-                simTimeElapsedText.text = CreateEpochDisplayString(currentMissionTime);
-            }
-        }
+        CalculateEpoch();
+        double seconds = MessageList.CurrentMessage.CurrentTime.SimTimeElapsed / 1e9; // [s]
+        if (runInRealTimeMode && !MessageList.PlaybackPaused)
+            seconds += (DateTime.Now - missionMsgRolloverSystemTime).TotalSeconds * playbackControlMultiplier;
+
+        // A paused seek can change both the elapsed time and the applicable epoch.
+        DateTime missionTime = epoch.AddSeconds(seconds);
+        if (displayedMissionTime == (missionTime, show24HrClock)) return;
+        displayedMissionTime = (missionTime, show24HrClock);
+        simTimeElapsedText.text = CreateEpochDisplayString(missionTime);
     }
 
     private string CreateEpochDisplayString(DateTime missionTime)

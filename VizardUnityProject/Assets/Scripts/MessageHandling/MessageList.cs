@@ -218,6 +218,8 @@ public static class MessageList
     {
         private readonly List<(int index, T value)> changes = new List<(int, T)>();
 
+        public void Clear() => changes.Clear();
+
         public void Record(int index, T value)
         {
             int last = changes.Count - 1;
@@ -260,8 +262,21 @@ public static class MessageList
     private static readonly Dictionary<long, FrameHistory<VizMessage.Types.CameraConfig>> cameraHistory =
         new Dictionary<long, FrameHistory<VizMessage.Types.CameraConfig>>();
 
+    private static readonly FrameHistory<VizMessage.Types.EpochDateTime> epochHistory =
+        new FrameHistory<VizMessage.Types.EpochDateTime>();
+
+    internal static VizMessage.Types.EpochDateTime CurrentEpoch
+    {
+        get
+        {
+            lock (liveHistoryLock) return epochHistory.At(CurrentIndex) ?? FirstMessage.Epoch;
+        }
+    }
+
     private static void RecordPlaybackSettings(int index, VizMessage message)
     {
+        // Basilisk sends a fresh epoch separately from ordinary telemetry.
+        if (message.Epoch != null) epochHistory.Record(index, message.Epoch);
         if (message.Cameras.Count == 0) return;
         bool setup = index == 0 || message.Settings != null;
         foreach (var camera in message.Cameras)
@@ -575,6 +590,7 @@ public static class MessageList
         {
             liveCameraSettings.Clear();
             cameraHistory.Clear();
+            epochHistory.Clear();
             timestepsTotal = 0;
             ClearBuffer();
         }
@@ -597,6 +613,12 @@ public static class MessageList
         {
             var source = messages[index];
             var output = source;
+            var epoch = epochHistory.At(index);
+            if (source.Epoch == null && epoch != null && (index == start || epoch != epochHistory.At(index - 1)))
+            {
+                output = source.Clone();
+                output.Epoch = epoch.Clone();
+            }
             foreach (var entry in cameraHistory)
             {
                 var setup = entry.Value.At(index);
@@ -929,6 +951,7 @@ public static class MessageList
             }
             for (int i = retained; i < count; i++) messages.TryRemove(i, out _);
 
+            epochHistory.Compress(numerator, denominator);
             foreach (var history in cameraHistory.Values) history.Compress(numerator, denominator);
 
             // Stay on the selected sample, or the preceding retained sample if it was removed.
@@ -972,6 +995,7 @@ public static class MessageList
         endMsgIndexToPlot =0;
         VisibleHistoryUpdateCount = 0;
         cameraHistory.Clear();
+        epochHistory.Clear();
         firstMessageAdded=false;
         DesiredNextIndex = -1;
         timestepsTotal=0;

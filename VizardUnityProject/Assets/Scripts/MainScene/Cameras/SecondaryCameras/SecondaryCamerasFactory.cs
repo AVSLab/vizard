@@ -26,17 +26,15 @@ using VizProtobufferMessage;
 public class SecondaryCamerasFactory : MonoBehaviour
 {
     public void CreateInstrumentCameras(){
-        //Create any custom cameras requested by the sim if not in OpNav mode
-        if ((!DataManager.InNoDisplayMode)&&(MessageList.CurrentMessage.Cameras.Count > 0))
-        {
-            foreach (VizMessage.Types.CameraConfig thisConfig in MessageList.FirstMessage.Cameras)
-            {
-                CreateInstrumentCamera(thisConfig);
-            }
-        }
+        if (DataManager.InNoDisplayMode) return;
+
+        // A late broadcast setup completes FirstMessage while the current
+        // telemetry sample may still have no camera definitions.
+        foreach (var config in MessageList.FirstMessage.Cameras)
+            CreateInstrumentCamera(config);
     }
 
-    private static void CreateInstrumentCamera(VizMessage.Types.CameraConfig thisConfig)
+    internal virtual void CreateInstrumentCamera(VizMessage.Types.CameraConfig thisConfig)
     {
         GameObject myCamera = Instantiate (Resources.Load ("Prefabs/SpacecraftHUD/InstrumentCamera") as GameObject);
 

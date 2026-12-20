@@ -1173,5 +1173,47 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         CheckDeviceSnapshot(MessageList.MessageForRecording(0, 0).Spacecraft[0]);
         Assert.IsEmpty(MessageList.GetMessageAtIndex(0).Spacecraft[0].GenericSensors[0].NormalVector);
     }
+
+    private sealed class CameraFactoryProbe : SecondaryCamerasFactory
+    {
+        internal readonly System.Collections.Generic.List<long> Created = new();
+        internal override void CreateInstrumentCamera(Types.CameraConfig config) => Created.Add(config.CameraID);
+    }
+
+    [TestCase(true, false)]
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    public void InstrumentCameraFactoryUsesCompletedBroadcastSetup(bool sparse, bool headless)
+    {
+        bool previous = DataManager.InNoDisplayMode;
+        var go = new GameObject("Broadcast camera factory");
+        try
+        {
+            DataManager.InNoDisplayMode = headless;
+            MessageList.SettingsMessageReceived = false;
+            var setup = Frame(1);
+            setup.Cameras.Add(CameraSetup(17, "sat0"));
+            var telemetry = setup.Clone();
+            telemetry.Settings = null;
+            if (sparse) telemetry.Cameras.Clear();
+            Broadcast(telemetry);
+            setup.CurrentTime.FrameNumber = 2;
+            Broadcast(setup);
+            setup.CurrentTime.FrameNumber = 3;
+            Broadcast(setup);
+            Assert.IsTrue(MessageList.SettingsMessageReceived);
+            Assert.AreEqual(0, MessageList.CurrentIndex);
+            Assert.AreEqual(3, MessageList.TimestepsTotal);
+            var factory = go.AddComponent<CameraFactoryProbe>();
+            factory.CreateInstrumentCameras();
+            if (headless) Assert.IsEmpty(factory.Created);
+            else CollectionAssert.AreEqual(new long[] { 17 }, factory.Created);
+        }
+        finally
+        {
+            DataManager.InNoDisplayMode = previous;
+            Object.DestroyImmediate(go);
+        }
+    }
 }
 #endif

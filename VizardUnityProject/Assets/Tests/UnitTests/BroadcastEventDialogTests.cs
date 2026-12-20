@@ -391,5 +391,34 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         Assert.IsFalse(panel.confirmationDialogButtonBlocker.activeSelf);
         Assert.IsFalse(manager.alertIconMgr.alertIconTrayButtonBlocker.activeSelf);
     }
+
+    [Test]
+    public void EmptyTrainerSnapshotRetiresAbsentPanels()
+    {
+        Advance(sync: new VizBroadcastSyncSettings { ForceTrainerSettings = true, CurrentEventDialogs = { Dialog("Trainer") } });
+        var panel = SinglePanel("Trainer");
+        MessageList.LatestBroadcastSyncSettings = new VizBroadcastSyncSettings { ForceTrainerSettings = true };
+        manager.SendMessage("Update");
+        Assert.IsEmpty(manager.CurrentEventDialogs);
+        Assert.IsTrue(!panel || !panel.eventDialogPanel.activeInHierarchy, "stale trainer dialog still visible");
+        Assert.IsEmpty(manager.CurrentReplies);
+        Assert.IsFalse(manager.alertIconMgr.alertIconTrayButtonBlocker.activeSelf);
+    }
+
+    [Test]
+    public void TrainerSnapshotRetainsMinimizedPanelAndIgnoresPriorDestruction()
+    {
+        var sync = new VizBroadcastSyncSettings { ForceTrainerSettings = true, CurrentEventDialogs = { Dialog("Current") } };
+        Advance(sync: sync);
+        var panel = SinglePanel("Current");
+        panel.PanelMinimizeButtonWasClicked();
+        var next = sync.Clone();
+        next.DialogEvents.Add(new VizEventReply { EventHandlerID = DialogId, EventHandlerDestroyed = true });
+        Advance(sync: next);
+        Assert.AreSame(panel, SinglePanel("Current"));
+        Assert.IsFalse(panel.eventDialogPanel.activeSelf);
+        Advance(sync: new VizBroadcastSyncSettings { ForceTrainerSettings = true });
+        Assert.IsFalse(panel.gameObject.activeSelf);
+    }
 }
 #endif

@@ -158,25 +158,27 @@ public class EventDialogManager : MonoBehaviour
     {
         if (syncSettings.ForceTrainerSettings || VizInputUtilities.FirstSync)
         {
+            var previous = CurrentEventDialogs;
             CurrentEventDialogs = new Dictionary<string, VizEventDialog>();
-            //Apply settings for current panels, build missing panels if needed
-            foreach (VizEventDialog vizEventDialogMsg in syncSettings.CurrentEventDialogs)
+            foreach (var dialog in syncSettings.CurrentEventDialogs)
+                if (dialog.DurationOfDisplay != -1) CurrentEventDialogs[dialog.EventHandlerID] = dialog.Clone();
+
+            // The snapshot is authoritative even after every transient close
+            // reply has been lost. Retire missing panels without echoing input.
+            List<string> removed = null;
+            foreach (var id in existingPanels.Keys)
+                if (!CurrentEventDialogs.ContainsKey(id)) (removed ??= new List<string>()).Add(id);
+            if (removed != null)
+                foreach (var id in removed) RetirePanel(id);
+
+            foreach (var vizEventDialogMsg in CurrentEventDialogs.Values)
             {
-                if (vizEventDialogMsg.DurationOfDisplay != -1)
-                    CurrentEventDialogs[vizEventDialogMsg.EventHandlerID] = vizEventDialogMsg.Clone();
-                if (!existingPanels.ContainsKey(vizEventDialogMsg.EventHandlerID))
-                {
-                    if (vizEventDialogMsg.DurationOfDisplay != -1)
-                    {
-                        BuildEventDialogPanel(vizEventDialogMsg, MessageList.CurrentMessage.CurrentTime.SimTimeElapsed);
-                    }
-                }
-                else
-                {
-                    existingPanels[vizEventDialogMsg.EventHandlerID].GetComponent<EventDialogHandler>()
-                        .UpdateEventDialogPanel(vizEventDialogMsg,
-                            MessageList.CurrentMessage.CurrentTime.SimTimeElapsed);
-                }
+                string id = vizEventDialogMsg.EventHandlerID;
+                if (!existingPanels.TryGetValue(id, out var existing))
+                    BuildEventDialogPanel(vizEventDialogMsg, MessageList.CurrentMessage.CurrentTime.SimTimeElapsed);
+                else if (!previous.TryGetValue(id, out var last) || !last.Equals(vizEventDialogMsg))
+                    existing.GetComponent<EventDialogHandler>().UpdateEventDialogPanel(vizEventDialogMsg,
+                        MessageList.CurrentMessage.CurrentTime.SimTimeElapsed);
 
                 if (!existingPanels.TryGetValue(vizEventDialogMsg.EventHandlerID, out var panel)) continue;
                 var handler = panel.GetComponent<EventDialogHandler>();
@@ -201,7 +203,8 @@ public class EventDialogManager : MonoBehaviour
             List<VizEventReply> currentSyncSettings = new List<VizEventReply>();
             foreach (VizEventReply reply in syncSettings.DialogEvents)
             {
-                if (!lastSyncSettings.Contains(reply))
+                // A retried destruction can refer to a previous use of this ID.
+                if (!reply.EventHandlerDestroyed && !lastSyncSettings.Contains(reply))
                 {
                     if (existingPanels.ContainsKey(reply.EventHandlerID))
                     {
@@ -281,15 +284,19 @@ public class EventDialogManager : MonoBehaviour
             if (reply.EventHandlerDestroyed) CurrentEventDialogs.Remove(reply.EventHandlerID);
         }
 
-        if (reply.EventHandlerDestroyed)
-        {
-            int[] gridMatrixValues = sender.GetComponent<EventDialogHandler>()
-                .GetGridLayoutStartingPositionIndices();
-            existingPanels.Remove(reply.EventHandlerID);
-            alertIconMgr.RemoveButtonAndPanelFromInventory(sender);
-            MakeSpaceInGridAvailable(gridMatrixValues[0], gridMatrixValues[1]);
-            Destroy(sender);
-        }
+        if (reply.EventHandlerDestroyed) RetirePanel(reply.EventHandlerID);
+    }
+
+    private void RetirePanel(string id)
+    {
+        if (!existingPanels.TryGetValue(id, out var panel)) return;
+        existingPanels.Remove(id);
+        if (!panel) return;
+        panel.SetActive(false);
+        var slot = panel.GetComponent<EventDialogHandler>().GetGridLayoutStartingPositionIndices();
+        if (slot[1] >= 0) MakeSpaceInGridAvailable(slot[0], slot[1]);
+        alertIconMgr.RemoveButtonAndPanelFromInventory(panel);
+        Destroy(panel);
     }
 
     public void SendTestMessage(string testString)

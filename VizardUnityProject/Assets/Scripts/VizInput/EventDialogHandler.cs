@@ -62,7 +62,7 @@ public class EventDialogHandler : MonoBehaviour
     private bool firstUpdate = true;
 
     private int gridPositionIndex;
-    private int gridLayerIndex;
+    private int gridLayerIndex = -1; // No slot until the first Update positions this panel.
  
     void Update()
     {

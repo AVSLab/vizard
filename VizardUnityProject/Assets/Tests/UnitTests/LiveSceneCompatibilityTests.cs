@@ -368,10 +368,15 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         telemetry.Settings = null;
         Broadcast(telemetry);
         Assert.IsTrue(MessageList.TryExpireBroadcastSettings());
-        Broadcast(CustomScene());
+        // Only the geometry differs from the scene loaded with inherited lighting.
+        var setup = CustomScene();
+        setup.Settings.Ambient = -1;
+        setup.Settings.SpacecraftShadowBrightness = -1;
+        Broadcast(setup);
         Assert.AreEqual(1, MessageList.TimestepsTotal);
         Assert.IsNull(MessageList.FirstMessage.Settings);
-        Broadcast(Frame(2));
+        setup.Settings.CustomModels.Clear();
+        Broadcast(setup);
         Assert.AreEqual(2, MessageList.TimestepsTotal);
         Assert.IsFalse(MessageList.SettingsMessageReceived);
 
@@ -462,6 +467,94 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         CheckReply(Send(frame));
         frame.Settings.AtmospheresOff = -1;
         CheckReply(Send(frame));
+    }
+
+    [TestCase("sun intensity", 0.2, 1)]
+    [TestCase("sun intensity", 1, 0.2)]
+    [TestCase("sun intensity", 0, 1)]
+    [TestCase("ambient intensity", 0, 1)]
+    [TestCase("ambient intensity", 1, 0)]
+    [TestCase("ambient intensity", 0, -1)]
+    [TestCase("spacecraft shadow brightness", 0, 1)]
+    [TestCase("spacecraft shadow brightness", 1, 0)]
+    [TestCase("spacecraft shadow brightness", -1, 0)]
+    [TestCase("sunlight attenuation", -1, 1)]
+    [TestCase("sunlight attenuation", 1, 0)]
+    public void NewRunCannotReuseDifferentLighting(string setting, double original, double changed)
+    {
+        VizMessage Setup(double value)
+        {
+            var frame = Frame(1);
+            switch (setting)
+            {
+                case "sun intensity": frame.Settings.SunIntensity = value; break;
+                case "ambient intensity": frame.Settings.Ambient = value; break;
+                case "spacecraft shadow brightness": frame.Settings.SpacecraftShadowBrightness = value; break;
+                case "sunlight attenuation": frame.Settings.AttenuateSunLightWithDistance = (int)value; break;
+            }
+            return frame;
+        }
+
+        var sparse = Frame(1);
+        sparse.Settings = null;
+        sparse.CurrentTime.FrameNumber = 2;
+        sparse.CurrentTime.SimTimeElapsed = 1e9; // [ns]
+        CheckReply(Send(Setup(original)));
+        CheckReply(Send(sparse));
+        var reply = Send(Setup(changed));
+        CheckReply(reply, setting);
+        StringAssert.Contains("Restart Vizard", reply[1].ConvertToString());
+        CheckReply(Send(sparse), "setup");
+        Assert.AreEqual(2, MessageList.TimestepsTotal);
+        CheckReply(Send(Setup(original)));
+        CheckReply(Send(sparse));
+    }
+
+    [Test]
+    public void EquivalentLightingOverridesAllowReuse()
+    {
+        var frame = Frame(1);
+        frame.Settings.Ambient = 1;
+        frame.Settings.SpacecraftShadowBrightness = -1;
+        CheckReply(Send(frame));
+        frame.Settings.Ambient = 2; // Clamped to 1.
+        frame.Settings.SpacecraftShadowBrightness = 2; // Outside [0, 1] uses the saved value.
+        frame.Settings.SunIntensity = -1; // Both zero and negative use the saved value.
+        CheckReply(Send(frame));
+    }
+
+    [Test]
+    public void DelayedBroadcastBindsLightingOnlyAtStartup()
+    {
+        MessageList.SettingsMessageReceived = false;
+        var frame = Frame(1);
+        frame.Settings = null;
+        Broadcast(frame);
+        frame = Frame(1);
+        frame.Settings.SunIntensity = 0.2;
+        Broadcast(frame);
+        Assert.IsTrue(MessageList.SettingsMessageReceived);
+        frame.Settings.SunIntensity = 1;
+        Broadcast(frame);
+        Assert.AreEqual(2, MessageList.TimestepsTotal);
+        Assert.AreEqual(0.2, MessageList.FirstMessage.Settings.SunIntensity);
+    }
+
+    [Test]
+    public void ExpiredBroadcastCannotOverrideLighting()
+    {
+        MessageList.SettingsMessageReceived = false;
+        var frame = Frame(1);
+        frame.Settings = null;
+        Broadcast(frame);
+        Assert.IsTrue(MessageList.TryExpireBroadcastSettings());
+        frame = Frame(1);
+        frame.Settings.Ambient = -1;
+        frame.Settings.SpacecraftShadowBrightness = -1;
+        frame.Settings.SunIntensity = 0.2;
+        Broadcast(frame);
+        Assert.AreEqual(1, MessageList.TimestepsTotal);
+        Assert.IsNull(MessageList.FirstMessage.Settings);
     }
 
     [TestCase(2025, false)]
@@ -943,6 +1036,8 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         Broadcast(telemetry);
         if (expired) Assert.IsTrue(MessageList.TryExpireBroadcastSettings());
         var setup = Frame(1);
+        setup.Settings.Ambient = -1;
+        setup.Settings.SpacecraftShadowBrightness = -1;
         setup.Cameras.Add(CameraSetup(17, expired ? "sat0" : "unknown"));
         Broadcast(setup);
         Assert.IsFalse(MessageList.SettingsMessageReceived);

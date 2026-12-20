@@ -110,6 +110,27 @@ internal sealed class LiveSceneCompatibility
             cameraParents[camera.CameraID] = camera.ParentName;
     }
 
+    // Match the overrides applied by UserGUISettings at scene creation. The
+    // listener cannot resolve inherited values from mutable Unity preferences.
+    private static string ChangedLighting(VizMessage.Types.VizSettingsPb original,
+        VizMessage.Types.VizSettingsPb incoming)
+    {
+        static float Sun(double value) => (float)value > 0 ? (float)value : 0;
+        static float Ambient(double value) => value >= 0 ? System.Math.Min((float)value, 1f) : -1;
+        static float Shadow(double value) => value is >= 0 and <= 1 ? (float)value : -1;
+        static int Attenuation(int value) => value is -1 or 1 ? value : 0;
+
+        if (Sun(original?.SunIntensity ?? 0) != Sun(incoming.SunIntensity))
+            return "sun intensity";
+        if (Ambient(original?.Ambient ?? -1) != Ambient(incoming.Ambient))
+            return "ambient intensity";
+        if (Shadow(original?.SpacecraftShadowBrightness ?? -1) != Shadow(incoming.SpacecraftShadowBrightness))
+            return "spacecraft shadow brightness";
+        if (Attenuation(original?.AttenuateSunLightWithDistance ?? 0) != Attenuation(incoming.AttenuateSunLightWithDistance))
+            return "sunlight attenuation";
+        return null;
+    }
+
     // Return a short ASCII diagnostic suitable for both the console and the SIM_UPDATE reply.
     // Compare the ordered arrays directly to avoid allocating a second snapshot on each frame.
     internal string GetMismatch(VizMessage frame) => GetMismatch(frame, out _);
@@ -275,6 +296,13 @@ internal sealed class LiveSceneCompatibility
                         MessageList.BroadcastSettingsExpired) &&
             (first.Settings?.AtmospheresOff == 1) != (frame.Settings.AtmospheresOff == 1))
             return "The atmosphere setting changed. Restart Vizard to change the atmosphere.";
+
+        if (initial)
+        {
+            string lighting = ChangedLighting(first.Settings, frame.Settings);
+            if (lighting != null)
+                return $"The {lighting} setting changed. Restart Vizard to change lighting.";
+        }
 
         // Custom geometry is imported once. ModelDictionaryKey can be empty for
         // both runs even when a different mesh or transform was supplied.

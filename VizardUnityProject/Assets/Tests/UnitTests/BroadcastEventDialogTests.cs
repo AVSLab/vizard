@@ -192,7 +192,8 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
                 ctrl.ReceiveVizMessageSubSocket(req);
             }
             var f = Frame();
-            f.Settings = new VizMessage.Types.VizSettingsPb();
+            // Frame zero loaded with inherited lighting.
+            f.Settings = new VizMessage.Types.VizSettingsPb { Ambient = -1, SpacecraftShadowBrightness = -1 };
             f.CurrentTime.FrameNumber = 8;
             Send(f);
             f.CurrentTime.FrameNumber = restart ? 1 : 9;

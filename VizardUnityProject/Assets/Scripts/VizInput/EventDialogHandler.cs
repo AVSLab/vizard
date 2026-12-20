@@ -272,7 +272,6 @@ public class EventDialogHandler : MonoBehaviour
         eventDialogPanel.SetActive(false);
         hideOnSelection = 2; //Destroy panel because it has run out of display time
         SendDialogEvent("", true);
-        SendDialogEvent("", true);
     }
 
     private void SendDialogEvent(string option, bool panelIsDestroyed)

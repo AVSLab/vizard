@@ -297,5 +297,38 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         Advance(sync: new VizBroadcastSyncSettings { ForceTrainerSettings = true, CurrentEventDialogs = { Dialog("New trainer") } });
         Assert.IsTrue(manager.alertIconMgr.alertIconTrayButtonBlocker.activeSelf);
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TimedDialogExpiresOnce(bool simulationClock)
+    {
+        DataManager.SocketIsReceiveOnly = false;
+        var timed = Dialog("Timeout");
+        timed.DurationOfDisplay = 1e9; // [ns]
+        timed.UseSimElapsedTimeForDuration = simulationClock;
+        var frame = Frame();
+        frame.VizEventDialogs.Add(timed);
+        MessageList.AddLiveMessage(frame);
+        MessageList.SetNextIndex(1);
+        manager.SendMessage("Update");
+        var panel = SinglePanel("Timeout");
+        if (simulationClock) MessageList.CurrentMessage.CurrentTime.SimTimeElapsed = 2e9; // [ns]
+        else SetExpiredWallTime(panel);
+        panel.SendMessage("Update");
+        var input = manager.gameObject.AddComponent<VizInputAccumulator>();
+        input.eventDialogManager = manager;
+        var replies = input.GetInputResponseMessage().Replies;
+        Assert.AreEqual(1, replies.Count);
+        Assert.AreEqual(DialogId, replies[0].EventHandlerID);
+        Assert.IsTrue(replies[0].EventHandlerDestroyed);
+        Assert.IsEmpty(input.GetInputResponseMessage().Replies);
+    }
+
+    private static void SetExpiredWallTime(EventDialogHandler panel)
+    {
+        typeof(EventDialogHandler).GetField("displayStartTime",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            .SetValue(panel, System.DateTime.Now.AddSeconds(-2)); // [s]
+    }
 }
 #endif

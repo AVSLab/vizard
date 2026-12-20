@@ -37,6 +37,7 @@ public class EventDialogManager : MonoBehaviour
 
     private Dictionary<string, GameObject> existingPanels = new Dictionary<string, GameObject>();
     private int lastProcessedIndex;
+    private VizBroadcastSyncSettings appliedSync;
     private List<VizEventReply> lastSyncSettings = new List<VizEventReply>();
     public Dictionary<string, VizEventDialog> CurrentEventDialogs = new Dictionary<string, VizEventDialog>();
     private List<int[]> panelInGridPosition = new List<int[]>();
@@ -83,6 +84,7 @@ public class EventDialogManager : MonoBehaviour
         panelInGridPosition.Add(new int[9]);
         VizInputUtilities.FirstSync = true;
         lastSyncSettings.Clear();
+        appliedSync = null;
         CurrentReplies.Clear();
         CurrentEventDialogs.Clear();
         lastProcessedIndex = index - 1;
@@ -90,30 +92,33 @@ public class EventDialogManager : MonoBehaviour
 
     void Update()
     {
-        if (lastProcessedIndex != MessageList.CurrentIndex)
+        // Sync packets are independent of SIM_UPDATE and can arrive while paused.
+        // The listener publishes a new snapshot for each packet.
+        var sync = MessageList.LatestBroadcastSyncSettings;
+        if (DataManager.IsLiveSim && DataManager.SocketIsReceiveOnly &&
+            VizInputUtilities.ForceBroadcastSyncSettings && sync != null)
         {
-            // Broadcast-only simulations send dialogs in SIM_UPDATE without SYNC_SETTINGS.
-            VizBroadcastSyncSettings syncSettings = MessageList.LatestBroadcastSyncSettings;
-            if (DataManager.IsLiveSim && DataManager.SocketIsReceiveOnly &&
-                VizInputUtilities.ForceBroadcastSyncSettings && syncSettings != null)
+            if (!ReferenceEquals(appliedSync, sync) || VizInputUtilities.FirstSync)
             {
-                ApplyBroadcastSyncSettings(syncSettings);
+                ApplyBroadcastSyncSettings(sync);
+                appliedSync = sync;
             }
-            else
+        }
+        else
+        {
+            appliedSync = null;
+            for (int desiredIndex = lastProcessedIndex + 1;
+                 desiredIndex <= MessageList.CurrentIndex;
+                 desiredIndex++)
             {
-                for (int desiredIndex = lastProcessedIndex + 1;
-                     desiredIndex <= MessageList.CurrentIndex;
-                     desiredIndex++)
+                VizMessage messageToProcess = MessageList.GetMessageAtIndex(desiredIndex);
+                if (messageToProcess != null)
                 {
-                    VizMessage messageToProcess = MessageList.GetMessageAtIndex(desiredIndex);
-                    if (messageToProcess != null)
-                    {
-                        ProcessEventDialogs(messageToProcess);
-                    }
-                    else
-                    {
-                        desiredIndex = MessageList.SkipMissingSample(desiredIndex);
-                    }
+                    ProcessEventDialogs(messageToProcess);
+                }
+                else
+                {
+                    desiredIndex = MessageList.SkipMissingSample(desiredIndex);
                 }
             }
         }

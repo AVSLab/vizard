@@ -264,5 +264,24 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         }
         finally { Object.DestroyImmediate(go); }
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TrainerDialogChangesDoNotRequireAnotherSimulationFrame(bool advance)
+    {
+        Advance("Original");
+        var sync = new VizBroadcastSyncSettings { ForceTrainerSettings = true, CurrentEventDialogs = { Dialog("Last command") } };
+        if (advance) Advance(sync: sync);
+        else
+        {
+            MessageList.LatestBroadcastSyncSettings = sync;
+            manager.SendMessage("Update");
+        }
+        var panel = SinglePanel("Last command");
+        panel.PanelMinimizeButtonWasClicked();
+        manager.SendMessage("Update");
+        Assert.IsFalse(panel.eventDialogPanel.activeSelf);
+        Assert.AreSame(panel, SinglePanel("Last command"));
+    }
 }
 #endif

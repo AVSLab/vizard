@@ -547,5 +547,119 @@ public class TestOrbitVectorMath : PlaybackTestFixture
         var position = geometry.Position(System.Math.Atan2(sinF, -elements[1]));
         Assert.AreEqual(elements[0], Unity.Mathematics.math.length(position), 0.001, "Quadrature radius in km");
     }
+
+    // Reference values use 64 decimal digits and the actual binary64 eccentricity.
+    private const double EscapeEccentricity = 1.00000000001;
+    private const double EscapeMean = 1.0166667494072052e-17; // [rad] at H = 1e-6 rad
+
+    [TestCase(1e-11)]
+    [TestCase(1e-9)]
+    [TestCase(1e-7)]
+    [TestCase(-1e-11)]
+    [TestCase(0.2)]
+    public void MeasuredEscapeStatePreservesDeputyOffset(double excess)
+    {
+        // A circular chief one meter inside the deputy avoids cancellation
+        // between identical reconstruction errors in the two orbits.
+        const double radius = 7000; // [km]
+        const double chiefRadius = radius - 0.001; // [km]
+        var r = new Unity.Mathematics.double3(radius, 0, 0); // [km]
+        var v = new Unity.Mathematics.double3(0, System.Math.Sqrt(EarthMu * (2 + excess) / radius), 0); // [km/s]
+        var elements = new double[10];
+        Assert.IsTrue(OrbitalMotion.TryWriteElements(EarthMu, r, v, elements));
+        var deputy = new OrbitalMotion.PropagatedOrbit(elements, EarthMu);
+        double n = System.Math.Sqrt(EarthMu / (chiefRadius * chiefRadius * chiefRadius)); // [rad/s]
+        foreach (double dt in new[] { -0.01, 0, 0.01 }) // [s]
+        {
+            var chief = chiefRadius * new Unity.Mathematics.double3(System.Math.Cos(n * dt), System.Math.Sin(n * dt), 0);
+            var expected = r + dt * v - 0.5 * dt * dt * EarthMu / (radius * radius * radius) * r;
+            double error = Unity.Mathematics.math.distance(deputy.PositionAt(dt) - chief, expected - chief);
+            Assert.Less(error, 1e-6, $"Relative position error in km at {dt} s");
+        }
+    }
+
+    [TestCase(-0.3)]
+    [TestCase(0.3)]
+    [TestCase(-0.9)]
+    [TestCase(0.9)]
+    public void MeasuredEscapeStateRecoversInboundAndOutboundEpochs(double radialFraction)
+    {
+        // Exercise both sides of the switch between true anomaly and measured radius.
+        const double radius = 7000; // [km]
+        double speed = System.Math.Sqrt(EarthMu * (2 + 1e-11) / radius); // [km/s]
+        var r = new Unity.Mathematics.double3(radius, 0, 0); // [km]
+        var v = speed * new Unity.Mathematics.double3(
+            radialFraction, System.Math.Sqrt(1 - radialFraction * radialFraction), 0); // [km/s]
+        var elements = new double[10];
+        Assert.IsTrue(OrbitalMotion.TryWriteElements(EarthMu, r, v, elements));
+        var orbit = new OrbitalMotion.PropagatedOrbit(elements, EarthMu);
+        orbit.HyperbolicStateAt(0, out var position, out var velocity);
+        Assert.Less(Unity.Mathematics.math.distance(position, r), 1e-6); // [km]
+        Assert.Less(Unity.Mathematics.math.distance(velocity, v), 1e-9); // [km/s]
+        Assert.AreEqual(0, orbit.HyperbolicElapsed(elements[5]), 1e-8); // [s]
+    }
+
+    [TestCase(-1)]
+    [TestCase(1)]
+    public void MeasuredEscapeStatePreservesChiefVelocityAndFlightTime(int sign)
+    {
+        const double radius = 7000; // [km]
+        const double excess = 1e-11;
+        var r = new Unity.Mathematics.double3(radius, 0, 0); // [km]
+        var v = new Unity.Mathematics.double3(0, System.Math.Sqrt(EarthMu * (2 + excess) / radius), 0); // [km/s]
+        var elements = new double[10];
+        Assert.IsTrue(OrbitalMotion.TryWriteElements(EarthMu, r, v, elements));
+        var orbit = new OrbitalMotion.PropagatedOrbit(elements, EarthMu);
+        // At this energy the parabolic limit at +/-90 degrees differs by less than a microsecond.
+        double expected = sign * (4.0 / 3) * System.Math.Sqrt(2 * radius * radius * radius / EarthMu); // [s]
+        Assert.AreEqual(expected, orbit.HyperbolicElapsed(sign * System.Math.PI / 2), 1e-6); // [s]
+        orbit.HyperbolicStateAt(0, out var position, out var velocity);
+        Assert.Less(Unity.Mathematics.math.distance(position, r), 1e-6); // [km]
+        Assert.Less(Unity.Mathematics.math.distance(velocity, v), 1e-9); // [km/s]
+    }
+
+    [TestCase(-1)]
+    [TestCase(1)]
+    public void NearEscapeMeanAnomalyRetainsTheCubicTerm(int sign)
+    {
+        double mean = OrbitalMotion.HyperbolicAnomalyToMeanAnomaly(sign * 1e-6, EscapeEccentricity);
+        Assert.AreEqual(sign * EscapeMean, mean, 1e-30); // [rad]
+    }
+
+    [TestCase(-1)]
+    [TestCase(1)]
+    public void NearEscapeSolverResolvesSmallSignedAnomalies(int sign)
+    {
+        double h = OrbitalMotion.MeanAnomalyToHyperbolicAnomaly(sign * EscapeMean, EscapeEccentricity);
+        Assert.AreEqual(sign * 1e-6, h, 1e-18); // [rad]
+    }
+
+    [TestCase(-1)]
+    [TestCase(1)]
+    public void NearEscapePropagationPreservesThePeriapsisAndElapsedTime(int sign)
+    {
+        const double periapsis = 7000; // [km]
+        double a = -periapsis / (EscapeEccentricity - 1); // [km]
+        var orbit = new OrbitalMotion.PropagatedOrbit(
+            new[] { a, EscapeEccentricity, 0, 0, 0, 0, periapsis, 0, periapsis }, EarthMu);
+        double dt = sign * EscapeMean * System.Math.Sqrt(-a * a * a / EarthMu); // [s]
+        var expected = new Unity.Mathematics.double3(6650.000028959098, sign * 3130.495038998896, 0); // [km]
+        Assert.Less(Unity.Mathematics.math.distance(expected, orbit.PositionAt(dt)), 1e-8); // [km]
+        orbit.HyperbolicStateAt(dt, out var position, out var velocity);
+        Assert.Less(Unity.Mathematics.math.distance(expected, position), 1e-8); // [km]
+        double momentum = System.Math.Sqrt(EarthMu * periapsis * (1 + EscapeEccentricity)); // [km^2/s]
+        Assert.AreEqual(momentum, position.x * velocity.y - position.y * velocity.x, 1e-7);
+        Assert.AreEqual(dt, orbit.HyperbolicElapsed(System.Math.Atan2(expected.y, expected.x)), 1e-9); // [s]
+    }
+
+    [TestCase(-1)]
+    [TestCase(1)]
+    public void OrdinaryFlybyAnomaliesKeepTheirDirection(int sign)
+    {
+        double mean = sign * 0.5321589732814345; // [rad]
+        double h = sign * 0.8; // [rad]
+        Assert.AreEqual(mean, OrbitalMotion.HyperbolicAnomalyToMeanAnomaly(h, 1.5), 1e-14);
+        Assert.AreEqual(h, OrbitalMotion.MeanAnomalyToHyperbolicAnomaly(mean, 1.5), 1e-14);
+    }
 }
 #endif

@@ -86,6 +86,13 @@ public static class OrbitalMotion
 				sinTheta * sinI);
 		}
 
+		internal double OpenOrbitMean(double angle)
+		{
+			if (a == 0) return ParabolicMeanAnomaly(angle);
+			double excess = periapsisOverAxis != 0 ? -periapsisOverAxis : e - 1;
+			return HyperbolicMeanAt(angle, e, excess);
+		}
+
 		internal double3 Position(double anomaly)
 		{
 			var direction = Direction(anomaly, out double radius, out _, out _);
@@ -152,9 +159,10 @@ public static class OrbitalMotion
 			// by that difference. Element-only callers may omit the radius.
 			double periapsis = elements.Length > 8 ? elements[8] : 0; // [km]
 			double radius = elements.Length > 6 ? elements[6] : 0; // [km]
-			oneMinusE = a > 0 && periapsis > 0 && Abs(1 - e) < NearUnity ? periapsis / a : 1 - e;
+			// The signed ratio rp/a also preserves 1 - e on the hyperbolic branch.
+			oneMinusE = a != 0 && periapsis > 0 && Abs(1 - e) < NearUnity ? periapsis / a : 1 - e;
 			double qScale = periapsis > 0 ? Sqrt(Abs(a) * periapsis * (1 + e))
-				: Abs(a) * Sqrt(Abs(1 - e * e)); // [km]
+				: Abs(a) * Sqrt(Abs(1 - e) * (1 + e)); // [km]
 			if (a > 0)
 			{
 				var flight = new EllipticFlightTime(elements, mu);
@@ -166,10 +174,12 @@ public static class OrbitalMotion
 				timeScale = Sqrt(-a * a * a / mu);
 				bool useRadius = periapsis > 0 && radius > 2 * periapsis && Abs(1 - e) < NearUnity;
 				// r - rp = 2 |a| e sinh²(H/2).
-				double H = useRadius
-					? (current < 0 ? -2 : 2) * System.Math.Asinh(Sqrt((radius - periapsis) / (-2 * a * e)))
-					: CalculateHyperbolicAnomaly(current, e);
-				initialMeanAnomaly = e * Sinh(H) - H;
+				if (useRadius)
+				{
+					double H = (current < 0 ? -2 : 2) * System.Math.Asinh(Sqrt((radius - periapsis) / (-2 * a * e)));
+					initialMeanAnomaly = HyperbolicMean(H, e, -oneMinusE, Sinh(H));
+				}
+				else initialMeanAnomaly = HyperbolicMeanAt(current, e, -oneMinusE);
 			}
 			else
 			{
@@ -194,18 +204,18 @@ public static class OrbitalMotion
 		// radial distance close to an asymptote.
 		internal double HyperbolicElapsed(double angle)
 		{
-			double H = CalculateHyperbolicAnomaly(angle, e); // [rad]
-			return timeScale * (e * Sinh(H) - H - initialMeanAnomaly); // [s]
+			return timeScale * (HyperbolicMeanAt(angle, e, -oneMinusE) - initialMeanAnomaly); // [s]
 		}
 
 		internal void HyperbolicStateAt(double deltaT, out double3 position, out double3 velocity)
 		{
 			double mean = initialMeanAnomaly + deltaT / timeScale;
-			double H = MeanAnomalyToHyperbolicAnomaly(mean, e);
+			double H = SolveHyperbola(mean, e, -oneMinusE);
 			double sinhH = Sinh(H), coshH = Cosh(H);
-			position = periapsisAxis * (coshH - e) + transverseAxis * sinhH; // [km]
+			double offset = CoshMinusOne(sinhH, coshH);
+			position = periapsisAxis * (offset + oneMinusE) + transverseAxis * sinhH; // [km]
 			velocity = (periapsisAxis * sinhH + transverseAxis * coshH) /
-				(timeScale * (e * coshH - 1)); // [km/s]
+				(timeScale * (e * offset - oneMinusE)); // [km/s]
 		}
 
 		// Use the same perifocal axes as the deputy. Near apoapsis the
@@ -244,9 +254,9 @@ public static class OrbitalMotion
 			}
 			else if (a < 0)
 			{
-				double H = MeanAnomalyToHyperbolicAnomaly(mean, e);
-				x = Cosh(H) - e;
+				double H = SolveHyperbola(mean, e, -oneMinusE);
 				y = Sinh(H);
+				x = CoshMinusOne(y, Cosh(H)) + oneMinusE;
 			}
 			else
 			{
@@ -347,8 +357,7 @@ public static class OrbitalMotion
 	public static double CalculateHyperbolicAnomaly(double trueAnom, double e){
 		double H;
 		if (e >1){
-			H= 2 * Atanh(Sqrt((e-1)/(e+1))*Tan(trueAnom/2)); //THIS DOESN'T WORK FOR A LARGE RANGE OF TRUE ANOMALY VALUES
-			//H = Asinh((Sin(trueAnom)*Sqrt(e*e-1))/(1+e*Cos(trueAnom)));
+			H = HyperbolicAnomaly(trueAnom, e, e - 1);
 		}
 		else{
 			H = double.NaN;
@@ -359,7 +368,7 @@ public static class OrbitalMotion
 
 	private static double Atanh(double value){
 		if (Abs(value)<1){
-			return (0.5*Log((1+value)/(1-value)));
+			return System.Math.Atanh(value);
 		}else{
 			Debug.Log("Absolute value of input argument to Atanh must be less than 1");
 			return double.NaN;
@@ -565,6 +574,33 @@ public static class OrbitalMotion
 		return (original - mean) + E;
 	}
 
+	// Preserve the quadratic term at periapsis. Avoid squaring a large sinh.
+	private static double CoshMinusOne(double sinhH, double coshH) =>
+		coshH < 1.5 ? sinhH * sinhH / (1 + coshH) : coshH - 1;
+
+	// Keep e - 1 separate throughout the anomaly conversion and Newton solve.
+	// Recomputing it from the rounded eccentricity can shift periapsis by meters.
+	private static double HyperbolicAnomaly(double angle, double e, double excess) =>
+		2 * Atanh(Sqrt(excess / (e + 1)) * Tan(angle / 2));
+
+	private static double HyperbolicMeanAt(double angle, double e, double excess)
+	{
+		double H = HyperbolicAnomaly(angle, e, excess);
+		return HyperbolicMean(H, e, excess, Sinh(H));
+	}
+
+	private static double HyperbolicMean(double H, double e, double excess, double sinhH)
+	{
+		if (Abs(H) >= 0.5) return e * sinhH - H;
+		// e sinh(H) - H = (e - 1) H + e (sinh(H) - H).
+		// Expand the latter difference through H^17 to retain the small cubic term.
+		double x = H * H;
+		double series = 1.0 / 6 + x * (1.0 / 120 + x * (1.0 / 5040 + x * (1.0 / 362880 +
+			x * (1.0 / 39916800 + x * (1.0 / 6227020800 + x * (1.0 / 1307674368000 +
+			x / 355687428096000))))));
+		return H * (excess + e * (x * series));
+	}
+
 	public static double MeanAnomalyToHyperbolicAnomaly(double meanAnom, double e)
 	{
 		if (!(e > 1))
@@ -572,28 +608,33 @@ public static class OrbitalMotion
 			Debug.LogFormat("MeanAnomalyToHyperbolicAnomaly function received e of {0}. The value of e must be > 1.", e);
 			return double.NaN;
 		}
-		// For positive H, M >= (e - 1) sinh(H). Start Newton's method above
-		// the positive root and use odd symmetry for inbound trajectories.
-		double mean = Abs(meanAnom);
-		double H = System.Math.Asinh(mean / (e - 1));
-		for (int i = 0; i < 64; i++)
-		{
-			double step = (e * Sinh(H) - H - mean) / (e * Cosh(H) - 1);
-			H -= step;
-			if (Abs(step) <= OrbitVectorMath.EPS / 10) break;
-		}
-		return meanAnom < 0 ? -H : H;
+		return SolveHyperbola(meanAnom, e, e - 1);
 	}
 
-	public static double HyperbolicAnomalyToMeanAnomaly(double H, double e){
-		double N;
-		if (e>1){
-			N = e* Sinh(H) - H;
-		}else{
-			Debug.LogFormat("HyperbolicAnomalyToMeanAnomaly received e < 1 (e equaled {0})", e);
-			N = double.NaN;
+	private static double SolveHyperbola(double meanAnom, double e, double excess)
+	{
+		if (meanAnom == 0) return 0;
+		// Both bounds start Newton above the positive root. The second limits
+		// the number of iterations when e is very close to unity and M is large.
+		double mean = Abs(meanAnom);
+		double H = System.Math.Asinh(mean / excess);
+		if (H > 2) H = Min(H, System.Math.Asinh(mean / e) + 2);
+		for (int i = 0; i < 64; i++)
+		{
+			double sinhH = Sinh(H);
+			double derivative = excess + e * CoshMinusOne(sinhH, Cosh(H));
+			double step = (HyperbolicMean(H, e, excess, sinhH) - mean) / derivative;
+			H -= step;
+			if (Abs(step) <= 8e-15 * H) return meanAnom < 0 ? -H : H;
 		}
-		return N;
+		return double.NaN;
+	}
+
+	public static double HyperbolicAnomalyToMeanAnomaly(double H, double e)
+	{
+		if (e > 1) return HyperbolicMean(H, e, e - 1, Sinh(H));
+		Debug.LogFormat("HyperbolicAnomalyToMeanAnomaly requires e > 1 (e equaled {0})", e);
+		return double.NaN;
 	}
 
 	public static double HyperbolicAnomalyToTrueAnomaly(double H, double e){

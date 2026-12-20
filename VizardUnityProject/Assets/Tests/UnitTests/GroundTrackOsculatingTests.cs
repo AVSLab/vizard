@@ -512,6 +512,29 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
     }
 
     [Test]
+    public void MeasuredEscapeStateUsesConsistentGroundTrackFlightTime()
+    {
+        AddFrame();
+        AddFrame(Spin * SampleInterval);
+        double mu = Bodies.GetMu(earth.name); // [km^3/s^2]
+        var craft = MessageList.CurrentMessage.Spacecraft[0];
+        craft.Position[0] = Radius * 1000; // [m]
+        craft.Position[1] = 0;
+        craft.Velocity[0] = 0;
+        craft.Velocity[1] = 1000 * Math.Sqrt(mu * (2 + 1e-11) / Radius); // [m/s]
+        var range = PersistentUserSettings.persistentSettingsFromLastSave.OsculatingGroundTrackRange;
+        range[0] = 0; // [deg]
+        range[1] = 90; // [deg]
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        Draw();
+        Assert.Less(orbit.GetOrbitalElements()[0], 0);
+        double elapsed = (4.0 / 3) * Math.Sqrt(2 * Radius * Radius * Radius / mu); // [s]
+        double angle = Math.PI / 2 - Spin * elapsed; // [rad]
+        var expected = new Vector3((float)Math.Sin(angle), 0, -(float)Math.Cos(angle)) * SurfaceRadius;
+        Assert.Less(Vector3.Distance(expected, line.GetPosition(line.positionCount - 1)), 2e-7f);
+    }
+
+    [Test]
     public void HyperbolicPastTrackEndsAtCurrentSubpoint()
     {
         StartHyperbolicTrack(0, -90, 0, spin: 0);

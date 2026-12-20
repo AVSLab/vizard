@@ -284,14 +284,14 @@ public class GroundTrackOsculating : MonoBehaviour
 			    groundTrackPoints[i] = PositionMeters(geometry, cta);
 			    if (parentAngularVelocity != null)
 			    {
-				    timesOfFlight[i] = CalculateTimeOfFlightOpenOrbit(cta, eccentricity, timeScale, parabolic);
+				    timesOfFlight[i] = timeScale * geometry.OpenOrbitMean(cta);
 			    }
 		    }
 		    if (parentAngularVelocity != null)
 		    {
 			    currentTimeOfFlight = currentTAIndex >= 0
 				    ? timesOfFlight[currentTAIndex]
-				    : CalculateTimeOfFlightOpenOrbit(currentTA, eccentricity, timeScale, parabolic);
+				    : timeScale * geometry.OpenOrbitMean(currentTA);
 		    }
 	    }
 	    return true;
@@ -314,13 +314,6 @@ public class GroundTrackOsculating : MonoBehaviour
 	    // A range spanning the current anomaly has at least one segment on each side.
 	    double fraction = (currentTA - startTA) / (endTA - startTA);
 	    return Mathf.Clamp((int)Math.Round(fraction * segmentCount), 1, segmentCount - 1);
-    }
-
-    private static double CalculateTimeOfFlightOpenOrbit(double cta, double eccentricity, double timeScale, bool parabolic)
-    {
-	    if (parabolic) return timeScale * OrbitalMotion.ParabolicMeanAnomaly(cta);
-	    double H = OrbitalMotion.CalculateHyperbolicAnomaly(cta, eccentricity);
-	    return timeScale * (eccentricity * Math.Sinh(H) - H);
     }
 
     private bool SameParentRotation(VizMessage a, VizMessage b)

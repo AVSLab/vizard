@@ -36,6 +36,9 @@ public class QuadMapMethods : MonoBehaviour
     private bool beforeCreation;
     public MeshFilter mf;
     public GameObject meshObject;
+    private Mesh ownedMesh;
+    private Material ownedMaterial;
+    private Material originalMaterial;
     public GameObject labelLocation;
     private float parentBodyRadius;
     private readonly float bodyOffsetFactor = 1.002f;
@@ -206,7 +209,12 @@ public class QuadMapMethods : MonoBehaviour
     }
     private void CreateQuads(double[] quadVertices)
     {
-        mf.mesh.Clear();
+        if (!ownedMesh)
+        {
+            ownedMesh = new Mesh();
+            mf.sharedMesh = ownedMesh;
+        }
+        ownedMesh.Clear();
         CreateVertices(quadVertices);
         CreateTris();
         CreateNormals();
@@ -222,7 +230,7 @@ public class QuadMapMethods : MonoBehaviour
             newVector /= parentBodyRadius;
             vertices.Add(newVector);
         }
-        mf.mesh.vertices= vertices.ToArray();
+        ownedMesh.vertices = vertices.ToArray();
     }
 
     private void CreateTris()
@@ -254,12 +262,11 @@ public class QuadMapMethods : MonoBehaviour
             j += 6;
         }
 
-        mf.mesh.triangles = tri;
+        ownedMesh.triangles = tri;
     }
 
     private void CreateNormals()
     {
-        //mf.mesh.normals = vertices.ToArray();
         Vector3[] normals = new Vector3[vertices.Count];
         for (int i = 0; i < vertices.Count; i+=4)
         {
@@ -269,7 +276,7 @@ public class QuadMapMethods : MonoBehaviour
             normals[i+3] = vertices[i];
         }
 
-        mf.mesh.normals = normals;
+        ownedMesh.normals = normals;
     }
 
     private void CreateUV()
@@ -284,26 +291,41 @@ public class QuadMapMethods : MonoBehaviour
             uv[k+3] = new Vector2(1, 1);
         }
 
-        mf.mesh.uv = uv;
+        ownedMesh.uv = uv;
     }
 
     private void SetColor(VizMessage.Types.QuadMap myMapMsg)
     {
-        if (myMapMsg.Color.Count >= 4)
+        if (myMapMsg.Color.Count < 3) return;
+        if (!ownedMaterial)
         {
-            meshObject.GetComponent<MeshRenderer>().material.color = new Color(myMapMsg.Color[0] / 255f,
-                myMapMsg.Color[1] / 255f, myMapMsg.Color[2] / 255f, myMapMsg.Color[3] / 255f);
+            var renderer = meshObject.GetComponent<MeshRenderer>();
+            originalMaterial = renderer.sharedMaterial;
+            ownedMaterial = new Material(originalMaterial);
+            renderer.sharedMaterial = ownedMaterial;
         }
-        else if (myMapMsg.Color.Count == 3)
-        {
-            meshObject.GetComponent<MeshRenderer>().material.color = new Color(myMapMsg.Color[0] / 255f,
-                myMapMsg.Color[1] / 255f, myMapMsg.Color[2] / 255f, 1.0f);
-        }
+        var color = myMapMsg.Color;
+        ownedMaterial.color = new Color(color[0] / 255f, color[1] / 255f, color[2] / 255f,
+            color.Count >= 4 ? color[3] / 255f : 1f);
     }
 
     private void OnDestroy()
     {
         if (myLabel) Destroy(myLabel);
+        if (ownedMesh)
+        {
+            if (mf && mf.sharedMesh == ownedMesh) mf.sharedMesh = null;
+            Destroy(ownedMesh);
+            ownedMesh = null;
+        }
+        if (ownedMaterial)
+        {
+            if (meshObject && meshObject.TryGetComponent<MeshRenderer>(out var renderer) &&
+                renderer.sharedMaterial == ownedMaterial)
+                renderer.sharedMaterial = originalMaterial;
+            Destroy(ownedMaterial);
+            ownedMaterial = null;
+        }
     }
 
     private void InitializeLocationMarker()

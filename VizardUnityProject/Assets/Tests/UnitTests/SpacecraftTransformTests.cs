@@ -1291,5 +1291,20 @@ public class SpacecraftTransformTests : PlaybackTestFixture
             (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit) = old;
         }
     }
+
+    [Test]
+    public void RemovingMapDetachesOwnedMeshAndMaterial()
+    {
+        var draw = CreateTestMap();
+        var renderer = draw.meshObject.GetComponent<MeshRenderer>();
+        var mesh = draw.mf.sharedMesh;
+        var material = renderer.sharedMaterial;
+        Assert.IsTrue(mesh && material);
+        // Destroy is deferred until the end of the frame. Verify the owner
+        // has released both assets synchronously before that point.
+        draw.SendMessage("OnDestroy");
+        Assert.IsNull(draw.mf.sharedMesh);
+        Assert.AreNotSame(material, renderer.sharedMaterial);
+    }
 }
 #endif

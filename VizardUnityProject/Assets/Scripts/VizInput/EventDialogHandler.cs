@@ -69,7 +69,7 @@ public class EventDialogHandler : MonoBehaviour
     {
         if (firstUpdate)
         {
-            if (!DataManager.UseVR)
+            if (!DataManager.UseVR && gridLayerIndex < 0)
             {
                 myManager.SetPanelPosition(this.gameObject);
             }

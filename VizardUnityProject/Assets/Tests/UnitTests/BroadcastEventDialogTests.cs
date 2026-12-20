@@ -773,5 +773,39 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         Assert.AreEqual(1, count);
         Assert.AreEqual(count, manager.CurrentReplies.Count, "Must not send a second close to the simulator");
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ExistingDialogFollowsSeverityWithoutSendingAClose(bool trainer)
+    {
+        EventDialogHandler Show(string format)
+        {
+            var command = Dialog("Check");
+            command.DialogFormat = format;
+            if (trainer)
+                Advance(sync: new VizBroadcastSyncSettings { ForceTrainerSettings = true,
+                                                              CurrentEventDialogs = { command } });
+            else
+            {
+                var frame = Frame();
+                frame.VizEventDialogs.Add(command);
+                MessageList.AddLiveMessage(frame);
+                MessageList.SetNextIndex(MessageList.TimestepsTotal - 1);
+                manager.SendMessage("Update");
+            }
+            var active = manager.GetComponentsInChildren<EventDialogHandler>();
+            Assert.AreEqual(1, active.Length);
+            active[0].SendMessage("Update");
+            return active[0];
+        }
+        var original = Show("");
+        var slot = original.GetGridLayoutStartingPositionIndices();
+        var warning = Show("warning");
+        Assert.AreEqual("WARNING", warning.GetDialogType());
+        CollectionAssert.AreEqual(slot, warning.GetGridLayoutStartingPositionIndices());
+        Assert.AreEqual("CAUTION", Show("CAUTION").GetDialogType());
+        Assert.AreEqual("", Show("NONE").GetDialogType());
+        Assert.IsEmpty(manager.CurrentReplies);
+    }
 }
 #endif

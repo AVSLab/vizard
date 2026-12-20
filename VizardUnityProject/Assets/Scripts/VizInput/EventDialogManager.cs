@@ -148,8 +148,7 @@ public class EventDialogManager : MonoBehaviour
         {
             if (existingPanels.ContainsKey(dialog.EventHandlerID))
             {
-                existingPanels[dialog.EventHandlerID].GetComponent<EventDialogHandler>()
-                    .UpdateEventDialogPanel(dialog, currentMessage.CurrentTime.SimTimeElapsed);
+                UpdatePanel(existingPanels[dialog.EventHandlerID], dialog, currentMessage.CurrentTime.SimTimeElapsed);
             }
             else
             {
@@ -191,8 +190,7 @@ public class EventDialogManager : MonoBehaviour
                 if (!existingPanels.TryGetValue(id, out var existing))
                     BuildEventDialogPanel(vizEventDialogMsg, MessageList.CurrentMessage.CurrentTime.SimTimeElapsed);
                 else if (!previous.TryGetValue(id, out var last) || !last.Equals(vizEventDialogMsg))
-                    existing.GetComponent<EventDialogHandler>().UpdateEventDialogPanel(vizEventDialogMsg,
-                        MessageList.CurrentMessage.CurrentTime.SimTimeElapsed);
+                    UpdatePanel(existing, vizEventDialogMsg, MessageList.CurrentMessage.CurrentTime.SimTimeElapsed);
 
                 if (!existingPanels.TryGetValue(vizEventDialogMsg.EventHandlerID, out var panel)) continue;
                 var handler = panel.GetComponent<EventDialogHandler>();
@@ -232,6 +230,38 @@ public class EventDialogManager : MonoBehaviour
         }
     }
 
+    private static string PanelFormat(VizEventDialog dialog) =>
+        string.Equals(dialog.DialogFormat, "NONE", System.StringComparison.OrdinalIgnoreCase)
+            ? "" : dialog.DialogFormat.ToUpperInvariant();
+
+    private void UpdatePanel(GameObject panel, VizEventDialog dialog, double time)
+    {
+        var old = panel.GetComponent<EventDialogHandler>();
+        if (dialog.DurationOfDisplay == -1 || old.GetDialogType() == PanelFormat(dialog))
+        {
+            old.UpdateEventDialogPanel(dialog, time);
+            return;
+        }
+
+        // Each severity has its own prefab. Retire the old controls without
+        // emitting a close reply or carrying over a pending confirmation.
+        var slot = old.GetGridLayoutStartingPositionIndices();
+        var position = old.eventDialogPanel.GetComponent<RectTransform>().anchoredPosition;
+        bool minimized = !old.eventDialogPanel.activeSelf && !old.confirmationPanel.activeSelf;
+        RetirePanel(dialog.EventHandlerID);
+        BuildEventDialogPanel(dialog, time);
+        var replacement = existingPanels[dialog.EventHandlerID].GetComponent<EventDialogHandler>();
+        if (slot[1] >= 0)
+        {
+            panelInGridPosition[slot[1]][slot[0]] = 1;
+            replacement.SetGridLayoutStartingPositionIndices(slot[0], slot[1]);
+            replacement.eventDialogPanel.GetComponent<RectTransform>().anchoredPosition = position;
+            replacement.confirmationPanel.GetComponent<RectTransform>().anchoredPosition = position;
+        }
+        if (minimized && !dialog.ForceEventDialogMaximize && dialog.HideOnSelection != -100)
+            replacement.ApplyPanelVisibility(false);
+    }
+
     private void BuildEventDialogPanel(VizEventDialog dialogMsg, double simTimeAtDialogMsg)
     {
         string prefabPathToUse = "Prefabs/GUIPanels/EventDialogParent";
@@ -241,11 +271,8 @@ public class EventDialogManager : MonoBehaviour
             prefabPathToUse = "Prefabs/VR/VizardVR_EventDialogParent";
         }
 
-        string formatToUse = dialogMsg.DialogFormat.ToUpper(); //double check that it's all upper case
-        if ((formatToUse != "") && (formatToUse != "NONE")) //Think "NONE" is hardcoded into vizInterface as the default
-        {
-            prefabPathToUse += formatToUse;
-        }
+        string formatToUse = PanelFormat(dialogMsg);
+        prefabPathToUse += formatToUse;
 
         GameObject newPanel;
 
@@ -258,7 +285,7 @@ public class EventDialogManager : MonoBehaviour
         {
             VizardGUISettings.UpdateErrorMessages(
                 $"{dialogMsg.EventHandlerID} EventDialog requested format: {dialogMsg.DialogFormat}. This panel format is not supported.");
-            VizardGUISettings.ConsoleLog.SetActive(true);
+            if (VizardGUISettings.ConsoleLog) VizardGUISettings.ConsoleLog.SetActive(true);
             formatToUse = "";
             if (DataManager.UseVR)
             {

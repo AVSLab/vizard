@@ -113,7 +113,9 @@ public class QuadMapMethods : MonoBehaviour
 
             name = "QuadMap" + quadMapID;
             InitializeLocationMarker();
+            currentAppliedMsgIndex = msgIndex;
             SetLabel(myMapMsg.Label);
+            if (myMapMsg.IsHidden) ApplyQuadMapSettings(myMapMsg);
 
             return true;
         }

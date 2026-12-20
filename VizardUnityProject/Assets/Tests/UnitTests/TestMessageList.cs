@@ -253,5 +253,39 @@ public class TestMessageList : PlaybackTestFixture
             UnityEngine.Object.DestroyImmediate(go);
         }
     }
+
+    [TestCase(1000)]
+    [TestCase(FullBufferSize)]
+    public void ExportIncludesOverlayUpdatesBeforeThePlaybackWindow(long capacity)
+    {
+        string source = Path.GetTempFileName();
+        string saved = null;
+        try
+        {
+            using (var file = File.Create(source))
+            {
+                for (int i = 0; i < 200; i++)
+                {
+                    var sample = new VizMessage { CurrentTime = new VizMessage.Types.TimeStamp { FrameNumber = i + 1 } };
+                    if (i == 0) sample.Settings = new VizMessage.Types.VizSettingsPb();
+                    if (i == 0 || i == 120 || i == 180)
+                        sample.QuadMaps.Add(new VizMessage.Types.QuadMap { ID = i + 1, ParentBodyName = "Earth",
+                            Vertices = { 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0 }, Color = { 1, 2, 3 } }); // [m]
+                    Google.Protobuf.MessageExtensions.WriteDelimitedTo(sample, file);
+                }
+            }
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(source, capacity));
+            saved = MessageList.SaveMessageSubset($"subset-{System.Guid.NewGuid():N}.bin", 150, 151);
+            using var stream = File.OpenRead(saved);
+            var first = VizMessage.Parser.ParseDelimitedFrom(stream);
+            CollectionAssert.AreEquivalent(new[] { 1, 121 }, System.Linq.Enumerable.Select(first.QuadMaps, map => map.ID));
+            Assert.IsEmpty(VizMessage.Parser.ParseDelimitedFrom(stream).QuadMaps);
+        }
+        finally
+        {
+            if (saved != null) File.Delete(saved);
+            File.Delete(source);
+        }
+    }
 }
 #endif

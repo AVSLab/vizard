@@ -218,7 +218,7 @@ public static class MessageList
         
         int expired = messageIndex - HeadlessHistoryLength;
         if (RollingHeadless && expired >= 0 && messages.TryRemove(expired, out var sample))
-            evictedOverlays.Apply(expired, sample, false);
+            evictedOverlays.Apply(expired, sample);
     }
 
     // Keep only the last effective definition per object outside the rolling
@@ -234,9 +234,8 @@ public static class MessageList
             stations.Clear();
         }
 
-        internal void Apply(int index, VizMessage sample, bool restart)
+        internal void Apply(int index, VizMessage sample)
         {
-            if (restart) Clear();
             foreach (var update in sample.QuadMaps)
             {
                 var map = update;
@@ -282,6 +281,17 @@ public static class MessageList
                     (result ??= new VizMessage()).Locations.Add(entry.station);
             return result;
         }
+    }
+
+    // File-backed samples may not be resident at export time. Retain offsets
+    // only for packets containing overlay commands, never their vertex arrays.
+    private static readonly List<(int index, long offset)> overlayOffsets = new();
+
+    private static void IndexFileSample(VizMessage message, long offset)
+    {
+        if (message.QuadMaps.Count != 0 || message.Locations.Count != 0)
+            overlayOffsets.Add((timestepsTotal, offset));
+        RecordPlaybackSettings(timestepsTotal, message);
     }
 
     private static readonly OverlayState evictedOverlays = new();
@@ -614,6 +624,7 @@ public static class MessageList
                             messageFilePositions.Add(msgFile.Position);
                         }
 
+                        long offset = msgFile.Position;
                         VizMessage message = VizMessage.Parser.ParseDelimitedFrom(msgFile);
                         messageReadAttempt++;
                         
@@ -637,7 +648,7 @@ public static class MessageList
                                         firstMsg = false;
                                 }
 
-                                RecordPlaybackSettings(timestepsTotal, message);
+                                IndexFileSample(message, offset);
                                 AddMessage(timestepsTotal, message);
                                 bufferEndIndex = timestepsTotal;
 
@@ -647,7 +658,7 @@ public static class MessageList
                                 Debug.Log($"Message {messageReadAttempt} was empty.");
                             }
                         }else{
-                            RecordPlaybackSettings(timestepsTotal, message);
+                            IndexFileSample(message, offset);
                             if (msgFile.Position < bufferLimit)
                             {
                                 AddMessage(timestepsTotal, message);
@@ -799,6 +810,7 @@ public static class MessageList
             liveCameraSettings.Clear();
             cameraHistory.Clear();
             evictedOverlays.Clear();
+            overlayOffsets.Clear();
             epochHistory.Clear();
             sceneHistory.Clear();
             restartSetups.Clear();
@@ -932,6 +944,42 @@ public static class MessageList
         }
     }
 
+    private static VizMessage OverlaySnapshot(int index, VizMessage source)
+    {
+        var state = new OverlayState();
+        int start = 0;
+        foreach (int boundary in runStarts)
+        {
+            if (boundary > index) break;
+            start = boundary;
+        }
+        if (filepath != null && !DataManager.IsLiveSim && messages.Count < timestepsTotal)
+        {
+            if (overlayOffsets.Count == 0) return null;
+            using var input = File.OpenRead(filepath);
+            foreach (var entry in overlayOffsets)
+            {
+                if (entry.index >= index) break;
+                if (entry.index < start) continue;
+                input.Position = entry.offset;
+                state.Apply(entry.index, VizMessage.Parser.ParseDelimitedFrom(input));
+            }
+        }
+        else
+        {
+            if (RollingHeadless && start < FirstMessageIndexOfPlottedMessages)
+            {
+                var prior = evictedOverlays.Since(0, index - 1);
+                if (prior != null) state.Apply(0, prior);
+                start = FirstMessageIndexOfPlottedMessages;
+            }
+            for (int i = start; i < index; ++i)
+                state.Apply(i, messages[i]);
+        }
+        state.Apply(index, source);
+        return state.Since(0, index);
+    }
+
     internal static VizMessage MessageForRecording(int index, int start, VizMessage source = null)
     {
         lock (liveHistoryLock)
@@ -975,6 +1023,18 @@ public static class MessageList
                 var setup = restartSetups.At(index) ?? firstMessage;
                 RestoreBodyMetadata(output, setup);
                 RestoreDeviceSetup(output, setup);
+            }
+            if (index == start && index > 0 && !IsRunStart(index))
+            {
+                var snapshot = OverlaySnapshot(index, source);
+                if (snapshot != null)
+                {
+                    if (output == source) output = source.Clone();
+                    output.QuadMaps.Clear();
+                    output.Locations.Clear();
+                    foreach (var map in snapshot.QuadMaps) output.QuadMaps.Add(map.Clone());
+                    foreach (var station in snapshot.Locations) output.Locations.Add(station.Clone());
+                }
             }
             return atBoundary ? WithBoundaryColors(index, output) : output;
         }
@@ -1396,6 +1456,7 @@ public static class MessageList
         VisibleHistoryUpdateCount = 0;
         cameraHistory.Clear();
         evictedOverlays.Clear();
+        overlayOffsets.Clear();
         epochHistory.Clear();
         sceneHistory.Clear();
         restartSetups.Clear();

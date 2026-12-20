@@ -1351,5 +1351,52 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         }
         finally { Object.DestroyImmediate(go); }
     }
+
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void TrimmedRecordingKeepsEffectiveOverlayDefinitions(bool rolling, bool restart)
+    {
+        var old = (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit);
+        try
+        {
+            DataManager.InNoDisplayMode = rolling;
+            DataManager.SaveMsgFileOnQuit = false;
+            var initial = Frame(1);
+            initial.Locations.Add(new Types.Location { StationName = "A", ParentBodyName = "sat0", RGPP = { 1, 2, 3 } });
+            initial.QuadMaps.Add(new Types.QuadMap { ID = 3, ParentBodyName = "sat0", Color = { 1, 2, 3 },
+                Vertices = { 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0 } }); // [m]
+            MessageList.AddLiveMessage(initial);
+            int first = rolling ? 22 : 3;
+            for (int i = 1; i < first + (rolling ? 20 : 1); i++)
+            {
+                var sample = Frame(1);
+                if (!restart || i != 2)
+                {
+                    sample.Settings = null;
+                    sample.CurrentTime.FrameNumber = i + 1;
+                }
+                if (i == 1)
+                {
+                    sample.QuadMaps.Add(new Types.QuadMap { ID = 3, Label = "Updated" });
+                    sample.QuadMaps.Add(new Types.QuadMap { ID = 4, ParentBodyName = "sat0",
+                        Vertices = { initial.QuadMaps[0].Vertices }, Color = { 3, 2, 1 } });
+                }
+                if (i == first && !restart) sample.QuadMaps.Add(new Types.QuadMap { ID = 3, IsHidden = true });
+                MessageList.AddLiveMessage(sample);
+            }
+            var saved = MessageList.MessageForRecording(first, first);
+            Assert.AreEqual(restart ? 0 : 1, saved.Locations.Count);
+            Assert.AreEqual(restart ? 0 : 2, saved.QuadMaps.Count);
+            if (restart) return;
+            var map = System.Linq.Enumerable.Single(saved.QuadMaps, x => x.ID == 3);
+            Assert.IsTrue(map.IsHidden);
+            Assert.AreEqual("Updated", map.Label);
+            Assert.AreEqual(initial.QuadMaps[0].Vertices, map.Vertices);
+            Assert.IsEmpty(MessageList.GetMessageAtIndex(first).QuadMaps[0].Vertices);
+            Assert.IsFalse(initial.QuadMaps[0].IsHidden);
+        }
+        finally { (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit) = old; }
+    }
 }
 #endif

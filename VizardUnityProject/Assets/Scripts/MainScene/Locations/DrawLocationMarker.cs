@@ -97,6 +97,7 @@ public class DrawLocationMarker : MonoBehaviour
                 fullLocationMethods = fullLocation.GetComponent<FullLocationMethods>();
                 fullLocationMethods.InitializeFullLocation(myMsg, (float) parentBodyRadius, parentBodyIsSpacecraft,myMarker.GetComponent<Renderer>().material.color);
             }
+            if (myMsg.IsHidden) ApplyLocationSettings(myMsg);
             return true;
         }
 

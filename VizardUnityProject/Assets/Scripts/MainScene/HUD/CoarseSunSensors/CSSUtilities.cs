@@ -217,7 +217,8 @@ public class CSSUtilities : MonoBehaviour
 	{
 		foreach (var t in MessageList.FirstMessage.Spacecraft[spacecraftIndex].CSS)
 		{
-			Vector3 cssPosition = OrbitVectorMath.ReturnVector3(t.Position.ToArray());
+			if (!HudGeometry.ValidMount(t.Position, t.NormalVector)) continue;
+			Vector3 cssPosition = new Vector3((float)t.Position[0], (float)t.Position[1], (float)t.Position[2]);
 			if (cssPosition !=Vector3.zero){
 				return false;
 			}

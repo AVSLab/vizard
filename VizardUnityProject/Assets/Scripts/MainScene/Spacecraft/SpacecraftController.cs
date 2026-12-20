@@ -409,6 +409,16 @@ public class SpacecraftController : MonoBehaviour {
         }
     }
 
+    // An old recording or a late broadcast setup can lack a device mount.
+    // Leave the telemetry indices unchanged for the other devices and panels.
+    private bool SkipInvalidMount(bool valid, string device, int index)
+    {
+        if (valid) return false;
+        VizardGUISettings.UpdateErrorMessages(
+            $"Skipping {device} {index} on {spacecraftName} because its mount geometry is invalid.");
+        return true;
+    }
+
     private void AddActuators(){
         if (MessageList.FirstMessage.Spacecraft[spacecraftIndex].ReactionWheels.Count > 0)
         {
@@ -447,6 +457,8 @@ public class SpacecraftController : MonoBehaviour {
             HUDcontainers[HUDtype] = reactionWheelGroup;
             
             for (int i = 0; i < wheelCount; i++) {
+                var mount = MessageList.FirstMessage.Spacecraft[spacecraftIndex].ReactionWheels[i];
+                if (SkipInvalidMount(HudGeometry.ValidDirection(mount.SpinAxisVector), "reaction wheel", i)) continue;
                 GameObject rwHUDUnit = Instantiate(Resources.Load("Prefabs/SpacecraftHUD/ReactionWheelHUD")as GameObject, reactionWheelGroup.transform, true);
                 rwHUDUnit.GetComponent<ReactionWheelHUDMethods>().InitializeReactionWheelHUDUnit(spacecraftIndex, i, meshDimension);
                 rwHUDUnit.name = "ReactionWheelHUD_" + i;
@@ -460,6 +472,7 @@ public class SpacecraftController : MonoBehaviour {
                     rwLabel.SetActive(false);
                 }
             }
+            if (reactionWheelGroup.transform.childCount == 0) return;
             reactionWheelGroup.transform.localScale = new Vector3 (1f, 1f, 1f);
             reactionWheelGroup.SetActive(HUDon);
             VizardGUISettings.PanelViewMgr.AddHUDToggle (spacecraftName, "Reaction Wheels", "HUD", reactionWheelGroup, true, HUDon, parentSpacecraftName);
@@ -501,16 +514,16 @@ public class SpacecraftController : MonoBehaviour {
 				
             float particleScaleFactor = 0.05f;
             
-            GameObject thrusterGroupContainer = new GameObject();
-            thrusterGroupContainer.transform.SetParent(allThrustersContainer.transform);
-
-            bool setGroupValues = false;
+            GameObject thrusterGroupContainer = null;
             foreach (int i in thrusterGroup)
             {
                 float geomScaleFactor = 0.002f;
-                if (setGroupValues == false)
+                var setup = MessageList.FirstMessage.Spacecraft[spacecraftIndex].Thrusters[i];
+                if (SkipInvalidMount(HudGeometry.ValidMount(setup.Position, setup.ThrustVector), "thruster", i)) continue;
+                if (!thrusterGroupContainer)
                 {
-                    var setup = MessageList.FirstMessage.Spacecraft[spacecraftIndex].Thrusters[i];
+                    thrusterGroupContainer = new GameObject();
+                    thrusterGroupContainer.transform.SetParent(allThrustersContainer.transform);
                     currentMaxThrust = setup.MaxThrust;
                     var currentThrusterTag = setup.ThrusterTag;
                     if ((currentThrusterTag == null) || (currentThrusterTag == ""))
@@ -521,8 +534,6 @@ public class SpacecraftController : MonoBehaviour {
                     {
                         thrusterGroupContainer.name = $"Thruster Group {currentThrusterTag}:{currentMaxThrust}";
                     }
-
-                    setGroupValues = true;
                 }
 
                 GameObject thrusterHUDUnit =
@@ -550,9 +561,10 @@ public class SpacecraftController : MonoBehaviour {
                 }
             }
 
-            thrusterGroupContainer.transform.localScale = new Vector3(1f, 1f, 1f);
+            if (thrusterGroupContainer) thrusterGroupContainer.transform.localScale = Vector3.one;
         }
 
+        if (allThrustersContainer.transform.childCount == 0) return;
         allThrustersContainer.transform.localScale = new Vector3(1f, 1f, 1f);
         //thrusters HUD is on by default,
         allThrustersContainer.SetActive(HUDon);
@@ -741,6 +753,8 @@ public class SpacecraftController : MonoBehaviour {
             bool allCSSPositionsZeroed = CSSUtilities.CheckAllCSSPositionsZero(spacecraftIndex);
 
             for (int i = 0; i < cssCount; i++){
+                var mount = MessageList.FirstMessage.Spacecraft[spacecraftIndex].CSS[i];
+                if (SkipInvalidMount(HudGeometry.ValidMount(mount.Position, mount.NormalVector), "sun sensor", i)) continue;
                 GameObject cssHUDUnit = Instantiate(Resources.Load("Prefabs/SpacecraftHUD/CoarseSunSensorHUD")as GameObject, cssGroup.transform, true);
                 cssHUDUnit.GetComponent<CSSHUDMethods>().InitializeCSSHUDUnit(spacecraftIndex, i, meshDimension, boresightOn, coverageOn, allCSSPositionsZeroed);
                 cssHUDUnit.name = "CSS_HUD_"+i;
@@ -755,6 +769,7 @@ public class SpacecraftController : MonoBehaviour {
                 }
             }
 	
+            if (cssGroup.transform.childCount == 0) return;
             VizardGUISettings.PanelViewMgr.AddHUDToggle(spacecraftName, "Coarse Sun Sensors", "Coverage", cssGroup, false, coverageOn, parentSpacecraftName);
             VizardGUISettings.PanelViewMgr.AddHUDToggle(spacecraftName, "Coarse Sun Sensors", "Boresight", cssGroup, false, boresightOn, parentSpacecraftName);
         }
@@ -821,12 +836,15 @@ public class SpacecraftController : MonoBehaviour {
 
             for (int i = 0; i < txCount; i++){
                 //VizProtobufferMessage.VizMessage.Types.Transceiver txMsg = TransceiverUtilities.getTransceiverMsg(spacecraftIndex,i);
+                var mount = MessageList.FirstMessage.Spacecraft[spacecraftIndex].Transceivers[i];
+                if (SkipInvalidMount(HudGeometry.ValidMount(mount.Position, mount.NormalVector), "transceiver", i)) continue;
                 GameObject txHUDUnit = Instantiate(Resources.Load("Prefabs/SpacecraftHUD/TransceiverHUD")as GameObject, txGroup.transform, true);
                 GameObject txLabel = txHUDUnit.GetComponent<TransceiverHUDMethods>().InitializeTransceiverHUDUnit(spacecraftIndex, spacecraftName, i, meshDimension, frustumOn,labelsOn);
 
                 RegisterLabel(txLabel);
             }
 
+            if (txGroup.transform.childCount == 0) return;
             VizardGUISettings.PanelViewMgr.AddHUDToggle(spacecraftName, "Transceivers", "Comm", txGroup, false, true, parentSpacecraftName);
             VizardGUISettings.PanelViewMgr.AddHUDToggle(spacecraftName, "Transceivers", "Frustum", txGroup, false, frustumOn, parentSpacecraftName);
         }
@@ -839,6 +857,7 @@ public class SpacecraftController : MonoBehaviour {
         if (lightCount>0){
             for (int i = 0; i < lightCount; i++){
                 VizProtobufferMessage.VizMessage.Types.Light lightMsg = scMsg.Lights[i];
+                if (SkipInvalidMount(HudGeometry.ValidMount(lightMsg.Position, lightMsg.NormalVector), "light", i)) continue;
                 lightsPanel.AddLightFromMessage(lightMsg, this.gameObject, spacecraftIndex, i);
             }
         }

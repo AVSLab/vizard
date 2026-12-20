@@ -948,6 +948,60 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         Assert.AreEqual(3, target.hillFrameAxes.Count);
     }
 
+    [TestCase("reaction wheel", "AddActuators")]
+    [TestCase("thruster", "AddActuators")]
+    [TestCase("sun sensor", "AddInstruments")]
+    [TestCase("transceiver", "AddInstruments")]
+    [TestCase("light", "AddLights")]
+    public void IncompleteRecordedMountSkipsOnlyTheInvalidHud(string kind, string method)
+    {
+        var sc = MessageList.FirstMessage.Spacecraft[0];
+        switch (kind)
+        {
+            case "reaction wheel":
+                sc.ReactionWheels.Add(new VizMessage.Types.ReactionWheel { SpinAxisVector = { 1, 0 } });
+                break;
+            case "thruster":
+                sc.Thrusters.Add(new VizMessage.Types.Thruster { Position = { 1, 0 }, ThrustVector = { 0, 1, 0 } });
+                break;
+            case "sun sensor":
+                sc.CSS.Add(new VizMessage.Types.CoarseSunSensor { Position = { 1, 0 }, NormalVector = { 0, 1, 0 } });
+                break;
+            case "transceiver":
+                sc.Transceivers.Add(new VizMessage.Types.Transceiver { Position = { 1, 0, 0 }, NormalVector = { 0, 1 } });
+                break;
+            case "light":
+                sc.Lights.Add(new VizMessage.Types.Light { Position = { 1, 0 }, NormalVector = { 0, 1, 0 } });
+                break;
+        }
+        var previous = Settings.ConsoleMsgText;
+        var previousPanel = Settings.PanelViewMgr;
+        try
+        {
+            if (kind == "light")
+            {
+                var holder = new GameObject("Lights");
+                holder.transform.SetParent(root.transform);
+                holder.SetActive(false);
+                Settings.PanelViewMgr = holder.AddComponent<PanelViewManager>();
+                Settings.PanelViewMgr.lightPanel = holder.AddComponent<LightPanelMethods>().gameObject;
+            }
+            var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            typeof(SpacecraftController).GetMethod(method, flags).Invoke(target, null);
+            StringAssert.Contains(kind, Settings.ConsoleMsgText);
+            Assert.AreEqual(0, target.GetComponentsInChildren<CSSHUDMethods>(true).Length);
+            Assert.AreEqual(0, target.GetComponentsInChildren<ReactionWheelHUDMethods>(true).Length);
+            Assert.AreEqual(0, target.GetComponentsInChildren<ThrusterHUDMethods>(true).Length);
+            Assert.AreEqual(0, target.GetComponentsInChildren<TransceiverHUDMethods>(true).Length);
+            Assert.AreEqual(0, target.GetComponentsInChildren<LightHUDMethods>(true).Length);
+        }
+        finally
+        {
+            Settings.ConsoleMsgText = previous;
+            Settings.PanelViewMgr = previousPanel;
+        }
+    }
+
     private EllipsoidHUDMethods CreateGridTestHud(int grid)
     {
         MessageList.CurrentMessage.Spacecraft[0].Ellipsoids.Add(new VizMessage.Types.Ellipsoid

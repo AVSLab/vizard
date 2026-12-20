@@ -902,6 +902,75 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         Assert.AreEqual(3, target.hillFrameAxes.Count);
     }
 
+    private EllipsoidHUDMethods CreateGridTestHud(int grid)
+    {
+        MessageList.CurrentMessage.Spacecraft[0].Ellipsoids.Add(new VizMessage.Types.Ellipsoid
+        {
+            UseBodyFrame = 1, IsOn = 1, ShowGridLines = grid,
+            SemiMajorAxes = { 1, 2, 3 }, Color = { 255, 0, 0 }
+        });
+        var hud = Object.Instantiate(Resources.Load<EllipsoidHUDMethods>(
+            "Prefabs/SpacecraftHUD/EllipsoidHUD"), target.transform);
+        hud.InitializeEllipsoid(0, target.gameObject, 0, grid);
+        hud.SendMessage("Update");
+        return hud;
+    }
+
+    private static void CheckEllipsoidSurfaces(EllipsoidHUDMethods hud, bool grid, Color tint)
+    {
+        var expected = Resources.Load<Material>("Materials/Spacecraft_HUD/" +
+            (grid ? "EllipsoidMatWithGrid" : "EllipsoidMat"));
+        var properties = new MaterialPropertyBlock();
+        foreach (var face in new[] { hud.myEllipsoid, hud.myEllipsoidInner })
+        {
+            var surface = face.GetComponent<Renderer>();
+            Assert.AreSame(expected.GetTexture("_BumpMap"), surface.sharedMaterial.GetTexture("_BumpMap"),
+                face.name);
+            surface.GetPropertyBlock(properties);
+            Assert.AreEqual(tint, properties.isEmpty ? surface.sharedMaterial.color : properties.GetColor("_Color"),
+                face.name);
+        }
+    }
+
+    [TestCase(-1, 1)]
+    [TestCase(1, -1)]
+    [TestCase(1, 0)]
+    public void EllipsoidGridFollowsFramesAndRewind(int initial, int updated)
+    {
+        var hud = CreateGridTestHud(initial);
+        var original = hud.myEllipsoid.GetComponent<Renderer>().sharedMaterial;
+        var next = MessageList.CurrentMessage.Clone();
+        var shape = next.Spacecraft[0].Ellipsoids[0];
+        shape.ShowGridLines = updated;
+        shape.Color.Clear();
+        shape.Color.Add(new[] { 0, 255, 0, 51 });
+        MessageList.AddLiveMessage(next);
+        foreach (int frame in new[] { 1, 0, 1, 0 })
+        {
+            MessageList.CurrentIndex = frame;
+            hud.SendMessage("Update");
+            CheckEllipsoidSurfaces(hud, (frame == 0 ? initial : updated) == 1,
+                frame == 0 ? new Color(1, 0, 0, 0.6f) : new Color(0, 1, 0, 0.2f));
+            if (frame == 0) Assert.AreSame(original, hud.myEllipsoid.GetComponent<Renderer>().sharedMaterial);
+        }
+    }
+
+    [Test]
+    public void EllipsoidGridRefreshesAfterSpriteModeWithoutLosingTint()
+    {
+        var hud = CreateGridTestHud(0);
+        hud.ConfigureHUDForSpriteMode(true);
+        var shape = MessageList.CurrentMessage.Spacecraft[0].Ellipsoids[0];
+        shape.ShowGridLines = 1;
+        shape.Color.Clear();
+        hud.SendMessage("Update");
+        Assert.IsFalse(hud.myEllipsoid.activeSelf);
+        hud.ConfigureHUDForSpriteMode(false);
+        hud.SendMessage("Update");
+        Assert.IsTrue(hud.myEllipsoid.activeSelf);
+        CheckEllipsoidSurfaces(hud, true, new Color(1, 0, 0, 0.6f));
+    }
+
     private void SetUpOverlayCanvas()
     {
         var canvas = new GameObject("Canvas", typeof(RectTransform));

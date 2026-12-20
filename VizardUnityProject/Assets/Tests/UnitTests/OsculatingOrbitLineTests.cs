@@ -1329,5 +1329,57 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
             "The polar deputy has the same true anomaly as the equatorial chief");
     }
 
+
+    [Test]
+    public void OsculatingLineColorRewindsToConfiguredDefault()
+    {
+        AddFrame();
+        Draw(View.Planet);
+        var saved = future.startColor;
+        AddFrame();
+        MessageList.CurrentMessage.Spacecraft[0].OscOrbitLineColor.Add(new[] { 255, 0, 0, 255 });
+        Draw(View.Planet);
+        Assert.AreNotEqual(saved, future.startColor);
+        MessageList.SetNextIndex(0);
+        Draw(View.Planet);
+        Assert.AreEqual(saved, future.startColor);
+        MessageList.SetNextIndex(1);
+        Draw(View.Planet);
+        Assert.AreEqual(0f, future.startColor.g);
+    }
+
+    [TestCase(0)]
+    [TestCase(1)]
+    public void OsculatingLineColorSupportsExplicitBlackWithoutResampling(int red)
+    {
+        AddFrame();
+        Draw(View.Planet);
+        var rgba = MessageList.CurrentMessage.Spacecraft[0].OscOrbitLineColor;
+        rgba.Add(new[] { 255, 0, 0, 255 });
+        Draw(View.Planet);
+        rgba[0] = red;
+        AssertProfilerSamples("Vizard.RedrawOsculatingOrbit", 0, updateOrbit);
+        Assert.AreEqual(red / 255f, future.startColor.r, 1e-6f);
+        Assert.Zero(future.startColor.g);
+        Assert.Zero(future.startColor.b);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void OsculatingLineColorRestoresDefaultWhenSettingIsCleared(bool sentinel)
+    {
+        AddFrame();
+        var plotter = orbit.osculatingOrbitLinePlotter;
+        plotter.lineColor = Color.cyan;
+        var rgba = MessageList.CurrentMessage.Spacecraft[0].OscOrbitLineColor;
+        rgba.Add(new[] { 255, 0, 0 });
+        Draw(View.Planet);
+        Assert.Zero(future.startColor.g);
+        rgba.Clear();
+        if (sentinel) rgba.Add(new[] { -1, 0, 0 });
+        Draw(View.Planet);
+        Assert.AreEqual(1f, future.startColor.g);
+        Assert.AreEqual(1f, future.startColor.b);
+    }
 }
 #endif

@@ -60,6 +60,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 	private double3[] relativeOffsets = System.Array.Empty<double3>(); // [km]
 	private int lastSplit;
 	private Color lastColor;
+	private Color? defaultLineColor;
 	private bool lastUseRenderer;
 
 	// All deputies draw on the main thread and share one chief and sampling range.
@@ -186,11 +187,10 @@ public class OsculatingOrbitLine : MonoBehaviour
 			SetOrbitLineVisibility();
 			if (isSpacecraft)
 			{
-				Color newLineColor = SpacecraftStateUtilities.GetOscOrbitColor(bodyIndex);
-				if (newLineColor != Color.black)
-				{
-					osculatingOrbitLinePlotter.lineColor = newLineColor;
-				}
+				// Remember the configured color before the first sample can override it.
+				defaultLineColor ??= osculatingOrbitLinePlotter.lineColor;
+				osculatingOrbitLinePlotter.lineColor =
+					SpacecraftStateUtilities.GetOscOrbitColor(bodyIndex, defaultLineColor.Value);
 			}
 		}
 

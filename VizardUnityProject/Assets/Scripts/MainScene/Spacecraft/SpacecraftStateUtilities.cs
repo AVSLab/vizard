@@ -192,26 +192,13 @@ public static class SpacecraftStateUtilities{
         chiefHistoryKey = key;
     }
 
-    public static Color GetOscOrbitColor(int scIndex)
+    public static Color GetOscOrbitColor(int scIndex) => GetOscOrbitColor(scIndex, Color.black);
+
+    internal static Color GetOscOrbitColor(int scIndex, Color fallback)
     {
-        Color lineColor= Color.black;
-        int colorCount = MessageList.CurrentMessage.Spacecraft[scIndex].OscOrbitLineColor.Count;
-        if (colorCount >= 3)
-        {
-            if (MessageList.CurrentMessage.Spacecraft[scIndex].OscOrbitLineColor[0] >= 0)
-            {
-                lineColor = new Color(
-                    MessageList.CurrentMessage.Spacecraft[scIndex].OscOrbitLineColor[0] / 255f,
-                    MessageList.CurrentMessage.Spacecraft[scIndex].OscOrbitLineColor[1] / 255f,
-                    MessageList.CurrentMessage.Spacecraft[scIndex].OscOrbitLineColor[2] / 255f, 1f);
-                if (colorCount >= 4)
-                {
-                    lineColor.a = MessageList.CurrentMessage.Spacecraft[scIndex].OscOrbitLineColor[3] / 255f;
-                }
-				
-            }
-        }
-        return lineColor;
+        var rgba = MessageList.CurrentMessage.Spacecraft[scIndex].OscOrbitLineColor;
+        if (rgba.Count < 3 || rgba[0] < 0) return fallback;
+        return new Color(rgba[0] / 255f, rgba[1] / 255f, rgba[2] / 255f, rgba.Count >= 4 ? rgba[3] / 255f : 1f);
     }
 
     public static float GetMeshDimension(int scIndex)

@@ -88,7 +88,7 @@ public class SpacecraftController : MonoBehaviour {
 
     private AsyncOperationHandle<GameObject> modelHandle;
 
-    private bool usingHillFrame;
+    private bool hasEllipsoids;
 
     private bool inNoDisplayMode;
     private bool visibilityPending;
@@ -100,10 +100,6 @@ public class SpacecraftController : MonoBehaviour {
 
     public string InitializeSpacecraft(int index, bool inTestMode = false)
     {
-        if (DataManager.UseVR)
-        {
-            usingHillFrame = true;
-        }
         spacecraftIndex = index;
         VizMessage.Types.Spacecraft myMsg = MessageList.FirstMessage.Spacecraft[index];
         parentSpacecraftName = myMsg.ParentSpacecraftName;
@@ -852,15 +848,12 @@ public class SpacecraftController : MonoBehaviour {
     {
         VizMessage myMsg = MessageList.FirstMessage;
         int eCount = myMsg.Spacecraft[spacecraftIndex].Ellipsoids.Count;
+        hasEllipsoids = eCount != 0;
         for (int i = 0; i < eCount; i++)
         {
             GameObject newEllipsoid = Instantiate(Resources.Load("Prefabs/SpacecraftHUD/EllipsoidHUD")as GameObject);
             newEllipsoid.GetComponent<EllipsoidHUDMethods>().InitializeEllipsoid(i, this.gameObject, spacecraftIndex, myMsg.Spacecraft[spacecraftIndex].Ellipsoids[i].ShowGridLines);
             VizardGUISettings.SetShellLighting(true);
-            if (myMsg.Spacecraft[spacecraftIndex].Ellipsoids[i].UseBodyFrame <= 0)
-            {
-                usingHillFrame = true;
-            }
         }
     }
 
@@ -1184,7 +1177,16 @@ public class SpacecraftController : MonoBehaviour {
 #else
         bool frameShouldBeOn = VizardGUISettings.ShowHillFrame&&(spacecraftName == MainCameraUtilities.CameraTargetName);
 #endif
-        if ((usingHillFrame)||(frameShouldBeOn))
+        // The number of ellipsoids belongs to the setup. The reference
+        // frame of each ellipsoid can change on any sample or seek.
+        bool needsAxes = DataManager.UseVR || frameShouldBeOn;
+        if (hasEllipsoids && !needsAxes)
+        {
+            var ellipsoids = MessageList.CurrentMessage.Spacecraft[spacecraftIndex].Ellipsoids;
+            for (int i = 0; !needsAxes && i < ellipsoids.Count; i++)
+                needsAxes = ellipsoids[i].UseBodyFrame != 1;
+        }
+        if (needsAxes)
         {
             UpdateFrameAxes(hill: true);
         }

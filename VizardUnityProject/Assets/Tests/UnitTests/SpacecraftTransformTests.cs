@@ -880,5 +880,26 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         Assert.AreEqual("New name", current.Label);
         Assert.IsEmpty(update.RGPP);
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void SwitchingEllipsoidFrameComputesHiddenHillAxes(bool startInBodyFrame)
+    {
+        Settings.ShowHillFrame = false;
+        var ellipsoid = new VizMessage.Types.Ellipsoid { UseBodyFrame = startInBodyFrame ? 1 : -1, IsOn = 1,
+                                                         SemiMajorAxes = { 1, 2, 3 } };
+        MessageList.FirstMessage.Spacecraft[0].Ellipsoids.Add(ellipsoid);
+        Object.Instantiate(Resources.Load<GameObject>("Prefabs/NoSunMsgLight"), root.transform);
+        target.SendMessage("AddEllipsoids");
+        var current = MessageList.CurrentMessage.Clone();
+        current.Spacecraft[0].Ellipsoids.Clear();
+        ellipsoid = ellipsoid.Clone();
+        ellipsoid.UseBodyFrame = -1;
+        current.Spacecraft[0].Ellipsoids.Add(ellipsoid);
+        MessageList.AddLiveMessage(current);
+        MessageList.SetNextIndex(1);
+        target.UpdateSpacecraft();
+        Assert.AreEqual(3, target.hillFrameAxes.Count);
+    }
 }
 #endif

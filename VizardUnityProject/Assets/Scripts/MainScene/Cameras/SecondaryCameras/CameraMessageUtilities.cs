@@ -18,6 +18,7 @@
  */
 using System.IO;
 using UnityEngine;
+using UnityEngine.Rendering.PostProcessing;
 using VizProtobufferMessage;
 /// <summary>
 /// Static class providing methods to load textures, normal maps, and the camera configuration for
@@ -29,6 +30,31 @@ public static class CameraMessageUtilities{
 	public static readonly int MaxTextureDimension = 8192; //global maximum texture size <- this is probably too big to actually be used.
 	public static readonly int DefaultCameraDepth = 24;
 	
+	// Unity's post-processing shader uses f² / (N * (focus - f) * filmHeight).
+	// Film height stays fixed when we rescale the scene. Compensate the
+	// shader's aperture parameter too, keeping the blur radius in pixels fixed.
+	internal static void ConfigureDepthOfField(DepthOfField dof, VizMessage.Types.CameraConfig config)
+	{
+		float scale = (float)CelestialBodyStateUtilities.SpacecraftLocalViewScale;
+		bool focus = config.PpFocusDistance >= 0.1; // [m]
+		bool lens = config.PpFocalLength >= 1; // [mm]
+		bool aperture = config.PpAperture >= 0.05;
+		dof.focusDistance.overrideState = focus || scale != 1;
+		dof.focusDistance.value = (focus ? (float)config.PpFocusDistance : 10f) * scale; // [Unity units]
+		dof.focalLength.overrideState = lens || scale != 1;
+		dof.focalLength.value = (lens ? (float)config.PpFocalLength : 50f) * scale; // [scaled mm]
+		dof.aperture.overrideState = aperture || scale != 1;
+		dof.aperture.value = (aperture ? (float)config.PpAperture : 5.6f) * scale;
+		dof.kernelSize.overrideState = config.PpMaxBlurSize > 0;
+		dof.kernelSize.value = config.PpMaxBlurSize switch
+		{
+			1 => KernelSize.Small,
+			3 => KernelSize.Large,
+			4 => KernelSize.VeryLarge,
+			_ => KernelSize.Medium
+		};
+	}
+
 	// A viewer focus change can rescale the scene. Keep the sensor near limit
 	// fixed in meters, independently of the configurable depth pass.
 	internal static void SetLocalColorClippingPlanes(Camera camera)

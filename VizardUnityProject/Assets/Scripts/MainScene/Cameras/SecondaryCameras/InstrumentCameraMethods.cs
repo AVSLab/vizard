@@ -334,11 +334,6 @@ public class InstrumentCameraMethods : MonoBehaviour {
 
 	private void ApplyPostProcessingSettings(VizProtobufferMessage.VizMessage.Types.CameraConfig thisConfigMessage)
 	{
-		// double ppFocusDistance = 12; // (Optional) Distance to the point of focus, minimum value of 0.1, Value of 0 to leave this option off
-		// double ppAperture = 13; //  (Optional) Ratio of the aperture (known as f-stop or f-number). The smaller the value is, the shallower the depth of field is. Valid Setting Range: 0.05 to 32. Value of 0 to leave this option off.
-		// double ppFocalLength = 14; // [mm] (Optional) Value of -1 to calculate the focal length automatically from the field-of-view value set on the camera, otherwise provide positive non-zero value in range. Valid setting range: 1mm to 300mm. Value of 0 to leave this option off.
-		// int64 ppMaxBlurSize = 15; //(Optional) Convolution kernel size of the bokeh filter, which determines the maximum radius of bokeh. It also affects the performance (the larger the kernel is, the longer the GPU time is required). Depth textures Value of 1 for Small, 2 for Medium, 3 for Large, 4 for Extra Large. Value of 0 to leave this option off.
-
 		GameObject postProcessVolumeObject = postProcessVolume
 			? postProcessVolume.gameObject : VizardGUISettings.PostProcessingMgr.GetPostProcessingVolume(cameraID);
 		if (postProcessVolumeObject != null)
@@ -352,85 +347,15 @@ public class InstrumentCameraMethods : MonoBehaviour {
 			postProcessLayer.enabled = true;
 			postProcessLayer.volumeLayer = LayerMask.GetMask(postProcessVolume.name);
 			postProcessLayer.Init(postProcessResources);
-			//dof.focusDistance.overrideState = true;
-			
-			if (thisConfigMessage.PpFocusDistance < 0.1)
-			{
-				dof.focusDistance.value = 10;
-				dof.focusDistance.overrideState = false;
-			}
-			else
-			{
-				dof.focusDistance.overrideState = true;
-				dof.focusDistance.value = (float) thisConfigMessage.PpFocusDistance;
-			}
-			
-
-			if (thisConfigMessage.PpAperture < 0.05)
-			{
-				dof.aperture.value = 5.6f;
-				dof.aperture.overrideState = false;
-			}
-			else
-			{
-				dof.aperture.overrideState = true;
-				dof.aperture.value = (float) thisConfigMessage.PpAperture;
-			}
-
-			if (thisConfigMessage.PpFocalLength < 1)
-			{
-				dof.focalLength.value = 50f;
-				dof.focalLength.overrideState = false;
-			}
-			else
-			{
-				dof.focalLength.overrideState = true;
-				dof.focalLength.value = (float) thisConfigMessage.PpFocalLength;
-			}
-
-			int blurSize = (int) thisConfigMessage.PpMaxBlurSize;
-			if (blurSize <= 0)
-			{
-				dof.kernelSize.value = KernelSize.Medium;
-				dof.kernelSize.overrideState = false;
-			}
-			else
-			{
-				dof.kernelSize.overrideState = true;
-				if (blurSize == 1)
-				{
-					dof.kernelSize.value = KernelSize.Small;
-				}
-				else if (blurSize == 3)
-				{
-					dof.kernelSize.value = KernelSize.Large;
-				}
-				else if (blurSize == 4)
-				{
-					dof.kernelSize.value = KernelSize.VeryLarge;
-				}
-				else
-				{
-					dof.kernelSize.value = KernelSize.Medium;
-				}
-			}
-			// Multiply focal distance and focal length by this value,
-			// aperture (f-stop) is ratio of focal length/lens diameter and is unitless and need not be scaled
-			dof.focalLength.value *= scLocalScaleInUse;
-			dof.focusDistance.value *= scLocalScaleInUse;
-
+			CameraMessageUtilities.ConfigureDepthOfField(dof, thisConfigMessage);
 		}
 	}
 
 	public void UpdateCameraParametersForScaleChange()
 	{
 		float scale = (float)CelestialBodyStateUtilities.SpacecraftLocalViewScale;
-		if (dof && scale != scLocalScaleInUse)
-		{
-			float ratio = scale / scLocalScaleInUse;
-			dof.focalLength.value *= ratio;
-			dof.focusDistance.value *= ratio;
-		}
+		if (dof && appliedConfig != null && scale != scLocalScaleInUse)
+			CameraMessageUtilities.ConfigureDepthOfField(dof, appliedConfig);
 		scLocalScaleInUse = scale;
 	}
 }

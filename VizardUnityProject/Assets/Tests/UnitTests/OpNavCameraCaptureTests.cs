@@ -19,6 +19,7 @@
 #if UNITY_INCLUDE_TESTS
 using NUnit.Framework;
 using TMPro;
+using UnityEngine.Rendering.PostProcessing;
 using UnityEngine;
 using VizProtobufferMessage;
 
@@ -667,6 +668,43 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
         MessageList.SetNextIndex(3);
         controller.ConfigureMainCameraToInstrumentCamera(1);
         Assert.AreEqual(expected, controller.skyboxSetter.skyboxDropdown.value);
+    }
+
+    [Test]
+    public void CameraScalePreservesPhysicalFocusAndBlur()
+    {
+        CreateCamera();
+        var scaleBefore = CelestialBodyStateUtilities.SpacecraftLocalViewScale;
+        var lens = ScriptableObject.CreateInstance<DepthOfField>();
+        try
+        {
+            const System.Reflection.BindingFlags flags =
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            void Assign(string field, Object value) =>
+                typeof(OpNavMainCameraController).GetField(field, flags).SetValue(controller, value);
+            Assign("postProcessVolume", root.AddComponent<PostProcessVolume>());
+            Assign("postProcessLayer", root.AddComponent<PostProcessLayer>());
+            Assign("depthOfField", lens);
+            var config = MessageList.CurrentMessage.Cameras[0];
+            config.PostProcessingOn = 1;
+            config.PpFocusDistance = 19; // [m]
+            config.PpFocalLength = 200; // [mm]
+            config.PpAperture = 1;
+            foreach (float scale in new[] { 1f, 4f, 100f, 1f }) // [Unity units/m]
+            {
+                CelestialBodyStateUtilities.SpacecraftLocalViewScale = scale;
+                Assert.IsTrue(controller.ConfigureMainCameraToInstrumentCamera(1));
+                Assert.AreEqual(19f * scale, lens.focusDistance.value);
+                float f = lens.focalLength.value / 1000f; // [Unity units]
+                float blur = f * f / (lens.aperture.value * (lens.focusDistance.value - f));
+                Assert.AreEqual(0.2f * 0.2f / 18.8f, blur, 1e-6f);
+            }
+        }
+        finally
+        {
+            CelestialBodyStateUtilities.SpacecraftLocalViewScale = scaleBefore;
+            Object.DestroyImmediate(lens);
+        }
     }
 }
 #endif

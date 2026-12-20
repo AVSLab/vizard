@@ -179,67 +179,7 @@ public class OpNavMainCameraController : MonoBehaviour
 
                 postProcessVolume.enabled = true;
                 postProcessLayer.enabled = true;
-
-
-                if (thisConfigMessage.PpFocusDistance < 0.1)
-                {
-                    depthOfField.focusDistance.value = 10;
-                    depthOfField.focusDistance.overrideState = false;
-                }
-                else
-                {
-                    depthOfField.focusDistance.overrideState = true;
-                    depthOfField.focusDistance.value = (float) thisConfigMessage.PpFocusDistance;
-                }
-
-                if (thisConfigMessage.PpAperture < 0.05)
-                {
-                    depthOfField.aperture.value = 5.6f;
-                    depthOfField.aperture.overrideState = false;
-                }
-                else
-                {
-                    depthOfField.aperture.overrideState = true;
-                    depthOfField.aperture.value = (float) thisConfigMessage.PpAperture;
-                }
-
-                if (thisConfigMessage.PpFocalLength < 1)
-                {
-                    depthOfField.focalLength.value = 50f;
-                    depthOfField.focalLength.overrideState = false;
-                }
-                else
-                {
-                    depthOfField.focalLength.overrideState = true;
-                    depthOfField.focalLength.value = (float) thisConfigMessage.PpFocalLength;
-                }
-
-                int blurSize = (int) thisConfigMessage.PpMaxBlurSize;
-                if (blurSize <= 0)
-                {
-                    depthOfField.kernelSize.value = KernelSize.Medium;
-                    depthOfField.kernelSize.overrideState = false;
-                }
-                else
-                {
-                    depthOfField.kernelSize.overrideState = true;
-                    if (blurSize == 1)
-                    {
-                        depthOfField.kernelSize.value = KernelSize.Small;
-                    }
-                    else if (blurSize == 3)
-                    {
-                        depthOfField.kernelSize.value = KernelSize.Large;
-                    }
-                    else if (blurSize == 4)
-                    {
-                        depthOfField.kernelSize.value = KernelSize.VeryLarge;
-                    }
-                    else
-                    {
-                        depthOfField.kernelSize.value = KernelSize.Medium;
-                    }
-                }
+                CameraMessageUtilities.ConfigureDepthOfField(depthOfField, thisConfigMessage);
             }
             else
             {

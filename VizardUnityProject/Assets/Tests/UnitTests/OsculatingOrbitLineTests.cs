@@ -1540,5 +1540,23 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         const double partial = 35; // [s]
         Assert.Less(math.distance(deputy.PositionAt(turn + partial), deputy.PositionAt(partial, turn)), 1e-6); // [km]
     }
+
+    [TestCase(0.98)]
+    [TestCase(0.9999)]
+    [TestCase(1.0)]
+    [TestCase(1.0001)]
+    [TestCase(1.01)]
+    public void SolarEscapeGeometryRecoversPeriapsis(double ecc)
+    {
+        const double r = 149597870.7;   // km
+        const double mu = 132712440018; // km^3/s^2
+        var point = new double3(r, 0, 0);
+        var velocity = new double3(0, Math.Sqrt(mu * (1 + ecc) / r), 0);
+        double[] elements = new double[10];
+        Assert.IsTrue(OrbitalMotion.TryWriteElements(mu, point, velocity, elements));
+        Assert.AreEqual(Math.Sign(1 - ecc), Math.Sign(elements[0]), "Incorrect conic branch");
+        var calculated = new OrbitalMotion.OrbitGeometry(elements).Position(elements[5]);
+        Assert.Less(math.distance(point, calculated), 0.01, "Position error at periapsis [km]");
+    }
 }
 #endif

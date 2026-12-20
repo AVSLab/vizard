@@ -56,7 +56,7 @@ public static class OrbitalMotion
 			bool nearUnity = finiteAxis && Abs(e - 1) < (periapsis > 0 ? NearUnity : OrbitVectorMath.EPS);
 			rectilinear = nearUnity && periapsis == 0;
 			periapsisOverAxis = nearUnity ? periapsis / a : 0;
-			p = nearUnity ? periapsis * (1 + e) : finiteAxis ? a * (1 - e * e) : 2 * periapsis; // [km]
+			p = periapsis > 0 ? periapsis * (1 + e) : a * (1 - e * e); // [km]
 		}
 
 		private double3 Direction(double angle, out double radius, out double sinTheta, out double cosTheta)
@@ -416,7 +416,9 @@ public static class OrbitalMotion
 		/* compute semi-major axis */
 		double a, rApoap; // [km]
 		double alpha = 2.0 / r - v * v / mu; // [1/km]
-		if(Abs(alpha) > OrbitVectorMath.EPS) {
+		// Compare the dimensionless energy residual. A fixed cutoff in 1/km
+		// incorrectly classifies heliocentric ellipses and hyperbolas as parabolic.
+		if (Abs(alpha) * r > OrbitVectorMath.EPS) {
 			/* elliptic or hyperbolic case */
 			a = 1.0 / alpha;
 			if (a < 0 && e <= 1)

@@ -241,6 +241,10 @@ public class QuadMapMethods : MonoBehaviour
             mf.sharedMesh = ownedMesh;
         }
         ownedMesh.Clear();
+        // Select the index width before assigning vertices and triangles, including on rewind.
+        var format = quadVertices.Length / 3 > ushort.MaxValue
+            ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16;
+        if (ownedMesh.indexFormat != format) ownedMesh.indexFormat = format;
         CreateVertices(quadVertices);
         CreateTris();
         CreateNormals();

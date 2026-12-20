@@ -1444,6 +1444,61 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         Assert.AreSame(deputy.transform, map.transform.parent);
     }
 
+    private static VizMessage.Types.QuadMap QuadStrip(int count)
+    {
+        var map = new VizMessage.Types.QuadMap { ID = 7, ParentBodyName = "deputy", Color = { 255, 0, 0 } };
+        for (int i = 0; i < count; i++)
+            map.Vertices.Add(new double[] { i, 0, 0, i + 1, 0, 0, i + 1, 1, 0, i, 1, 0 }); // [m]
+        return map;
+    }
+
+    private static void CheckQuadStrip(Mesh mesh, int count)
+    {
+        Assert.AreEqual(4 * count, mesh.vertexCount);
+        var indices = mesh.triangles;
+        Assert.AreEqual(12 * count, indices.Length);
+        int last = 4 * (count - 1);
+        var front = new int[6];
+        var back = new int[6];
+        System.Array.Copy(indices, 6 * (count - 1), front, 0, 6);
+        System.Array.Copy(indices, indices.Length - 6, back, 0, 6);
+        CollectionAssert.AreEqual(new[] { last, last + 2, last + 1, last, last + 3, last + 2 }, front);
+        CollectionAssert.AreEqual(new[] { last, last + 1, last + 2, last + 2, last + 3, last }, back);
+        Assert.AreEqual(count < 16384 ? UnityEngine.Rendering.IndexFormat.UInt16 :
+            UnityEngine.Rendering.IndexFormat.UInt32, mesh.indexFormat);
+    }
+
+    [TestCase(16383)]
+    [TestCase(16384)]
+    [TestCase(16385)]
+    public void QuadMapAddressesBothFacesAtIndexBoundary(int count)
+    {
+        SetUpOverlayCanvas();
+        var map = Object.Instantiate(Resources.Load<GameObject>("Prefabs/QuadMap"), root.transform)
+            .GetComponent<QuadMapMethods>();
+        Assert.IsTrue(map.InitializeQuadMap(QuadStrip(count), 0));
+        CheckQuadStrip(map.mf.sharedMesh, count);
+    }
+
+    [Test]
+    public void QuadMapReusesMeshAcrossIndexFormatChangesAndRewind()
+    {
+        var map = CreateTestMap();
+        var mesh = map.mf.sharedMesh;
+        map.UpdateQuadMapSettings(QuadStrip(16385), 1);
+        CheckQuadStrip(mesh, 16385);
+        map.UpdateQuadMapSettings(QuadStrip(2), 2);
+        CheckQuadStrip(mesh, 2);
+        MessageList.AddLiveMessage(MessageList.CurrentMessage.Clone());
+        MessageList.CurrentIndex = 1;
+        map.SendMessage("FixedUpdate");
+        Assert.AreSame(mesh, map.mf.sharedMesh);
+        CheckQuadStrip(mesh, 16385);
+        MessageList.CurrentIndex = 0;
+        map.SendMessage("FixedUpdate");
+        CheckQuadStrip(mesh, 1);
+    }
+
     [Test]
     public void MapHistorySharesGeometryAcrossMetadataChanges()
     {

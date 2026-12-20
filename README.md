@@ -50,8 +50,10 @@ You can keep Vizard open between Basilisk runs with the same scene. Keep the spa
 bodies in the same order with the same names, model keys and parent relationships. Preserve the number
 of each device and shape type on each spacecraft, along with the camera IDs and their parents.
 Keep reaction wheels in the same order with the same mounting positions, spin axes, speed limits
-and torque limits. You can change initial conditions, telemetry (including wheel speeds and torques)
-and camera parameters. Telemetry may omit cameras between setups. Each supplied camera must
+and torque limits. On each setup, keep thruster mounts, directions, tags and maximum thrust
+unchanged. Keep coarse sun sensor mounts, boresights, fields of view, group IDs and measurement
+limits unchanged as well. You can change initial conditions, camera parameters and telemetry
+such as wheel speeds, torques, thrust and sensor readings. Telemetry may omit cameras between setups. Each supplied camera must
 include a positive width and height in pixels, three position components and three orientation
 components. If a camera update is rejected, the last valid camera configuration stays active.
 

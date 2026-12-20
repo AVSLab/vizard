@@ -119,6 +119,29 @@ internal sealed class LiveSceneCompatibility
                 return $"The number of thrusters on spacecraft at index {i} changed.";
             if (expected.CSS.Count != actual.CSS.Count || expected.GenericSensors.Count != actual.GenericSensors.Count)
                 return $"The sensor counts on spacecraft at index {i} changed.";
+            if (initial)
+            {
+                // The HUD builds these mounts once. Thrust and sensor readings remain live.
+                for (int j = 0; j < expected.Thrusters.Count; j++)
+                {
+                    var thruster = expected.Thrusters[j];
+                    var incoming = actual.Thrusters[j];
+                    if (!thruster.Position.Equals(incoming.Position) ||
+                        !thruster.ThrustVector.Equals(incoming.ThrustVector) ||
+                        thruster.ThrusterTag != incoming.ThrusterTag || thruster.MaxThrust != incoming.MaxThrust)
+                        return $"Thruster {j} on spacecraft {i} changed its mount, group or limit.";
+                }
+                for (int j = 0; j < expected.CSS.Count; j++)
+                {
+                    var sensor = expected.CSS[j];
+                    var incoming = actual.CSS[j];
+                    if (!sensor.Position.Equals(incoming.Position) ||
+                        !sensor.NormalVector.Equals(incoming.NormalVector) ||
+                        sensor.FieldOfView != incoming.FieldOfView || sensor.CSSGroupID != incoming.CSSGroupID ||
+                        sensor.MinMsmt != incoming.MinMsmt || sensor.MaxMsmt != incoming.MaxMsmt)
+                        return $"Sun sensor {j} on spacecraft {i} changed its mount, group or calibration.";
+                }
+            }
             if (expected.Transceivers.Count != actual.Transceivers.Count ||
                 expected.StorageDevices.Count != actual.StorageDevices.Count || expected.Lights.Count != actual.Lights.Count)
                 return $"The transceiver, storage or light counts on spacecraft at index {i} changed.";

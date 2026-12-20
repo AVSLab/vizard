@@ -875,5 +875,45 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         }
         finally { DataManager.IsLiveSim = old; System.IO.File.Delete(path); }
     }
+
+    private static VizMessage StateFrame(int count)
+    {
+        var frame = Frame(count);
+        for (int i = 0; i < count; i++)
+        {
+            frame.Spacecraft[i].Position.Add(new[] { 7e6, 20.0 * i, 0 }); // [m]
+            frame.Spacecraft[i].Velocity.Add(new[] { 0.0, 7500, 0 }); // [m/s]
+            frame.Spacecraft[i].Rotation.Add(new[] { 0.0, 0, 0 });
+        }
+        return frame;
+    }
+
+    [TestCase("thruster")]
+    [TestCase("css")]
+    [TestCase("tag")]
+    [TestCase("sensor limit")]
+    [TestCase("readings")]
+    [TestCase("thrust only")]
+    public void ReconnectChecksThrusterAndSunSensorGeometry(string change)
+    {
+        var frame = StateFrame(1);
+        frame.CurrentTime.FrameNumber = 12;
+        frame.Spacecraft[0].Thrusters.Add(new Types.Thruster {
+            MaxThrust = 1, ThrusterTag = "main", Position = { 0, 1, 0 }, ThrustVector = { 1, 0, 0 } });
+        frame.Spacecraft[0].CSS.Add(new Types.CoarseSunSensor {
+            FieldOfView = 60, MaxMsmt = 1, NormalVector = { 1, 0, 0 }, Position = { 1, 1, 1 } });
+        CheckReply(Send(frame));
+        frame.CurrentTime.FrameNumber = 1;
+        if (change == "thruster") frame.Spacecraft[0].Thrusters[0].Position[1] = -1;
+        if (change == "css") frame.Spacecraft[0].CSS[0].FieldOfView = 120;
+        if (change == "tag") frame.Spacecraft[0].Thrusters[0].ThrusterTag = "other";
+        if (change == "sensor limit") frame.Spacecraft[0].CSS[0].MaxMsmt = 2;
+        if (change == "readings") frame.Spacecraft[0].CSS[0].CurrentMsmt = 0.5;
+        if (change == "thrust only") frame.Spacecraft[0].Thrusters[0].CurrentThrust = .2;
+        var reply = Send(frame);
+        bool accepted = change == "thrust only" || change == "readings";
+        Assert.AreEqual(accepted ? "OK" : "SCENE_MISMATCH", reply[0].ConvertToString());
+        Assert.AreEqual(accepted ? 2 : 1, MessageList.TimestepsTotal);
+    }
 }
 #endif

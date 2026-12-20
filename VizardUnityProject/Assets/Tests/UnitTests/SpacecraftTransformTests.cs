@@ -1306,5 +1306,58 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         Assert.IsNull(draw.mf.sharedMesh);
         Assert.AreNotSame(material, renderer.sharedMaterial);
     }
+
+    private void WithStation(System.Action<DrawLocationMarker, FullLocationMethods> check, double fieldOfView = 90)
+    {
+        SetUpOverlayCanvas();
+        var old = PersistentUserSettings.persistentSettingsFromLastSave;
+        Settings.UseShellLighting = true;
+        PersistentUserSettings.persistentSettingsFromLastSave =
+            new VizMessage.Types.VizSettingsPb { SpacecraftOrbitLineWidth = 1, LinesAndFramesLineWidth = 1 };
+        try
+        {
+            var manager = root.AddComponent<LocationManager>();
+            var site = manager.AddLocation(new VizMessage.Types.Location
+            {
+                StationName = "Site", ParentBodyName = "chief", RGPP = { 20, 0, 0 }, // [m]
+                GHatP = { 1, 0, 0 }, FieldOfView = fieldOfView, Range = 4 // [deg], [m]
+            }, 0, true);
+            foreach (var collider in root.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+            check(site.GetComponent<DrawLocationMarker>(), site.GetComponentInChildren<FullLocationMethods>(true));
+        }
+        finally
+        {
+            PersistentUserSettings.persistentSettingsFromLastSave = old;
+        }
+    }
+
+    [Test]
+    public void UnrelatedAntennasNeitherConfirmNorBlockAnotherLink()
+    {
+        WithStation((site, full) =>
+        {
+            var near = root.GetComponent<LocationManager>().AddLocation(new VizMessage.Types.Location
+            {
+                StationName = "Near", ParentBodyName = "chief", RGPP = { 20, 3, 0 }, // [m]
+                GHatP = { 1, 0, 0 }, FieldOfView = 90 // [deg]
+            }, 0, true);
+            foreach (var collider in near.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+            void Place(int layer, float fraction, int expected)
+            {
+                var go = new GameObject("Collider") { layer = layer };
+                go.transform.SetParent(fraction == 1 ? near.transform : root.transform, false);
+                go.transform.position = Vector3.Lerp(full.transform.position, near.transform.position, fraction);
+                go.AddComponent<SphereCollider>().radius = 0.05f; // [Unity units]
+                Physics.SyncTransforms();
+                full.SendMessage("DrawLinesToAntennaInRange");
+                Assert.AreEqual(expected, full.antennasInRangeCoords.Count);
+            }
+            full.AntennaEnteredStationRange(near);
+            Place(14, 1f, 1);
+            Place(14, 0.4f, 1);
+            Place(9, 0.6f, 0);
+            Place(14, 0.3f, 0);
+        });
+    }
 }
 #endif

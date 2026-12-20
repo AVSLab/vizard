@@ -400,28 +400,38 @@ public class FullLocationMethods : MonoBehaviour
         }
     }
 
+    private RaycastHit[] linkHits = new RaycastHit[4];
+
     private bool CheckAntennaLineOfSight(GameObject target)
     {
+        if (target == parentLocation.parentBody) return false;
         Vector3 direction = target.transform.position - transform.position;
-        float maxDistance = direction.magnitude * 1.2f;
+        int count;
+        // NonAlloc hits are unordered. A full buffer can omit the closest blocker.
+        while ((count = Physics.RaycastNonAlloc(transform.position, direction, linkHits,
+                    direction.magnitude, layerMask)) == linkHits.Length)
+            System.Array.Resize(ref linkHits, linkHits.Length * 2);
 
-        if (Physics.Raycast(transform.position, direction, out var hit, maxDistance, layerMask))
+        float receiver = float.PositiveInfinity;
+        float blocker = float.PositiveInfinity;
+        for (int i = 0; i < count; ++i)
         {
-            if ((hit.collider.gameObject.layer == 14))
+            var hit = linkHits[i];
+            var collider = hit.collider;
+            bool onTarget = collider.transform.parent == target.transform;
+            if (collider.gameObject.layer == 14)
             {
-                if (hit.collider.gameObject.transform.parent.gameObject != parentLocation.parentBody)
-                {
-                    return true;
-                }
-                return false;
+                // Other antenna triggers neither confirm nor obstruct this link.
+                if (!onTarget) continue;
             }
-            if ((entireSpacecraftIsTarget) && (hit.collider.gameObject.transform.parent.gameObject == target))
+            else if (!entireSpacecraftIsTarget || !onTarget)
             {
-                return true;
+                blocker = Mathf.Min(blocker, hit.distance);
+                continue;
             }
-            return false;
+            receiver = Mathf.Min(receiver, hit.distance);
         }
-        return false;
+        return receiver < blocker;
     }
 
     public void CleanAntennaInViewList()

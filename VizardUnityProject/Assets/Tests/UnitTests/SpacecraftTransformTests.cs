@@ -1103,5 +1103,54 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         selector.SendMessage("ChangeDropdownChoice");
         Assert.AreEqual(2, selector.bodyDropdown.value);
     }
+
+    [TestCase(1L)]
+    [TestCase(1000000L)]
+    public void BufferedSeekRestoresRunStationMode(long buffer)
+    {
+        SetUpOverlayCanvas();
+        string path = System.IO.Path.GetTempFileName();
+        var old = PersistentUserSettings.persistentSettingsFromLastSave;
+        Settings.UseShellLighting = true;
+        PersistentUserSettings.persistentSettingsFromLastSave =
+            new VizMessage.Types.VizSettingsPb { SpacecraftOrbitLineWidth = 1, LinesAndFramesLineWidth = 1 };
+        try
+        {
+            var frame = MessageList.CurrentMessage.Clone();
+            DataManager.IsLiveSim = false;
+            using (var output = System.IO.File.Create(path))
+            {
+                for (int i = 0; i < 70; i++)
+                {
+                    frame.CurrentTime.FrameNumber = i < 5 ? i + 1 : i - 4;
+                    frame.Settings =
+                        i == 0 || i == 5
+                            ? new VizMessage.Types.VizSettingsPb { UseSimpleLocationMarkers = i == 0 ? 1 : -1 }
+                            : null;
+                    frame.Locations.Clear();
+                    if (i == 5)
+                        frame.Locations.Add(new VizMessage.Types.Location { StationName = "Site",
+                                                                            ParentBodyName = "chief",
+                                                                            RGPP = { 1, 2, 3 }, GHatP = { 1, 0, 0 },
+                                                                            FieldOfView = 50 });
+                    Google.Protobuf.MessageExtensions.WriteDelimitedTo(frame, output);
+                }
+            }
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(path, buffer));
+            var manager = root.AddComponent<LocationManager>();
+            manager.ApplyThroughCurrentFrame();
+            MessageList.SetNextIndex(37, true);
+            MessageList.SetNextIndex(37, true);
+            Assert.AreEqual(5, MessageList.RunStartAt(37));
+            manager.ApplyThroughCurrentFrame();
+            Assert.IsTrue(Bodies.LocationsDictionary["Site"].isFullLocation,
+                          "Run two explicitly requests full stations.");
+        }
+        finally
+        {
+            PersistentUserSettings.persistentSettingsFromLastSave = old;
+            System.IO.File.Delete(path);
+        }
+    }
 }
 #endif

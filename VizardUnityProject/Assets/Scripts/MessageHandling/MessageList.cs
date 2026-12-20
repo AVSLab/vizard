@@ -308,6 +308,12 @@ public static class MessageList
     // Keep the last evicted boundary for scene consumers which may not run
     // until the producer has already advanced past the entire headless window.
     private static volatile int evictedRunStart;
+    internal static VizMessage OverlaySetup(int run)
+    {
+        lock (liveHistoryLock)
+            return run == 0 ? FirstMessage : restartSetups.At(run) ?? FirstMessage;
+    }
+
     internal static int OverlayRunAt(int index) =>
         index >= evictedRunStart ? Math.Max(evictedRunStart, RunStartAt(index)) : RunStartAt(index);
 

@@ -69,7 +69,7 @@ public class LocationManager : MonoBehaviour
 
         if (firstUpdate)
         {
-            var setup = MessageList.GetMessageAtIndex(activeRun) ?? MessageList.FirstMessage;
+            var setup = MessageList.OverlaySetup(activeRun);
             useFullLocations = setup.Locations.Count <= 100;
             if (setup.Settings?.UseSimpleLocationMarkers == 1) useFullLocations = false;
             if (setup.Settings?.UseSimpleLocationMarkers == -1) useFullLocations = true;

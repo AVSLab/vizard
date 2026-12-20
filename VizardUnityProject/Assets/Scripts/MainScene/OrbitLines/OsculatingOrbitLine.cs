@@ -84,13 +84,15 @@ public class OsculatingOrbitLine : MonoBehaviour
 	private readonly struct ChiefSample
 	{
 		public readonly double deltaT; // [s]
+		public readonly double wholeOrbitSeconds; // [s] separate from the residual deltaT
 		private readonly double3 position; // [km]
 		private readonly double3x3 toCurrentFrame;
 
 		public ChiefSample(double deltaT, double3 position, double3 velocity, RelativeAxes axes,
-			in double3x3 initialToInertial)
+			in double3x3 initialToInertial, double wholeOrbitSeconds = 0)
 		{
 			this.deltaT = deltaT;
+			this.wholeOrbitSeconds = wholeOrbitSeconds;
 			this.position = position;
 			// All deputies use the same rotation from this sample to the current chief orientation.
 			toCurrentFrame = axes == RelativeAxes.Inertial ? double3x3.identity :
@@ -401,12 +403,12 @@ public class OsculatingOrbitLine : MonoBehaviour
 	private void PropagateChiefOrbit(double chiefParentBodyMu, RelativeAxes axes, in double3x3 initialToInertial)
 	{
 		var chiefElem = sharedChief.elements;
-		var geometry = new OrbitalMotion.OrbitGeometry(chiefElem);
 		double currentTA = chiefElem[5];
 		double eccentricity = chiefElem[1];
 
 		if (chiefElem[0] == 0)
 		{
+			var geometry = new OrbitalMotion.OrbitGeometry(chiefElem);
 			if (currentTA > PI) currentTA -= 2 * PI;
 			// Clip before either asymptote and sample both sides of the exact epoch.
 			double limit = OrbitalMotion.OpenOrbitLimit(1, currentTA); // [rad]
@@ -426,13 +428,16 @@ public class OsculatingOrbitLine : MonoBehaviour
 		{
 			currentTA = OrbitalMotion.SignedAnomaly(currentTA);
 			var flight = new OrbitalMotion.EllipticFlightTime(chiefElem, chiefParentBodyMu);
+			var orbit = new OrbitalMotion.PropagatedOrbit(chiefElem, chiefParentBodyMu);
 			double start = currentTA + pastOrbitDegreeRangeRadians;
 			double end = currentTA + futureOrbitDegreeRangeRadians;
 			for (int i = 0; i <= segmentCount; i++)
 			{
 				double angle = ChiefSampleCoordinate(i, start, currentTA, end);
-				geometry.State(angle, chiefParentBodyMu, out var position, out var velocity);
-				sharedChief.samples[i] = new ChiefSample(flight.Elapsed(angle), position, velocity, axes, initialToInertial);
+				double partial = flight.PartialElapsed(angle, out double wholeOrbitSeconds, out double eccentricAnomaly);
+				orbit.EllipticState(eccentricAnomaly, out var position, out var velocity);
+				sharedChief.samples[i] = new ChiefSample(partial, position, velocity, axes,
+					initialToInertial, wholeOrbitSeconds);
 			}
 		}
 		else
@@ -487,9 +492,9 @@ public class OsculatingOrbitLine : MonoBehaviour
 			ref readonly var chief = ref chiefSamples[i];
 			// The two chief rotations cancel at the epoch. Preserve the measured
 			// separation without a round trip through nearly parabolic elements.
-			relativeOffsets[i] = i == pastSegmentCount && chief.deltaT == 0
+			relativeOffsets[i] = i == pastSegmentCount && chief.deltaT == 0 && chief.wholeOrbitSeconds == 0
 				? elementState.Value.position - sharedChief.state.Value.position
-				: chief.RelativeOffset(deputy.PositionAt(chief.deltaT));
+				: chief.RelativeOffset(deputy.PositionAt(chief.deltaT, chief.wholeOrbitSeconds));
 		}
 	}
 

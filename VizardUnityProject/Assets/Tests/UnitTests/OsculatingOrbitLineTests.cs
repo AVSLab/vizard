@@ -1448,11 +1448,30 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         CheckCoincidentSamples();
     }
 
-    private void CheckCoincidentSamples()
+    [TestCase(0.1, 180)]
+    [TestCase(0.1, 360)]
+    [TestCase(0.999998, 360)]
+    [TestCase(0.999999, 360)]
+    [TestCase(0.9999999, 180)]
+    [TestCase(0.99999999, 180)]
+    [TestCase(0.99999999, 360)]
+    [TestCase(0.99999999, 60)]
+    public void CoincidentOrbitsStayTogetherAcrossApoapsis(double ecc, int angle)
+    {
+        AddFrame(ecc, -0.55);
+        var fleet = MessageList.CurrentMessage.Spacecraft;
+        fleet.Add(fleet[0].Clone());
+        Settings.ChiefSpacecraftIndex = 1;
+        Settings.SpacecraftRelativeOsculatingOrbits = true;
+        Settings.SpacecraftRelativeOrbitMode = 1;
+        CheckCoincidentSamples(angle);
+    }
+
+    private void CheckCoincidentSamples(int angle = 60)
     {
         var settings = PersistentUserSettings.persistentSettingsFromLastSave;
-        settings.OsculatingOrbitLineRange[0] = -60; // [deg]
-        settings.OsculatingOrbitLineRange[1] = 60; // [deg]
+        settings.OsculatingOrbitLineRange[0] = -angle; // [deg]
+        settings.OsculatingOrbitLineRange[1] = angle; // [deg]
         orbit.UpdateOrbitLineSegmentCountAndOrbitRange();
         Draw(View.Planet);
         Assert.Greater(past.positionCount, 1);
@@ -1504,6 +1523,22 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         chief.HyperbolicStateAt(0, out var position, out var velocity);
         Assert.Less(math.distance(position, r), 1e-6); // [km]
         Assert.Less(math.distance(velocity, v), 1e-8); // [km/s]
+    }
+
+    [TestCase(0.2, -1)]
+    [TestCase(0.2, 1)]
+    [TestCase(1.0, 1)]
+    [TestCase(1.2, -1)]
+    public void ChiefTurnsRespectDeputyPeriod(double eccentricity, int direction)
+    {
+        double mu = Bodies.GetMu(earth.name); // [km^3/s^2]
+        double a = eccentricity == 1 ? 0 : Periapsis / (1 - eccentricity); // [km]
+        double[] elements = { a, eccentricity, 0, 0, 0, 0, Periapsis, 0, Periapsis, 0 }; // [km, rad]
+        var deputy = new OrbitalMotion.PropagatedOrbit(elements, mu);
+        double chiefAxis = 12000; // [km]
+        double turn = direction * 2 * Math.PI * Math.Sqrt(Math.Pow(chiefAxis, 3) / mu); // [s]
+        const double partial = 35; // [s]
+        Assert.Less(math.distance(deputy.PositionAt(turn + partial), deputy.PositionAt(partial, turn)), 1e-6); // [km]
     }
 }
 #endif

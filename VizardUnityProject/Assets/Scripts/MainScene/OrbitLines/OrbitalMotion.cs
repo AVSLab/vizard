@@ -206,8 +206,26 @@ public static class OrbitalMotion
 				(timeScale * (e * coshH - 1)); // [km/s]
 		}
 
-		internal double3 PositionAt(double deltaT)
+		// Use the same perifocal axes as the deputy. Near apoapsis the
+		// true-anomaly radius p / (1 + e cos f) amplifies rounding in p.
+		internal void EllipticState(double eccentricAnomaly, out double3 position, out double3 velocity)
 		{
+			double sinE = Sin(eccentricAnomaly), cosE = Cos(eccentricAnomaly);
+			position = periapsisAxis * (cosE - e) + transverseAxis * sinE;
+			velocity = (transverseAxis * cosE - periapsisAxis * sinE) / (timeScale * (1 - e * cosE));
+		}
+
+		internal double3 PositionAt(double deltaT, double wholeOrbitSeconds = 0)
+		{
+			// The chief's complete revolutions can dwarf the partial flight
+			// time. Reduce them by the deputy's own period before adding either
+			// the short arc or the epoch. Open conics retain the full duration.
+			if (wholeOrbitSeconds != 0)
+			{
+				deltaT += a > 0
+					? System.Math.IEEERemainder(wholeOrbitSeconds, 2 * PI * timeScale)
+					: wholeOrbitSeconds;
+			}
 			double mean = initialMeanAnomaly + deltaT / timeScale;
 			double x, y;
 			if (a > 0)
@@ -251,7 +269,7 @@ public static class OrbitalMotion
 
 	internal readonly struct EllipticFlightTime
 	{
-		private readonly double eccentricity, current, sinScale, cosScale;
+		private readonly double eccentricity, current, sinScale, cosScale, epoch;
 		internal readonly double EpochMean; // [rad]
 		internal readonly double Scale; // [s]
 
@@ -270,7 +288,7 @@ public static class OrbitalMotion
 
 			// Near apoapsis the measured radius resolves the epoch more precisely
 			// than the true anomaly. r - rp = 2 a e sin²(E/2).
-			double epoch = nearUnity && radius > 2 * periapsis
+			epoch = nearUnity && radius > 2 * periapsis
 				? (current < 0 ? -2 : 2) * Asin(Sqrt(Min(1, (radius - periapsis) / (2 * a * e))))
 				: 2 * Atan2(sinScale * Sin(current / 2), cosScale * Cos(current / 2));
 			EpochMean = epoch - e * Sin(epoch);
@@ -278,13 +296,23 @@ public static class OrbitalMotion
 
 		internal double Elapsed(double angle)
 		{
-			if (angle == current) return 0;
-			// Keep complete turns separate from the signed partial revolution.
+			double partial = PartialElapsed(angle, out double wholeOrbitSeconds, out _);
+			return partial + wholeOrbitSeconds;
+		}
+
+		internal double PartialElapsed(double angle, out double wholeOrbitSeconds, out double sample)
+		{
 			double turns = Abs(angle) > PI ? Round(angle / (2 * PI)) : 0;
+			wholeOrbitSeconds = turns * (2 * PI * Scale);
+			if (angle == current)
+			{
+				sample = epoch;
+				return 0;
+			}
 			double half = (angle - turns * (2 * PI)) / 2;
-			double sample = 2 * Atan2(sinScale * Sin(half), cosScale * Cos(half));
+			sample = 2 * Atan2(sinScale * Sin(half), cosScale * Cos(half));
 			double mean = sample - eccentricity * Sin(sample);
-			return Scale * ((mean - EpochMean) + turns * (2 * PI));
+			return Scale * (mean - EpochMean);
 		}
 	}
 

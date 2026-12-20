@@ -1558,5 +1558,22 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         var calculated = new OrbitalMotion.OrbitGeometry(elements).Position(elements[5]);
         Assert.Less(math.distance(point, calculated), 0.01, "Position error at periapsis [km]");
     }
+
+    [TestCase(1e-4)]
+    [TestCase(1e-8)]
+    [TestCase(5e-9)]
+    [TestCase(0)]
+    public void SolarGeometryPreservesSmallInclination(double inc)
+    {
+        const double r = 149597870.7;   // km
+        const double mu = 132712440018; // km^3/s^2
+        var point = new double3(0, r * Math.Cos(inc), r * Math.Sin(inc));
+        var velocity = new double3(-Math.Sqrt(mu / r), 0, 0);
+        var elements = new double[10];
+        Assert.IsTrue(OrbitalMotion.TryWriteElements(mu, point, velocity, elements));
+        var calculated = new OrbitalMotion.OrbitGeometry(elements).Position(elements[5]);
+        Assert.Less(math.distance(point, calculated), 0.01,
+                    "Position error in km, inclination reconstructed " + elements[2]);
+    }
 }
 #endif

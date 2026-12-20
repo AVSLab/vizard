@@ -437,7 +437,9 @@ public static class OrbitalMotion
 		}
 
 		/* Calculate the inclination */
-		double i = Acos(math.clamp(hVec.z / h, -1.0, 1.0));
+		// Retain the transverse component even when the normalized z component
+		// rounds to +1 or -1 for an almost equatorial orbit.
+		double i = Atan2(math.length(hVec.xy), hVec.z);
 
 		/* Calculate Ascending Node Omega */
 		var v3 = math.cross(n1Hat, inHat);

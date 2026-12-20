@@ -937,6 +937,15 @@ public static class MessageList
                 craft.Lights[j] = device;
             }
 
+            for (int j = 0; j < Math.Min(craft.MultiShapes.Count, original.MultiShapes.Count); j++)
+            {
+                var sample = craft.MultiShapes[j];
+                var shape = original.MultiShapes[j].Clone();
+                shape.IsOn = sample.IsOn;
+                shape.CurrentValue = sample.CurrentValue;
+                craft.MultiShapes[j] = shape;
+            }
+
             for (int j = 0; j < Math.Min(craft.StorageDevices.Count, original.StorageDevices.Count); j++)
             {
                 var sample = craft.StorageDevices[j];

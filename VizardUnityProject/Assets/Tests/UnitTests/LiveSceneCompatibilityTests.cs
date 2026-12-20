@@ -1484,5 +1484,40 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         CheckReply(Send(frame), incompatible ? "Multi-shape 0" : null);
         Assert.AreEqual(incompatible ? 1 : 2, MessageList.TimestepsTotal);
     }
+
+    [TestCase("record")]
+    [TestCase("broadcast")]
+    [TestCase("full")]
+    public void RestoreMultiShapeSetupWithCurrentCharge(string kind)
+    {
+        var setup = ShapeFrame(true);
+        var telemetry = ShapeFrame(false);
+        telemetry.Spacecraft[0].MultiShapes[0].IsOn = -1;
+        Types.MultiShape item;
+        if (kind == "broadcast")
+        {
+            MessageList.SettingsMessageReceived = false;
+            Broadcast(telemetry);
+            setup.CurrentTime.FrameNumber = 2;
+            Broadcast(setup);
+            Assert.IsTrue(MessageList.SettingsMessageReceived);
+            item = MessageList.FirstMessage.Spacecraft[0].MultiShapes[0];
+        }
+        else
+        {
+            MessageList.AddLiveMessage(setup);
+            telemetry.CurrentTime.FrameNumber = 2;
+            MessageList.AddLiveMessage(telemetry);
+            int index = kind == "record" ? 1 : 0;
+            item = MessageList.MessageForRecording(index, index).Spacecraft[0].MultiShapes[0];
+        }
+        Assert.AreEqual(kind == "full" ? 3 : 4, item.CurrentValue);
+        Assert.AreEqual(kind == "full" ? 1 : -1, item.IsOn);
+        Assert.AreEqual(10, item.MaxValue);
+        Assert.IsEmpty(telemetry.Spacecraft[0].MultiShapes[0].Dimensions);
+        Assert.AreEqual(1, setup.Spacecraft[0].MultiShapes[0].IsOn);
+        Assert.AreEqual("CUBE", item.Shape);
+        Assert.AreEqual(3, item.Dimensions.Count);
+    }
 }
 #endif

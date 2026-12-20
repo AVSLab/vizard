@@ -318,5 +318,30 @@ public class OrbitLineRendererTests
             Assert.Less(pixels[row + x + 2 * Size].r, 0.02f);
         }
     }
+
+    [TestCase(1, false)]
+    [TestCase(2, false)]
+    [TestCase(3, false)]
+    [TestCase(2, true)]
+    public void FirstActualSegmentDrawsWithEitherRenderer(int count, bool useLineRenderer)
+    {
+        var camera = OrbitCamera();
+        VizardGUISettings.TruePathLinesVisible = true;
+        var plotter = orbit.osculatingOrbitLinePlotter;
+        plotter.enabled = false;
+        var path = ActualLine(false);
+        path.pointsToDrawOnscreen = new Vector3[count];
+        for (int i = 0; i < count; ++i)
+            path.pointsToDrawOnscreen[i] = new Vector3(-54 + 108 * i / Mathf.Max(1, count - 1), 0, 20); // [Unity units]
+        plotter.UpdateLineRendererLineThickness(5, true);
+        plotter.UpdateLinePlotters(true, useLineRenderer, true);
+        path.PlotPointsTruePathLineRenderers();
+        var pixels = RenderOrbit(camera);
+        int seen = 0;
+        foreach (var pixel in pixels)
+            if (pixel.r > 0.1f) ++seen;
+        if (count == 1) Assert.Zero(seen);
+        else Assert.Greater(seen, 0);
+    }
 }
 #endif

@@ -94,7 +94,7 @@ public class TruePathLinePlotter : MonoBehaviour
             if (VizardGUISettings.TruePathLinesVisible && plotWithOpenGL && !plotWithLineRenderers)
             {
                 int count = PointCount;
-                if ((count > 2) && (Camera.current.CompareTag("MainCamera")))
+                if (count >= 2 && Camera.current.CompareTag("MainCamera"))
                 {
 
                     int changeIndex = 1;

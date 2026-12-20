@@ -64,6 +64,9 @@ public class ScenarioSceneManager : MonoBehaviour
 	private QuadMapManager quadMaps;
 	private LocationManager locations;
 	private readonly CameraAtmosphereWait atmosphereWait = new CameraAtmosphereWait();
+	private AtomicImageBuffer hudRequest;
+	private VizMessage hudFrame;
+	private bool hudPhysicsReady;
 
 /// <summary>
 /// Monodevelop method called before all Start methods
@@ -175,6 +178,11 @@ public class ScenarioSceneManager : MonoBehaviour
 	// Leave the request pending so Addressables can finish on the Unity main thread.
 	internal void TryCaptureOpNavImage(double now)
 	{
+		if (hudRequest != null)
+		{
+			if (hudRequest == AtomicImageBuffer.Pending && hudFrame == MessageList.CurrentMessage) return;
+			ClearHudRequest();
+		}
 		if (!atmosphereWait.Ready(now)) return;
 
 		// Scene startup can rewind playback after the socket selects the frame.
@@ -210,7 +218,50 @@ public class ScenarioSceneManager : MonoBehaviour
 		if (!opNavCameraController.ConfigureMainCameraToInstrumentCamera(request.CameraID)) return;
 		celestialBodyFactory.UpdateCelestialBodies();
 		spacecraftFactory.UpdateAllSpacecraft();
+		if (opNavCameraController.ShowHud)
+		{
+			// Sensors and multi-shapes read telemetry in FixedUpdate. Ellipsoids
+			// and other overlays run in Update and need the newly applied poses.
+			hudFrame = MessageList.CurrentMessage;
+			hudRequest = request;
+			return;
+		}
 		request.Complete(opNavCameraController.CaptureScreenshot(request.CameraID));
+	}
+
+	private void ClearHudRequest()
+	{
+		hudRequest = null;
+		hudFrame = null;
+		hudPhysicsReady = false;
+	}
+
+	private void FixedUpdate()
+	{
+		if (hudRequest == null) return;
+		if (hudRequest != AtomicImageBuffer.Pending || hudFrame != MessageList.CurrentMessage)
+			ClearHudRequest();
+		else hudPhysicsReady = true;
+	}
+
+	private void LateUpdate()
+	{
+		if (!hudPhysicsReady) return;
+		// A timeout, seek or startup rewind invalidates the prepared exposure.
+		var request = hudRequest;
+		bool ready = request == AtomicImageBuffer.Pending && VizardGUISettings.AssetLoadingComplete &&
+			hudFrame == MessageList.CurrentMessage;
+		ClearHudRequest();
+		if (!ready) return;
+		try
+		{
+			request.Complete(opNavCameraController.CaptureScreenshot(request.CameraID));
+		}
+		catch (Exception error)
+		{
+			request.Complete(null);
+			Debug.LogException(error);
+		}
 	}
 
 	private void OnDestroy ()

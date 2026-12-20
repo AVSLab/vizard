@@ -224,6 +224,85 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
         }
     }
 
+    [TestCase(1, true)]
+    [TestCase(1, false)]
+    [TestCase(-1, true)]
+    public void OpNavExposureUsesTheSelectedHudFrame(int hudFlag, bool visible)
+    {
+        CreateCamera();
+        var old = (MainCameraUtilities.CameraTarget, MainCameraUtilities.CameraTargetIndex,
+            CelestialBodyStateUtilities.ViewIsLocal, CelestialBodyStateUtilities.ViewIsSpacecraftLocal,
+            CelestialBodyStateUtilities.CelestialBodiesList, SpacecraftStateUtilities.SpacecraftList,
+            VizardGUISettings.AssetLoadingComplete);
+        var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        var material = new Material(Shader.Find("Unlit/Color")) { color = Color.red };
+        var image = new Texture2D(2, 2);
+        System.Threading.Tasks.Task<byte[]> reply = null;
+        try
+        {
+            var scene = root.AddComponent<ScenarioSceneManager>();
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            void Bind(string name, object value) => typeof(ScenarioSceneManager).GetField(name, flags).SetValue(scene, value);
+            Bind("opNavCameraController", controller);
+            Bind("celestialBodyFactory", root.AddComponent<CelestialBodyFactory>());
+            Bind("spacecraftFactory", root.AddComponent<SpacecraftFactory>());
+            CelestialBodyStateUtilities.CelestialBodiesList = new System.Collections.Generic.List<GameObject>();
+            SpacecraftStateUtilities.SpacecraftList = new System.Collections.Generic.List<GameObject>();
+            MainCameraUtilities.CameraTarget = root;
+            MainCameraUtilities.CameraTargetIndex = 0;
+            VizardGUISettings.AssetLoadingComplete = true;
+            VizardGUISettings.UseAtmosphereShaderIfAvailable = false;
+            var frame = new VizMessage();
+            frame.Spacecraft.Add(new VizMessage.Types.Spacecraft { Rotation = { 0, 0, 0 } });
+            var setup = Instrument(1, 32, 24);
+            setup.ParentName = root.name;
+            setup.ShowHUDElementsInImage = hudFlag;
+            frame.Cameras.Add(setup);
+            MessageList.AddLiveMessage(frame);
+            MessageList.CurrentIndex = 0;
+            cube.layer = LayerMask.NameToLayer("HUDshells");
+            cube.GetComponent<Renderer>().sharedMaterial = material;
+            cube.transform.SetParent(camera.transform, false);
+            cube.transform.localPosition = Vector3.forward * 5; // [Unity units]
+            cube.SetActive(!visible);
+            camera.backgroundColor = Color.black;
+            reply = System.Threading.Tasks.Task.Run(() =>
+                AtomicImageBuffer.RequestScreenshot(1, System.Threading.CancellationToken.None, 5000)); // [ms]
+            Assert.IsTrue(System.Threading.SpinWait.SpinUntil(() => AtomicImageBuffer.IsRequestPending, 2000)); // [ms]
+
+            scene.TryCaptureOpNavImage(0);
+            Assert.AreSame(frame, MessageList.CurrentMessage);
+            if (hudFlag == 1)
+            {
+                Assert.IsTrue(AtomicImageBuffer.IsRequestPending, "Rendered before HUD callbacks ran");
+                // A render frame can have no physics tick. Simulate the next full
+                // cycle, with the HUD updating after the scene manager's Update.
+                void Tick(string name) => typeof(ScenarioSceneManager).GetMethod(name, flags).Invoke(scene, null);
+                Tick("LateUpdate");
+                Assert.IsTrue(AtomicImageBuffer.IsRequestPending);
+                Tick("FixedUpdate");
+                scene.Update();
+                cube.SetActive(visible);
+                Tick("LateUpdate");
+            }
+            Assert.IsTrue(reply.Wait(1000)); // [ms]
+            Assert.IsTrue(image.LoadImage(reply.Result));
+            Assert.AreEqual(hudFlag == 1 && visible ? Color.red : Color.black, image.GetPixel(16, 12));
+        }
+        finally
+        {
+            AtomicImageBuffer.Pending?.Complete(null);
+            reply?.Wait(1000); // [ms]
+            (MainCameraUtilities.CameraTarget, MainCameraUtilities.CameraTargetIndex,
+                CelestialBodyStateUtilities.ViewIsLocal, CelestialBodyStateUtilities.ViewIsSpacecraftLocal,
+                CelestialBodyStateUtilities.CelestialBodiesList, SpacecraftStateUtilities.SpacecraftList,
+                VizardGUISettings.AssetLoadingComplete) = old;
+            Object.DestroyImmediate(image);
+            Object.DestroyImmediate(cube);
+            Object.DestroyImmediate(material);
+        }
+    }
+
     [Test]
     public void FirstImageContainsPixelsFromRequestedCamera()
     {

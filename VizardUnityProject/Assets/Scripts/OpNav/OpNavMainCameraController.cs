@@ -50,6 +50,7 @@ public class OpNavMainCameraController : MonoBehaviour
     private int desiredTextureHeight; //[pixels] Output texture height
     private float fieldOfView; //[degrees] Current Main Camera Field of View
     private EnableDepthLayer depthLayer;
+    internal bool ShowHud { get; private set; }
     private DepthOfField depthOfField; //[Unity Units] Post-processing depth of field setting
 
     private readonly bool saveImageToFile = false; //True if saving a copy of image to file (for debugging)
@@ -139,7 +140,8 @@ public class OpNavMainCameraController : MonoBehaviour
             mainCamera.fieldOfView = fieldOfView;
             // The shared OpNav camera must use the requested instrument's layers
             // for every exposure, including depth passes and same-camera updates.
-            VizardGUISettings.SetSecondaryCameraLayerMask(mainCamera, thisConfigMessage.ShowHUDElementsInImage == 1);
+            ShowHud = thisConfigMessage.ShowHUDElementsInImage == 1;
+            VizardGUISettings.SetSecondaryCameraLayerMask(mainCamera, ShowHud);
 
             //Set the output image width and height in pixels
             desiredTextureWidth = Mathf.Clamp((int) thisConfigMessage.Resolution[0],

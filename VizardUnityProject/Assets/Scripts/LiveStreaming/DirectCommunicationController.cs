@@ -277,13 +277,18 @@ public class DirectCommunicationController : MonoBehaviour
         }
     }
 
+    private enum UpdateSource { Direct, Broadcast, InitialBroadcastSetup }
+
     // Both socket callbacks run on a single listener thread. Validate before changing playback
     // state, even if the main thread has not yet finished loading the initial scene.
-    private string CheckLiveUpdate(VizMessage frame, bool completingBroadcast)
+    private string CheckLiveUpdate(VizMessage frame, UpdateSource source)
     {
-        string error = LiveSceneCompatibility.CheckState(frame);
+        // Subscribers can join on sparse telemetry before the first setup.
+        // A direct connection builds its scene from the first packet.
+        bool requireSensorSetup = frame.Settings != null || (liveScene == null && source == UpdateSource.Direct);
+        string error = LiveSceneCompatibility.CheckState(frame, requireSensorSetup);
         if (liveScene == null) return error ?? LiveSceneCompatibility.CheckInitialCameras(frame);
-        if (!completingBroadcast)
+        if (source != UpdateSource.InitialBroadcastSetup)
         {
             // Sparse telemetry cannot prove that a previously incompatible
             // model or mount has been restored. Bad sample data is transient.
@@ -323,9 +328,9 @@ public class DirectCommunicationController : MonoBehaviour
         return reason;
     }
 
-    private string AcceptLiveUpdate(VizMessage frame, bool completingBroadcast = false)
+    private string AcceptLiveUpdate(VizMessage frame, UpdateSource source = UpdateSource.Direct)
     {
-        string mismatch = CheckLiveUpdate(frame, completingBroadcast);
+        string mismatch = CheckLiveUpdate(frame, source);
         if (mismatch != null)
         {
             // A broken setup may also change the model or mounts. A later sparse
@@ -434,7 +439,7 @@ public class DirectCommunicationController : MonoBehaviour
             if (rejectedUpdate && vizMessage.Settings == null) return;
             if (vizMessage.Settings == null)
             {
-                AcceptLiveUpdate(vizMessage);
+                AcceptLiveUpdate(vizMessage, UpdateSource.Broadcast);
                 return;
             }
 
@@ -443,7 +448,8 @@ public class DirectCommunicationController : MonoBehaviour
             lock (MessageList.BroadcastSettingsLock)
             {
                 bool waiting = !MessageList.SettingsMessageReceived && !MessageList.BroadcastSettingsExpired;
-                if (AcceptLiveUpdate(vizMessage, waiting) == null && waiting)
+                var source = waiting ? UpdateSource.InitialBroadcastSetup : UpdateSource.Broadcast;
+                if (AcceptLiveUpdate(vizMessage, source) == null && waiting)
                 {
                     MessageList.AddSettingsMessageToFirstMessage(vizMessage);
                     liveScene = new LiveSceneCompatibility(MessageList.FirstMessage);

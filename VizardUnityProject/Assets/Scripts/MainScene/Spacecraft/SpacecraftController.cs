@@ -785,7 +785,8 @@ public class SpacecraftController : MonoBehaviour {
                 GameObject gsHUDUnit = Instantiate(Resources.Load("Prefabs/SpacecraftHUD/GenericSensorHUD")as GameObject, gsGroup.transform, true);
                 GameObject gsHUDUnitLabel = gsHUDUnit.GetComponent<GenericSensorHUDMethods>().InitializeGenericSensorHUDUnit(spacecraftIndex,  i, meshDimension, labelsOn);
 
-                RegisterLabel(gsHUDUnitLabel);
+                if (gsHUDUnitLabel) RegisterLabel(gsHUDUnitLabel);
+                else Destroy(gsHUDUnit);
             }
 
             VizardGUISettings.PanelViewMgr.AddHUDToggle(spacecraftName, "Generic Sensors", "HUD", gsGroup, false, true, parentSpacecraftName);

@@ -1160,6 +1160,176 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         finally { Object.DestroyImmediate(go); }
     }
 
+    [TestCase("position")]
+    [TestCase("normal")]
+    [TestCase("zero normal")]
+    [TestCase("field of view")]
+    [TestCase("too many angles")]
+    [TestCase("nonfinite angle")]
+    [TestCase("extreme angle")]
+    [TestCase("size")]
+    [TestCase("no settings")]
+    public void InvalidSensorSetupCannotStartALiveScene(string field)
+    {
+        var frame = DeviceSetup();
+        var sensor = frame.Spacecraft[0].GenericSensors[0];
+        switch (field)
+        {
+            case "position": sensor.Position.RemoveAt(2); break;
+            case "normal": sensor.NormalVector.Clear(); break;
+            case "zero normal": sensor.NormalVector[1] = 0; break;
+            case "no settings":
+                frame.Settings = null;
+                goto case "field of view";
+            case "field of view": sensor.FieldOfView.Clear(); break;
+            case "too many angles": sensor.FieldOfView.Add(new[] { 25.0, 30.0 }); break; // [deg]
+            case "nonfinite angle": sensor.FieldOfView.Add(double.NaN); break;
+            case "extreme angle": sensor.FieldOfView[0] = 1e9; break; // [deg]
+            case "size": sensor.Size = double.PositiveInfinity; break;
+        }
+        var reply = Send(frame);
+        CheckReply(reply, "Generic sensor 0 on spacecraft 0");
+        if (field == "field of view") StringAssert.Contains(field, reply[1].ConvertToString());
+        Assert.AreEqual(0, MessageList.TimestepsTotal);
+        CheckReply(Send(DeviceSetup()));
+    }
+
+    [TestCase(0)]
+    [TestCase(30)]
+    [TestCase(-1)]
+    public void SparseSensorTelemetryKeepsSetupGeometry(int secondAngle)
+    {
+        var frame = DeviceSetup();
+        var angles = frame.Spacecraft[0].GenericSensors[0].FieldOfView;
+        if (secondAngle != 0) angles.Add(secondAngle); // [deg]
+        CheckReply(Send(frame));
+        CheckReply(Send(DeviceTelemetry()));
+        CollectionAssert.AreEqual(angles, MessageList.FirstMessage.Spacecraft[0].GenericSensors[0].FieldOfView);
+    }
+
+    [Test]
+    public void LateSensorSetupMustBeValidBeforeBroadcastBinding()
+    {
+        MessageList.SettingsMessageReceived = false;
+        Broadcast(DeviceTelemetry());
+        var invalid = DeviceSetup();
+        invalid.Spacecraft[0].GenericSensors[0].FieldOfView.Clear();
+        Broadcast(invalid);
+        Assert.IsFalse(MessageList.SettingsMessageReceived);
+        Assert.AreEqual(1, MessageList.TimestepsTotal);
+        Broadcast(DeviceSetup());
+        Assert.IsTrue(MessageList.SettingsMessageReceived);
+        CheckDeviceSnapshot(MessageList.FirstMessage.Spacecraft[0]);
+    }
+
+    [TestCase(true, "axes")]
+    [TestCase(false, "axes")]
+    [TestCase(false, "nonfinite")]
+    [TestCase(false, "overflow")]
+    [TestCase(false, "position")]
+    public void InvalidEllipsoidGeometryIsNotPublished(bool first, string field)
+    {
+        var frame = Frame(1);
+        var shape = new Types.Ellipsoid { UseBodyFrame = 1 };
+        frame.Spacecraft[0].Ellipsoids.Add(shape);
+        if (!first)
+        {
+            CheckReply(Send(frame)); // Disabled ellipsoids need no dimensions.
+            frame.Settings = null;
+        }
+        shape.IsOn = 1;
+        shape.SemiMajorAxes.Add(new[] { 2.0, 3.0, 4.0 }); // [m]
+        var valid = frame.Clone();
+        switch (field)
+        {
+            case "axes": shape.SemiMajorAxes.RemoveAt(2); break;
+            case "nonfinite": shape.SemiMajorAxes[1] = double.NaN; break;
+            case "overflow": shape.SemiMajorAxes[0] = float.MaxValue; break;
+            case "position": shape.Position.Add(new[] { 1.0, double.PositiveInfinity, 0.0 }); break;
+        }
+        CheckReply(Send(frame), "Ellipsoid 0 on spacecraft 0");
+        Assert.AreEqual(first ? 0 : 1, MessageList.TimestepsTotal);
+        CheckReply(Send(valid)); // An isolated bad sample does not require a new setup.
+    }
+
+    [Test]
+    public void MissingSensorTelemetryHidesTheConeUntilTheDeviceReturns()
+    {
+        var unit = Object.Instantiate(Resources.Load<GenericSensorHUDMethods>(
+            "Prefabs/SpacecraftHUD/GenericSensorHUD"));
+        try
+        {
+            var cone = unit.visibleCone.transform.parent.gameObject;
+            cone.SetActive(true);
+            MessageList.AddLiveMessage(DeviceSetup());
+            MessageList.AddLiveMessage(Frame(1));
+            MessageList.CurrentIndex = 1;
+            unit.SendMessage("FixedUpdate");
+            Assert.IsFalse(cone.activeSelf);
+            MessageList.CurrentIndex = 0;
+            unit.SendMessage("FixedUpdate");
+            Assert.IsTrue(cone.activeSelf);
+        }
+        finally { Object.DestroyImmediate(unit.gameObject); }
+    }
+
+    [TestCase("sensor")]
+    [TestCase("axes")]
+    [TestCase("missing")]
+    public void RecordedHudGeometrySkipsInvalidDevicesAndRecovers(string field)
+    {
+        string path = System.IO.Path.GetTempFileName();
+        var parent = new GameObject("Recording");
+        bool live = DataManager.IsLiveSim;
+        string console = VizardGUISettings.ConsoleMsgText;
+        try
+        {
+            DataManager.IsLiveSim = false;
+            var frame = DeviceSetup();
+            var shape = new Types.Ellipsoid { IsOn = 1, UseBodyFrame = 1, SemiMajorAxes = { 2, 3, 4 } }; // [m]
+            frame.Spacecraft[0].Ellipsoids.Add(shape);
+            if (field == "sensor") frame.Spacecraft[0].GenericSensors[0].FieldOfView.Clear();
+            using (var stream = System.IO.File.Create(path))
+            {
+                for (int i = 0; i < 3; ++i)
+                {
+                    var sample = frame.Clone();
+                    sample.CurrentTime.FrameNumber = i + 1;
+                    sample.CurrentTime.SimTimeElapsed = i * 1e9; // [ns]
+                    if (i == 1 && field == "axes") sample.Spacecraft[0].Ellipsoids[0].SemiMajorAxes.RemoveAt(2);
+                    if (i == 1 && field == "missing") sample.Spacecraft[0].Ellipsoids.Clear();
+                    sample.WriteDelimitedTo(stream);
+                }
+            }
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(path, FullBufferSize));
+            if (field == "sensor")
+            {
+                var unit = Object.Instantiate(Resources.Load<GenericSensorHUDMethods>(
+                    "Prefabs/SpacecraftHUD/GenericSensorHUD"), parent.transform);
+                Assert.IsNull(unit.InitializeGenericSensorHUDUnit(0, 0, 1, false));
+                Assert.IsFalse(unit.gameObject.activeSelf);
+                return;
+            }
+
+            var hud = Object.Instantiate(Resources.Load<EllipsoidHUDMethods>(
+                "Prefabs/SpacecraftHUD/EllipsoidHUD"), parent.transform);
+            hud.InitializeEllipsoid(0, parent, 0, -1);
+            foreach (int index in new[] { 0, 1, 2, 1, 0 })
+            {
+                MessageList.CurrentIndex = index;
+                hud.SendMessage("Update");
+                Assert.AreEqual(index != 1, hud.myEllipsoid.activeSelf);
+            }
+        }
+        finally
+        {
+            Object.DestroyImmediate(parent);
+            DataManager.IsLiveSim = live;
+            VizardGUISettings.ConsoleMsgText = console;
+            System.IO.File.Delete(path);
+        }
+    }
+
     private static VizMessage DeviceSetup()
     {
         var f = Frame(1);

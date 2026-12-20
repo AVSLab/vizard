@@ -18,7 +18,6 @@
  */
 using System.Collections.Generic;
 using UnityEngine;
-using VizProtobufferMessage;
 /// <summary>
 /// Sets up and updates an ellipsoid HUD element
 /// </summary>
@@ -50,10 +49,11 @@ public class EllipsoidHUDMethods : MonoBehaviour
     // Update is called once per frame
     void Update()
     {
-
-        VizMessage.Types.Ellipsoid myMsg = MessageList.CurrentMessage.Spacecraft[scIndex].Ellipsoids[eIndex];
-        
-        if ((myMsg.IsOn==1)&&(!inSpriteMode))
+        // A recording can omit a device or have a bad sample. Keep the HUD
+        // active so a later frame or a seek can restore the shape.
+        var shapes = MessageList.CurrentMessage.Spacecraft[scIndex].Ellipsoids;
+        var myMsg = eIndex < shapes.Count ? shapes[eIndex] : null;
+        if (!inSpriteMode && myMsg?.IsOn == 1 && HudGeometry.ValidEllipsoid(myMsg))
         {
             myEllipsoid.SetActive(true);
  

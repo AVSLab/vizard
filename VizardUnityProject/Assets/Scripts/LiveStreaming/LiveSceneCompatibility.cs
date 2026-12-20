@@ -34,7 +34,7 @@ internal sealed class LiveSceneCompatibility
         return true;
     }
 
-    internal static string CheckState(VizMessage frame)
+    internal static string CheckState(VizMessage frame, bool requireSensorSetup)
     {
         if (frame.CurrentTime == null || !double.IsFinite(frame.CurrentTime.SimTimeElapsed))
             return "Every live update requires a timestamp with finite elapsed time.";
@@ -44,6 +44,20 @@ internal sealed class LiveSceneCompatibility
             if (!HasComponents(craft.Position, 3) || !HasComponents(craft.Velocity, 3) ||
                 !HasComponents(craft.Rotation, 3))
                 return $"Spacecraft {i} requires three finite components each for position, velocity and rotation.";
+            if (requireSensorSetup)
+            {
+                for (int j = 0; j < craft.GenericSensors.Count; j++)
+                {
+                    string problem = HudGeometry.SensorError(craft.GenericSensors[j]);
+                    if (problem != null) return $"Generic sensor {j} on spacecraft {i} {problem}";
+                }
+            }
+            for (int j = 0; j < craft.Ellipsoids.Count; j++)
+            {
+                var shape = craft.Ellipsoids[j];
+                if (shape.IsOn == 1 && !HudGeometry.ValidEllipsoid(shape))
+                    return $"Ellipsoid {j} on spacecraft {i} requires three finite axes and a valid position.";
+            }
         }
         for (int i = 0; i < frame.CelestialBodies.Count; i++)
         {

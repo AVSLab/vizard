@@ -219,7 +219,10 @@ public static class MessageList
         
         int expired = messageIndex - HeadlessHistoryLength;
         if (RollingHeadless && expired >= 0 && messages.TryRemove(expired, out var sample))
+        {
             evictedOverlays.Apply(expired, sample);
+            RememberDialogs(evictedDialogs, sample);
+        }
     }
 
     // Keep only the last effective definition per object outside the rolling
@@ -616,6 +619,7 @@ public static class MessageList
                 if (IsRunStart(first - 1))
                 {
                     evictedOverlays.Clear();
+                    evictedDialogs.Clear();
                     evictedRunStart = first - 1;
                 }
                 if (runStarts.Length > 0 && runStarts[0] < first)
@@ -917,6 +921,7 @@ public static class MessageList
             liveCameraSettings.Clear();
             cameraHistory.Clear();
             evictedOverlays.Clear();
+            evictedDialogs.Clear();
             overlayOffsets.Clear();
             dialogIndices.Clear();
             recordedDialogs.Clear();
@@ -1094,6 +1099,56 @@ public static class MessageList
         return state.Since(0, index);
     }
 
+    private static readonly Dictionary<string, (double time, VizEventDialog command)> evictedDialogs = new();
+
+    private static void RememberDialogs(Dictionary<string, (double time, VizEventDialog command)> state,
+        VizMessage sample)
+    {
+        foreach (var command in sample.VizEventDialogs)
+        {
+            if (command.DurationOfDisplay == -1) state.Remove(command.EventHandlerID);
+            else state[command.EventHandlerID] = (sample.CurrentTime.SimTimeElapsed, command);
+        }
+    }
+
+    private static void RestoreDialogs(int index, VizMessage source, ref VizMessage output)
+    {
+        int start = RunStartAt(index);
+        var state = new Dictionary<string, (double time, VizEventDialog command)>();
+        if (filepath != null && !DataManager.IsLiveSim)
+        {
+            ReplayDialogs(start, index - 1, sample => RememberDialogs(state, sample));
+        }
+        else
+        {
+            if (RollingHeadless && start < FirstMessageIndexOfPlottedMessages)
+            {
+                foreach (var pair in evictedDialogs) state.Add(pair.Key, pair.Value);
+                start = FirstMessageIndexOfPlottedMessages;
+            }
+            for (int i = start; i < index; i++) RememberDialogs(state, messages[i]);
+        }
+
+        // Commands on the cut itself supersede earlier uses of the same ID.
+        foreach (var command in source.VizEventDialogs) state.Remove(command.EventHandlerID);
+        foreach (var entry in state.Values)
+        {
+            var command = entry.command;
+            double duration = command.DurationOfDisplay; // [ns]
+            if (duration > 0 && command.UseSimElapsedTimeForDuration)
+            {
+                duration -= source.CurrentTime.SimTimeElapsed - entry.time;
+                if (duration <= 0) continue; // Zero means indefinite in the protocol.
+            }
+            // The file contains no wall-clock timestamps. Replay those timers
+            // from their original duration, as on ordinary file playback.
+            if (ReferenceEquals(output, source)) output = source.Clone();
+            var restored = command.Clone();
+            restored.DurationOfDisplay = duration;
+            output.VizEventDialogs.Add(restored);
+        }
+    }
+
     internal static VizMessage MessageForRecording(int index, int start, VizMessage source = null)
     {
         lock (liveHistoryLock)
@@ -1140,6 +1195,7 @@ public static class MessageList
             }
             if (index == start && index > 0 && !IsRunStart(index))
             {
+                RestoreDialogs(index, source, ref output);
                 var snapshot = OverlaySnapshot(index, source);
                 if (snapshot != null)
                 {
@@ -1587,6 +1643,7 @@ public static class MessageList
         VisibleHistoryUpdateCount = 0;
         cameraHistory.Clear();
         evictedOverlays.Clear();
+        evictedDialogs.Clear();
         overlayOffsets.Clear();
         dialogIndices.Clear();
         recordedDialogs.Clear();

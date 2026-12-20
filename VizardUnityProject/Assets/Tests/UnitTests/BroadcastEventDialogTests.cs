@@ -499,5 +499,88 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         MessageList.CompressLiveMessages(1, 2);
         Assert.AreEqual(1, MessageList.MessageForRecording(1, 0).VizEventDialogs.Count);
     }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void TrimCarriesOnlyUnclosedWarnings(bool close)
+    {
+        Advance("Warning");
+        var frame = Frame();
+        if (close)
+        {
+            var command = Dialog("Warning");
+            command.DurationOfDisplay = -1;
+            frame.VizEventDialogs.Add(command);
+        }
+        MessageList.AddLiveMessage(frame);
+        Advance();
+        Assert.AreEqual(close ? 0 : 1, MessageList.MessageForRecording(3, 3).VizEventDialogs.Count);
+        Assert.IsEmpty(MessageList.GetMessageAtIndex(3).VizEventDialogs);
+    }
+
+    [TestCase(2, 3)]
+    [TestCase(5, 0)]
+    [TestCase(7, 0)]
+    public void TrimRetainsOnlyRemainingSimulationDuration(int elapsed, int remaining)
+    {
+        var frame = Frame();
+        var warning = Dialog("Countdown");
+        warning.DurationOfDisplay = 5e9; // [ns]
+        warning.UseSimElapsedTimeForDuration = true;
+        frame.VizEventDialogs.Add(warning);
+        MessageList.AddLiveMessage(frame);
+        var cut = Frame();
+        cut.CurrentTime.SimTimeElapsed = elapsed * 1e9; // [ns]
+        MessageList.AddLiveMessage(cut);
+        var commands = MessageList.MessageForRecording(2, 2).VizEventDialogs;
+        Assert.AreEqual(remaining > 0 ? 1 : 0, commands.Count);
+        if (remaining > 0) Assert.AreEqual(remaining * 1e9, commands[0].DurationOfDisplay);
+        Assert.AreEqual(5e9, warning.DurationOfDisplay);
+    }
+
+    [Test]
+    public void TrimKeepsOnlyCurrentRunAndHonorsCommandsAtTheCut()
+    {
+        Advance("First");
+        Advance("Replacement");
+        var atUpdate = MessageList.MessageForRecording(2, 2);
+        Assert.AreEqual(1, atUpdate.VizEventDialogs.Count);
+        Assert.AreEqual("Replacement", atUpdate.VizEventDialogs[0].DisplayString);
+        var reset = Frame();
+        reset.CurrentTime.FrameNumber = 1;
+        reset.Settings = new VizMessage.Types.VizSettingsPb();
+        MessageList.AddLiveMessage(reset);
+        MessageList.AddLiveMessage(Frame());
+        Assert.IsEmpty(MessageList.MessageForRecording(4, 4).VizEventDialogs);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RollingExportForgetsOldWarningsOnRestart(bool restart)
+    {
+        var old = (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit);
+        try
+        {
+            DataManager.InNoDisplayMode = true;
+            DataManager.SaveMsgFileOnQuit = false;
+            var opening = Frame();
+            opening.VizEventDialogs.Add(Dialog("Warning"));
+            MessageList.AddLiveMessage(opening);
+            for (int i = 0; i < 25; i++)
+            {
+                var frame = Frame();
+                if (i == 0 && restart)
+                {
+                    frame.Settings = new VizMessage.Types.VizSettingsPb();
+                    frame.CurrentTime.FrameNumber = 1;
+                }
+                MessageList.AddLiveMessage(frame);
+            }
+            int first = MessageList.FirstMessageIndexOfPlottedMessages;
+            Assert.Greater(first, 2);
+            Assert.AreEqual(restart ? 0 : 1, MessageList.MessageForRecording(first, first).VizEventDialogs.Count);
+        }
+        finally { (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit) = old; }
+    }
 }
 #endif

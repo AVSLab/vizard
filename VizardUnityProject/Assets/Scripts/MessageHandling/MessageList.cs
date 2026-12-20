@@ -377,6 +377,13 @@ public static class MessageList
                     if (old.Equals(update)) continue;
                     station = MergeLocation(old, update);
                 }
+                else if (update.StationName.Length == 0 || update.ParentBodyName.Length == 0 ||
+                         update.RGPP.Count != 3 || update.GHatP.Count != 3)
+                {
+                    // As in LocationManager, sparse commands can only modify a station
+                    // after its first complete definition in this run.
+                    continue;
+                }
                 stations[update.StationName] = (index, station);
             }
         }
@@ -1219,7 +1226,8 @@ public static class MessageList
         state.Apply(index, source);
         // If every map on the cut was rejected, replace the raw commands
         // with an empty snapshot even when there was no earlier definition.
-        return state.Since(0, index) ?? (source.QuadMaps.Count > 0 ? new VizMessage() : null);
+        return state.Since(0, index) ??
+               (source.QuadMaps.Count > 0 || source.Locations.Count > 0 ? new VizMessage() : null);
     }
 
     private static readonly Dictionary<string, (double time, VizEventDialog command)> evictedDialogs = new();

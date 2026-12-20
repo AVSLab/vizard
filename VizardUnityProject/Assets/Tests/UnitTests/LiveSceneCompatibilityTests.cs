@@ -1702,7 +1702,8 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
             DataManager.InNoDisplayMode = rolling;
             DataManager.SaveMsgFileOnQuit = false;
             var initial = Frame(1);
-            initial.Locations.Add(new Types.Location { StationName = "A", ParentBodyName = "sat0", RGPP = { 1, 2, 3 } });
+            initial.Locations.Add(new Types.Location { StationName = "A", ParentBodyName = "sat0",
+                RGPP = { 1, 2, 3 }, GHatP = { 1, 0, 0 } }); // [m], unit normal
             initial.QuadMaps.Add(new Types.QuadMap { ID = 3, ParentBodyName = "sat0", Color = { 1, 2, 3 },
                 Vertices = { 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0 } }); // [m]
             MessageList.AddLiveMessage(initial);
@@ -2233,6 +2234,47 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         Assert.AreEqual(1, MessageList.TimestepsTotal);
         Broadcast(Frame(1));
         Assert.AreEqual(2, MessageList.TimestepsTotal);
+    }
+
+    [TestCase("normal", 0)]
+    [TestCase("position", 0)]
+    [TestCase("parent", 0)]
+    [TestCase("name", 0)]
+    [TestCase("normal", 25)]
+    [TestCase("position", 25)]
+    public void StationSubsetRequiresACompleteFirstDefinition(string missing, int following)
+    {
+        var old = (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit);
+        try
+        {
+            DataManager.InNoDisplayMode = following > 0;
+            DataManager.SaveMsgFileOnQuit = false;
+            var valid = new Types.Location { StationName = "A", ParentBodyName = "sat0",
+                RGPP = { 1, 2, 3 }, GHatP = { 1, 0, 0 } }; // [m], unit normal
+            var partial = valid.Clone();
+            partial.Label = "Rejected";
+            if (missing == "normal") partial.GHatP.Clear();
+            if (missing == "position") partial.RGPP.Clear();
+            if (missing == "parent") partial.ParentBodyName = "";
+            if (missing == "name") partial.StationName = "";
+            MessageList.AddLiveMessage(Frame(1));
+            void Append(Types.Location station = null)
+            {
+                var frame = Frame(1);
+                frame.Settings = null;
+                frame.CurrentTime.FrameNumber = MessageList.TimestepsTotal + 1;
+                if (station != null) frame.Locations.Add(station);
+                MessageList.AddLiveMessage(frame);
+            }
+            Append(partial);
+            for (int i = 0; i < following; i++) Append();
+            int cut = MessageList.TimestepsTotal - 1;
+            Assert.IsEmpty(MessageList.MessageForRecording(cut, cut).Locations);
+            Append(valid);
+            Assert.AreEqual(valid, MessageList.MessageForRecording(cut + 1, cut + 1).Locations[0]);
+            Assert.AreEqual("Rejected", partial.Label);
+        }
+        finally { (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit) = old; }
     }
 
     [Test]

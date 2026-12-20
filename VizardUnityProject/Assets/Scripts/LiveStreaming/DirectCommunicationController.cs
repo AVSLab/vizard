@@ -140,30 +140,11 @@ public class DirectCommunicationController : MonoBehaviour
     internal NetMQMessage RequestCallback(NetMQMessage request)
     {
         NetMQMessage response = new NetMQMessage();
-        //Parse the request to pull out the substring of the 
-        //request type
-        string requestString = "PING";
-        if (request.FrameCount > 0)
-        {
-            requestString = request[0].ConvertToString();
-        }
-
-        if (requestString.Contains("REQUEST_IMAGE"))
-        {
+        string requestString = request.FrameCount == 0 ? "" : request[0].ConvertToString();
+        if (requestString.StartsWith("REQUEST_IMAGE_", StringComparison.Ordinal))
             requestString = "REQUEST_IMAGE";
-        }
-        else if (requestString.Contains("REQUEST_INPUT"))
-        {
-            requestString = "REQUEST_INPUT";
-        }
-        else if (requestString.Contains("PING"))
-        {
-            requestString = "PING";
-        }
-        else if (requestString.Contains("SIM_UPDATE"))
-        {
-            requestString = "SIM_UPDATE";
-        }
+        if (requestString != "SIM_UPDATE" && request.FrameCount != 1)
+            requestString = "";
 
         //Take the correct action for the Basilisk request
         switch (requestString)
@@ -174,7 +155,9 @@ public class DirectCommunicationController : MonoBehaviour
                 break;
             case "SIM_UPDATE":
                 // DirectComm keeps two empty delimiter frames before the protobuf.
-                string mismatch = AcceptLiveUpdate(VizMessage.Parser.ParseFrom(request[3].ToByteArray()));
+                var frame = request.FrameCount == 4 && request[1].MessageSize == 0 && request[2].MessageSize == 0
+                    ? ParsePayload(request[3], VizMessage.Parser) : null;
+                string mismatch = frame == null ? RejectMalformedUpdate() : AcceptLiveUpdate(frame);
                 if (mismatch == null)
                 {
                     response.Append("OK");
@@ -319,6 +302,27 @@ public class DirectCommunicationController : MonoBehaviour
             new LiveSceneCompatibility(frame).GetMismatch(MessageList.FirstMessage);
     }
 
+    private static T ParsePayload<T>(NetMQFrame payload, MessageParser<T> parser) where T : class, IMessage<T>
+    {
+        try { return parser.ParseFrom(payload.ToByteArray()); }
+        catch (InvalidProtocolBufferException) { return null; }
+    }
+
+    private string RejectMalformedUpdate()
+    {
+        // An undecodable setup cannot authorize sparse updates or requests
+        // against the previous scene. Keep the listener available for recovery.
+        if (liveScene != null) waitingForSetup = true;
+        return RejectUpdate("Malformed SIM_UPDATE envelope or scene payload.");
+    }
+
+    private string RejectUpdate(string reason)
+    {
+        if (!rejectedUpdate) Interlocked.Exchange(ref pendingSceneError, reason);
+        rejectedUpdate = true;
+        return reason;
+    }
+
     private string AcceptLiveUpdate(VizMessage frame, bool completingBroadcast = false)
     {
         string mismatch = CheckLiveUpdate(frame, completingBroadcast);
@@ -327,11 +331,7 @@ public class DirectCommunicationController : MonoBehaviour
             // A broken setup may also change the model or mounts. A later sparse
             // sample cannot establish compatibility, even if its telemetry is valid.
             if (liveScene != null && frame.Settings != null) waitingForSetup = true;
-            // A broadcast publisher can send many incompatible frames before the user intervenes.
-            if (!rejectedUpdate)
-                Interlocked.Exchange(ref pendingSceneError, mismatch);
-            rejectedUpdate = true;
-            return mismatch;
+            return RejectUpdate(mismatch);
         }
 
         rejectedUpdate = false;
@@ -418,14 +418,17 @@ public class DirectCommunicationController : MonoBehaviour
     /// <param name="message">NetMQ SIM_UPDATE message</param>
     internal void ReceiveVizMessageSubSocket(NetMQMessage message)
     {
+        if (message.FrameCount == 0) return;
         string messageTopicReceived = message[0].ConvertToString();
         //If receiving a VizMessage protobuffer message:
         if (messageTopicReceived == "SIM_UPDATE")
         {
-            //Basilisk broadcast socket doesn't bother with empty frames between header and VizMessage
-            byte[] data = message[1].ToByteArray();
-            //Parse the vizMessage from the frame
-            VizMessage vizMessage = VizMessage.Parser.ParseFrom(data);
+            var vizMessage = message.FrameCount == 2 ? ParsePayload(message[1], VizMessage.Parser) : null;
+            if (vizMessage == null)
+            {
+                RejectMalformedUpdate();
+                return;
+            }
             // After a mismatch, wait for the next periodic settings frame. A partial
             // update may omit the parent or model that made the scene incompatible.
             if (rejectedUpdate && vizMessage.Settings == null) return;
@@ -451,10 +454,9 @@ public class DirectCommunicationController : MonoBehaviour
         //current Vizard view settings of the instructor
         else if (messageTopicReceived == "SYNC_SETTINGS" && !rejectedUpdate)
         {
-            byte[] data = message[1].ToByteArray();
-            //Parse the sync settings from the frame
-            VizBroadcastSyncSettings syncSettings = VizBroadcastSyncSettings.Parser.ParseFrom(data);
-            //Apply the latest sync settings to the broadcast viewer's Vizard instance
+            if (message.FrameCount != 2) return;
+            var syncSettings = ParsePayload(message[1], VizBroadcastSyncSettings.Parser);
+            if (syncSettings == null) return;
             MessageList.LatestBroadcastSyncSettings = syncSettings;
         }
     }

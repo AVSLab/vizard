@@ -1867,5 +1867,38 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         CheckReply(Send(a));
         CheckReply(Send(sparse));
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void IncompleteUpdateReturnsAnErrorAndAllowsRecovery(bool hasPayload)
+    {
+        CheckReply(Send(Frame(1)));
+        var request = new NetMQMessage();
+        request.Append("SIM_UPDATE");
+        if (hasPayload)
+        {
+            request.Append("");
+            request.Append("");
+            request.Append(new byte[] { 0x0a, 0x04, 0x08 });
+        }
+        CheckReply(controller.RequestCallback(request), "Malformed");
+        Assert.AreEqual(1, MessageList.TimestepsTotal);
+        CheckReply(Send(Frame(1)));
+    }
+
+    [TestCase("SYNC_SETTINGS")]
+    [TestCase("SIM_UPDATE")]
+    public void IncompleteBroadcastCannotInterruptSubsequentUpdates(string topic)
+    {
+        Broadcast(Frame(1));
+        var request = new NetMQMessage();
+        request.Append(topic);
+        controller.ReceiveVizMessageSubSocket(request);
+        request.Append(new byte[] { 0x0a, 0x04, 0x08 });
+        controller.ReceiveVizMessageSubSocket(request);
+        Assert.AreEqual(1, MessageList.TimestepsTotal);
+        Broadcast(Frame(1));
+        Assert.AreEqual(2, MessageList.TimestepsTotal);
+    }
 }
 #endif

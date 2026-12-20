@@ -287,5 +287,42 @@ public class TestMessageList : PlaybackTestFixture
             File.Delete(source);
         }
     }
+
+    [TestCase(-1, 10000, 103)]
+    [TestCase(0, 10000, 103)]
+    [TestCase(0, 50000000, 103)]
+    [TestCase(1, 10000, 1)]
+    [TestCase(1, 10000, 4)]
+    public void BufferedExportIndexesOnlyAcceptedSamples(int emptyBefore, int capacity, int first)
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            var src = Path.Combine(UnityEngine.Application.dataPath, "Tests", "TestMessageFiles", BufferRecording);
+            using var original = File.OpenRead(src);
+            using (var output = File.Create(path))
+            {
+                if (emptyBefore == 1)
+                    Google.Protobuf.MessageExtensions.WriteDelimitedTo(VizMessage.Parser.ParseDelimitedFrom(original), output);
+                if (emptyBefore >= 0) output.WriteByte(0);
+                original.CopyTo(output);
+            }
+            original.Position = 0;
+            for (int i = 0; i < first; i++) VizMessage.Parser.ParseDelimitedFrom(original);
+            var expected = VizMessage.Parser.ParseDelimitedFrom(original);
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(path, capacity));
+            var export = MessageList.SaveMessageSubset($"subset-{System.Guid.NewGuid():N}.bin", first, first + 2);
+            try
+            {
+                using var saved = File.OpenRead(export);
+                Assert.AreEqual(expected.CurrentTime.FrameNumber, VizMessage.Parser.ParseDelimitedFrom(saved).CurrentTime.FrameNumber);
+                Seek(200);
+                Seek(first);
+                Assert.AreEqual(expected.CurrentTime, MessageList.CurrentMessage.CurrentTime);
+            }
+            finally { File.Delete(export); }
+        }
+        finally { File.Delete(path); }
+    }
 }
 #endif

@@ -53,6 +53,7 @@ public static class MessageList
         new Dictionary<int, (int, int, GroundTrackFrame[])>();
 
     private static List<long> messageFilePositions = new List<long>();
+    private static long secondSampleOffset;
 
     private static int bufferStartIndex = -1;
     private static int bufferEndIndex = -1;
@@ -289,6 +290,10 @@ public static class MessageList
 
     private static void IndexFileSample(VizMessage message, long offset)
     {
+        // Only accepted samples occupy a logical index. The first two may
+        // have skipped empty envelopes, even within the same seek block.
+        if (timestepsTotal % countToNextMessagePositionIndex == 0) messageFilePositions.Add(offset);
+        if (timestepsTotal == 1) secondSampleOffset = offset;
         if (message.QuadMaps.Count != 0 || message.Locations.Count != 0)
             overlayOffsets.Add((timestepsTotal, offset));
         RecordPlaybackSettings(timestepsTotal, message);
@@ -617,13 +622,6 @@ public static class MessageList
                 {
                     try
                     {
-                        //Save off evenly spaced positions in file for a
-                        // total of "countOfFilePositionsIndexed" (to be used
-                        // to place FileStream position when reading file)
-                        if ((timestepsTotal % countToNextMessagePositionIndex) == 0) {
-                            messageFilePositions.Add(msgFile.Position);
-                        }
-
                         long offset = msgFile.Position;
                         VizMessage message = VizMessage.Parser.ParseDelimitedFrom(msgFile);
                         messageReadAttempt++;
@@ -641,7 +639,7 @@ public static class MessageList
                                         {
                                             SetBufferLimitAndIndexSpacing(firstMessage.Settings.MessageBufferSize,
                                                 msgFile.Length,
-                                                msgFile.Position, testBufferSize);
+                                                msgFile.Position - offset, testBufferSize);
                                         }
 
                                         SettingsMessageReceived = true;
@@ -726,6 +724,12 @@ public static class MessageList
         return targetIndex / countToNextMessagePositionIndex;
     }
 
+    private static VizMessage ReadIndexedSample(Stream input, int index)
+    {
+        if (index == 1) input.Position = secondSampleOffset;
+        return VizMessage.Parser.ParseDelimitedFrom(input);
+    }
+
     private static void LoadNextBuffer(int targetIndex)
     {
         if (!InBufferLoad)
@@ -747,7 +751,7 @@ public static class MessageList
                 {
                     try
                     {
-                        VizMessage testMessage = VizMessage.Parser.ParseDelimitedFrom(msgFile);
+                        VizMessage testMessage = ReadIndexedSample(msgFile, messageIndexAtCurrentFilePosition);
 
                         if (messageIndexAtCurrentFilePosition >= desiredIndex)
                         {
@@ -776,10 +780,10 @@ public static class MessageList
                     currentFilePosition = msgFile.Position;
                     if (currentFilePosition >= msgFile.Length)
                     {
-                        currentFilePosition = 0;
+                        currentFilePosition = messageFilePositions[0];
                         messageIndexAtCurrentFilePosition = 0;
                         desiredIndex = 0;
-                        msgFile.Position = 0;
+                        msgFile.Position = currentFilePosition;
                         messageReadAttempt = 0;
                         
                     }
@@ -1051,14 +1055,14 @@ public static class MessageList
             int block = CalculatePositionIndex(start);
             input.Position = messageFilePositions[block];
             for (int i = block * countToNextMessagePositionIndex; i < start; i++)
-                VizMessage.Parser.ParseDelimitedFrom(input);
+                ReadIndexedSample(input, i);
         }
 
         for (int i = start; i <= end; i++)
         {
             if (input != null && input.Position >= input.Length)
                 throw new EndOfStreamException($"Recording ended before sample {i}.");
-            var frame = input == null ? null : VizMessage.Parser.ParseDelimitedFrom(input);
+            var frame = input == null ? null : ReadIndexedSample(input, i);
             Google.Protobuf.MessageExtensions.WriteDelimitedTo(MessageForRecording(i, start, frame), output);
         }
     }

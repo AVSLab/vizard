@@ -89,8 +89,8 @@ public class QuadMapMethods : MonoBehaviour
             int correctIndex = DefinitionAt(currentIndex);
             if (correctIndex != currentAppliedMsgIndex)
             {
-                ApplyQuadMapSettings(myMessages[correctIndex], myMessages[currentAppliedMsgIndex]);
-                currentAppliedMsgIndex = correctIndex;
+                if (ApplyQuadMapSettings(myMessages[correctIndex], myMessages[currentAppliedMsgIndex]))
+                    currentAppliedMsgIndex = correctIndex;
             }
 
             if (VizardGUISettings.ShowQuadMapLabels)
@@ -104,8 +104,6 @@ public class QuadMapMethods : MonoBehaviour
     {
         if (myMapMsg.Vertices.Count == 0 || !CheckMap(myMapMsg)) return false;
         cameraToUse = MainCameraUtilities.MainCamera;
-        myMessages[msgIndex] = MapState.Merge(null, myMapMsg);
-        firstIndex = msgIndex;
         quadMapID = myMapMsg.ID;
 
         bool parentFound = false;
@@ -131,6 +129,8 @@ public class QuadMapMethods : MonoBehaviour
                 return false;
             }
 
+            myMessages[msgIndex] = MapState.Merge(null, myMapMsg);
+            firstIndex = msgIndex;
             name = "QuadMap" + quadMapID;
             InitializeLocationMarker();
             currentAppliedMsgIndex = msgIndex;
@@ -158,9 +158,11 @@ public class QuadMapMethods : MonoBehaviour
         int previousIndex = DefinitionAt(msgIndex);
         var previous = previousIndex < 0 ? null : myMessages[previousIndex];
         var effective = MapState.Merge(previous, myMapMsg);
+        // Do not let an unresolved parent become the basis of later sparse
+        // commands or displace the last good definition during headless runs.
+        if (effective != applied && !ApplyQuadMapSettings(effective, applied)) return;
         if (effective == previous)
         {
-            if (previous != applied) ApplyQuadMapSettings(previous, applied);
             currentAppliedMsgIndex = previousIndex;
             return;
         }
@@ -169,17 +171,16 @@ public class QuadMapMethods : MonoBehaviour
         if (MessageList.RollingHeadless) myMessages.Clear();
         if (myMessages.Count == 0 || msgIndex < firstIndex) firstIndex = msgIndex;
         myMessages[msgIndex] = effective;
-        ApplyQuadMapSettings(effective, applied);
         currentAppliedMsgIndex = msgIndex;
     }
 
-    private void ApplyQuadMapSettings(MapState map, MapState previous)
+    private bool ApplyQuadMapSettings(MapState map, MapState previous)
     {
         // Hidden commands still update the definition. Rewinds restore a complete
         // snapshot, while a label or visibility change can reuse the current mesh.
-        hidden = map.IsHidden;
         bool reparent = map.ParentBodyName.Length != 0 && map.ParentBodyName != parentBodyName;
-        if (reparent) SetParentBody(map.ParentBodyName);
+        if (reparent && !SetParentBody(map.ParentBodyName)) return false;
+        hidden = map.IsHidden;
         bool changed = previous == null ||
             (map.Vertices != previous.Vertices && !map.Vertices.Equals(previous.Vertices));
         if (map.Vertices.Count != 0 && (reparent || changed))
@@ -191,6 +192,7 @@ public class QuadMapMethods : MonoBehaviour
         if (myLabel && map.Label != previous?.Label)
             UpdateLabel(map.Label == "NOLABEL" ? "" : map.Label);
         RefreshVisibility();
+        return true;
     }
 
     private bool SetParentBody(string bodyName)

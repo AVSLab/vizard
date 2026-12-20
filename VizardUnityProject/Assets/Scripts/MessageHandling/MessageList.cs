@@ -219,7 +219,7 @@ public static class MessageList
         int expired = messageIndex - HeadlessHistoryLength;
         if (RollingHeadless && expired >= 0 && messages.TryRemove(expired, out var sample))
         {
-            evictedOverlays.Apply(expired, sample);
+            evictedOverlays.Apply(expired, sample, allowMapDeltas: true);
             RememberEvictedDialogs(sample);
         }
     }
@@ -340,12 +340,17 @@ public static class MessageList
             stations.Clear();
         }
 
-        internal void Apply(int index, VizMessage sample)
+        internal void Apply(int index, VizMessage sample, bool allowMapDeltas = false)
         {
             foreach (var update in sample.QuadMaps)
             {
                 if (QuadMapError(update) != null) continue;
                 maps.TryGetValue(update.ID, out var previous);
+                // A delayed display may already own the mesh and need only
+                // a visibility change. A recording must stand on its own.
+                if (!HasOverlayParent(sample, update.ParentBodyName)) continue;
+                if (previous.map == null && update.ParentBodyName.Length == 0 &&
+                    !(allowMapDeltas && update.Vertices.Count == 0)) continue;
                 var map = MapState.Merge(previous.map, update);
                 if (map != previous.map) maps[update.ID] = (index, map);
             }

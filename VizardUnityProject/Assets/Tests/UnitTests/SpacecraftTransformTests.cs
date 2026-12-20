@@ -1190,6 +1190,32 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         }
     }
 
+    [TestCase("missing")]
+    [TestCase("Deputy")]
+    public void UnknownQuadParentLeavesDisplayAndHistoryIntact(string parent)
+    {
+        var map = CreateTestMap();
+        var mesh = map.meshObject.GetComponent<MeshFilter>().sharedMesh;
+        var original = mesh.vertices;
+        map.UpdateQuadMapSettings(new VizMessage.Types.QuadMap
+        {
+            ID = 7, ParentBodyName = parent, Label = "Rejected", IsHidden = true,
+            Color = { 0, 255, 0 }, Vertices = { 0, 0, 0, 12, 0, 0, 12, 12, 0, 0, 12, 0 } // [m]
+        }, 1);
+        CollectionAssert.AreEqual(original, mesh.vertices);
+        Assert.IsTrue(map.meshObject.activeSelf);
+        Assert.AreSame(deputy.transform, map.transform.parent);
+        Assert.AreEqual(1, MapHistory(map).Count);
+
+        map.UpdateQuadMapSettings(new VizMessage.Types.QuadMap { ID = 7, Label = "Valid" }, 2);
+        CollectionAssert.AreEqual(original, mesh.vertices);
+        Assert.AreSame(deputy.transform, map.transform.parent);
+        map.UpdateQuadMapSettings(new VizMessage.Types.QuadMap { ID = 7, ParentBodyName = "chief" }, 3);
+        Assert.AreSame(target.transform, map.transform.parent);
+        map.SendMessage("FixedUpdate"); // Playback is still at frame zero.
+        Assert.AreSame(deputy.transform, map.transform.parent);
+    }
+
     [Test]
     public void MapHistorySharesGeometryAcrossMetadataChanges()
     {

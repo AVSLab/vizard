@@ -2217,6 +2217,61 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         finally { (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit) = old; }
     }
 
+    [TestCase("missing", 0)]
+    [TestCase("missing", 25)]
+    [TestCase("", 1)]
+    [TestCase("sat1", 1)]
+    public void RecordedMapRequiresAResolvableParent(string parent, int followingFrames)
+    {
+        var old = (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit);
+        try
+        {
+            DataManager.InNoDisplayMode = followingFrames > 20;
+            DataManager.SaveMsgFileOnQuit = false;
+            var start = Frame(2);
+            var original = new Types.QuadMap { ID = 7, ParentBodyName = "sat0", Color = { 0, 255, 0 },
+                Vertices = { 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0 } }; // [m]
+            start.QuadMaps.Add(original);
+            MessageList.AddLiveMessage(start);
+            var next = Frame(2);
+            next.Settings = null;
+            next.QuadMaps.Add(new Types.QuadMap { ID = 7, ParentBodyName = parent, Label = "Updated", IsHidden = true });
+            MessageList.AddLiveMessage(next);
+            for (int i = 0; i < followingFrames; i++)
+            {
+                var sample = Frame(2);
+                sample.Settings = null;
+                MessageList.AddLiveMessage(sample);
+            }
+            var expected = original.Clone();
+            if (parent != "missing")
+            {
+                expected.ParentBodyName = parent.Length == 0 ? "sat0" : parent;
+                expected.Label = "Updated";
+                expected.IsHidden = true;
+            }
+            int cut = MessageList.TimestepsTotal - 1;
+            var maps = MessageList.MessageForRecording(cut, cut).QuadMaps;
+            Assert.AreEqual(1, maps.Count);
+            Assert.AreEqual(expected, maps[0]);
+            Assert.AreEqual(parent, next.QuadMaps[0].ParentBodyName);
+        }
+        finally { (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit) = old; }
+    }
+
+    [TestCase("")]
+    [TestCase("missing")]
+    public void UnboundQuadCannotSeedARecording(string parent)
+    {
+        MessageList.AddLiveMessage(Frame(1));
+        var frame = Frame(1);
+        frame.Settings = null;
+        frame.QuadMaps.Add(new Types.QuadMap { ID = 7, ParentBodyName = parent, Color = { 1, 2, 3 },
+            Vertices = { 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0 } }); // [m]
+        MessageList.AddLiveMessage(frame);
+        Assert.IsEmpty(MessageList.MessageForRecording(1, 1).QuadMaps);
+    }
+
     [Test]
     public void IncompleteMapColorAtCutCannotIntroduceAnInvalidMap()
     {

@@ -531,5 +531,67 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         CheckReply(Send(frame));
         Assert.AreEqual(expected, CameraMessageUtilities.GetCameraParentName(4));
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void InputRepliesAreDeliveredOnceAndResetOnlyOnAcceptedRestart(bool restart)
+    {
+        var old = (VizInputUtilities.eventDialogManager, DataManager.SocketIsReceiveOnly);
+        try
+        {
+            DataManager.SocketIsReceiveOnly = false;
+            var input = controller.gameObject.AddComponent<VizInputAccumulator>();
+            controller.SendMessage("Awake");
+            var frame = Frame(1);
+            frame.Settings.KeyboardLiveInput = "x";
+            CheckReply(Send(frame));
+            var dialogs = controller.gameObject.AddComponent<EventDialogManager>();
+            controller.ConnectEventDialogManager(dialogs);
+            VizInput ReadInput()
+            {
+                var request = new NetMQMessage();
+                request.Append("REQUEST_INPUT");
+                return VizInput.Parser.ParseFrom(controller.RequestCallback(request)[1].ToByteArray());
+            }
+
+            dialogs.ReceiveEventReply(new VizEventReply { EventHandlerID = "run", Reply = "Acknowledge" });
+            var first = ReadInput();
+            var next = frame.Clone();
+            next.Settings = null;
+            next.CurrentTime.FrameNumber = 2;
+            next.CurrentTime.SimTimeElapsed = 2e9; // [ns]
+            CheckReply(Send(next));
+            MessageList.SetNextIndex(1);
+            input.currentKeys = "x";
+            var ping = new NetMQMessage();
+            ping.Append("PING");
+            controller.RequestCallback(ping);
+            CheckReply(Send(Frame(2)), "Expected 1 spacecraft");
+            if (restart)
+                frame.Settings.KeyboardLiveInput = "y";
+            else
+            {
+                frame.CurrentTime.FrameNumber = 3;
+                frame.CurrentTime.SimTimeElapsed = 3e9; // [ns]
+            }
+            CheckReply(Send(frame));
+            MessageList.SetNextIndex(2);
+            var result = ReadInput();
+            Assert.AreEqual(restart ? "" : "x", result.KeyInputs.Keys);
+            Assert.IsEmpty(result.Replies);
+            Assert.AreEqual(restart ? 0 : 1, result.BroadcastSyncSettings.DialogEvents.Count);
+            controller.Update();
+            Assert.AreEqual(restart ? "y" : "x", typeof(VizInputAccumulator).GetField("listenerKeys",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(input));
+            Assert.IsEmpty(ReadInput().Replies);
+            Assert.AreEqual(1, first.Replies.Count);
+            for (int i = 0; i < 4; ++i) ReadInput();
+            Assert.IsEmpty(ReadInput().BroadcastSyncSettings.DialogEvents);
+        }
+        finally
+        {
+            (VizInputUtilities.eventDialogManager, DataManager.SocketIsReceiveOnly) = old;
+        }
+    }
 }
 #endif

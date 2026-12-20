@@ -37,6 +37,9 @@ public class DirectCommunicationController : MonoBehaviour
 
     private CancellationTokenSource stopping = new CancellationTokenSource();
     private LiveSceneCompatibility liveScene;
+    private VizMessage.Types.TimeStamp lastAcceptedTime;
+    private (int index, string keys)? pendingInputReset;
+    private readonly object inputLock = new object();
     private bool rejectedUpdate;
     private string pendingSceneError;
 
@@ -182,7 +185,19 @@ public class DirectCommunicationController : MonoBehaviour
                 break;
             case "REQUEST_INPUT":
                 //Send all listened for user input that occurred since last request
-                VizInput inputResponse = vizInputs.GetInputResponseMessage();
+                VizInput inputResponse;
+                lock (inputLock)
+                {
+                    // An immediate poll may precede the Unity tick that retires the old UI.
+                    inputResponse = pendingInputReset.HasValue
+                        ? new VizInput
+                        {
+                            FrameNumber = MessageList.CurrentIndex + 1,
+                            KeyInputs = new VizInput.Types.KeyboardInput(),
+                            BroadcastSyncSettings = new VizBroadcastSyncSettings()
+                        }
+                        : vizInputs.GetInputResponseMessage();
+                }
                 response.Append("VIZARD_INPUT");
                 response.Append(inputResponse.ToByteArray());
                 break;
@@ -287,7 +302,13 @@ public class DirectCommunicationController : MonoBehaviour
         }
 
         rejectedUpdate = false;
+        bool restart = MessageList.StartsNewRun(lastAcceptedTime, frame);
         MessageList.AddLiveMessage(frame);
+        lastAcceptedTime = frame.CurrentTime;
+        if (restart && !ReferenceEquals(vizInputs, null))
+        {
+            lock (inputLock) pendingInputReset = (MessageList.TimestepsTotal - 1, frame.Settings.KeyboardLiveInput);
+        }
         liveScene ??= new LiveSceneCompatibility(MessageList.FirstMessage);
         return null;
     }
@@ -339,6 +360,14 @@ public class DirectCommunicationController : MonoBehaviour
     // Unity UI calls belong on the main thread. Keep early errors until the scene console exists.
     internal void Update()
     {
+        lock (inputLock)
+        {
+            if (pendingInputReset is { } reset && vizInputs && vizInputs.eventDialogManager)
+            {
+                vizInputs.StartRun(reset.index, DataManager.SocketIsReceiveOnly ? "" : reset.keys);
+                pendingInputReset = null;
+            }
+        }
         if (Volatile.Read(ref pendingSceneError) == null ||
             (!DataManager.InNoDisplayMode && VizardGUISettings.ConsoleLog == null)) return;
 

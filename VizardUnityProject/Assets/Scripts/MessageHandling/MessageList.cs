@@ -312,6 +312,12 @@ public static class MessageList
         }
     }
 
+    // Periodic full setups and socket pings are not run boundaries.
+    internal static bool StartsNewRun(VizMessage.Types.TimeStamp previous, VizMessage frame) =>
+        frame.Settings != null && previous != null && frame.CurrentTime != null &&
+        (frame.CurrentTime.SimTimeElapsed < previous.SimTimeElapsed ||
+         frame.CurrentTime.FrameNumber < previous.FrameNumber);
+
     public static void AddLiveMessage(VizMessage message)
     {
         lock (liveHistoryLock)

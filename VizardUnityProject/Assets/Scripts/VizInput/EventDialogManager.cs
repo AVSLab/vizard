@@ -67,6 +67,24 @@ public class EventDialogManager : MonoBehaviour
         panelInGridPosition.Add(new int[9]);
     }
 
+    internal void StartRun(int index)
+    {
+        foreach (var panel in existingPanels.Values)
+        {
+            if (!panel) continue;
+            panel.SetActive(false);
+            alertIconMgr.RemoveButtonAndPanelFromInventory(panel);
+            Destroy(panel);
+        }
+        existingPanels.Clear();
+        panelInGridPosition.Clear();
+        panelInGridPosition.Add(new int[9]);
+        lastSyncSettings.Clear();
+        CurrentReplies.Clear();
+        CurrentEventDialogs.Clear();
+        lastProcessedIndex = index - 1;
+    }
+
     void Update()
     {
         if (lastProcessedIndex != MessageList.CurrentIndex)
@@ -117,7 +135,7 @@ public class EventDialogManager : MonoBehaviour
                 }
             }
 
-            CurrentEventDialogs[dialog.EventHandlerID] = dialog.Clone();
+            lock (CurrentReplies) CurrentEventDialogs[dialog.EventHandlerID] = dialog.Clone();
         }
     }
 
@@ -250,14 +268,17 @@ public class EventDialogManager : MonoBehaviour
     
     public void ReceiveEventReply(VizEventReply reply, GameObject sender = null)
     {
-        CurrentReplies.Add(reply);
+        lock (CurrentReplies)
+        {
+            CurrentReplies.Add(reply);
+            if (reply.EventHandlerDestroyed) CurrentEventDialogs.Remove(reply.EventHandlerID);
+        }
 
         if (reply.EventHandlerDestroyed)
         {
             int[] gridMatrixValues = sender.GetComponent<EventDialogHandler>()
                 .GetGridLayoutStartingPositionIndices();
             existingPanels.Remove(reply.EventHandlerID);
-            CurrentEventDialogs.Remove(reply.EventHandlerID);
             alertIconMgr.RemoveButtonAndPanelFromInventory(sender);
             MakeSpaceInGridAvailable(gridMatrixValues[0], gridMatrixValues[1]);
             Destroy(sender);

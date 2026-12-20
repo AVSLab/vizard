@@ -273,8 +273,26 @@ public static class MessageList
         }
     }
 
+    // Publish a sorted snapshot only on a restart. Most sessions have no breaks.
+    private static volatile int[] runStarts = Array.Empty<int>();
+    private static VizMessage.Types.TimeStamp previousTime;
+
+    internal static bool IsRunStart(int index)
+    {
+        var starts = runStarts;
+        return starts.Length != 0 && Array.BinarySearch(starts, index) >= 0;
+    }
+
     private static void RecordPlaybackSettings(int index, VizMessage message)
     {
+        if (StartsNewRun(previousTime, message) && !IsRunStart(index))
+        {
+            var starts = runStarts;
+            Array.Resize(ref starts, starts.Length + 1);
+            starts[starts.Length - 1] = index;
+            runStarts = starts;
+        }
+        previousTime = message.CurrentTime;
         // Basilisk sends a fresh epoch separately from ordinary telemetry.
         if (message.Epoch != null) epochHistory.Record(index, message.Epoch);
         if (message.Cameras.Count == 0) return;
@@ -597,6 +615,8 @@ public static class MessageList
             liveCameraSettings.Clear();
             cameraHistory.Clear();
             epochHistory.Clear();
+            previousTime = null;
+            runStarts = Array.Empty<int>();
             timestepsTotal = 0;
             ClearBuffer();
         }
@@ -833,7 +853,7 @@ public static class MessageList
                         currentColor):SpacecraftStateUtilities.GetGroundTrackColorFromMessage(messages[i].Spacecraft[scIndex],
                         currentColor);
 
-                if ((newColor != currentColor)||(i==startMsgIndexToPlot))
+                if (newColor != currentColor || i == startMsgIndexToPlot || IsRunStart(i))
                 {
                     truePathLinePlotter.lineColors.Add(newColor);
                     truePathLinePlotter.colorChangeIndices.Add(i);
@@ -957,6 +977,12 @@ public static class MessageList
             }
             for (int i = retained; i < count; i++) messages.TryRemove(i, out _);
 
+            if (runStarts.Length > 0)
+            {
+                // If the first frame was discarded, split at the next surviving sample.
+                runStarts = runStarts.Select(i => i / denominator * numerator + Math.Min(i % denominator, numerator))
+                    .Distinct().ToArray();
+            }
             epochHistory.Compress(numerator, denominator);
             foreach (var history in cameraHistory.Values) history.Compress(numerator, denominator);
 
@@ -1002,6 +1028,8 @@ public static class MessageList
         VisibleHistoryUpdateCount = 0;
         cameraHistory.Clear();
         epochHistory.Clear();
+        previousTime = null;
+        runStarts = Array.Empty<int>();
         firstMessageAdded=false;
         DesiredNextIndex = -1;
         timestepsTotal=0;

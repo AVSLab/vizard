@@ -124,6 +124,8 @@ public class TruePathLinePlotter : MonoBehaviour
                             }
                         }
 
+                        if (applyLineColorChanges && i + startFrameNumber + 1 == colorChangeIndices[changeIndex]
+                            && MessageList.IsRunStart(i + startFrameNumber + 1)) continue;
                         GL.Vertex3(pointsToDrawOnscreen[i].x, pointsToDrawOnscreen[i].y, pointsToDrawOnscreen[i].z);
                         GL.Vertex3(pointsToDrawOnscreen[i + 1].x, pointsToDrawOnscreen[i + 1].y,
                             pointsToDrawOnscreen[i + 1].z);
@@ -144,10 +146,11 @@ public class TruePathLinePlotter : MonoBehaviour
         int count = lineColors.Count;
         // Missing components inherit the previous color. Repeated RGB and opaque RGBA are equivalent.
         var components = isOrbitLine ? craft.TrueTrajectoryLineColor : craft.GroundTrackLineColor;
-        if (count == 0) hasLineColor = false;
+        bool split = count > 0 && MessageList.IsRunStart(index);
+        if (count == 0 || split) hasLineColor = false;
         if (components.Count < 3)
         {
-            if (count > 0) return false;
+            if (count > 0 && !split) return false;
         }
         else
         {
@@ -161,7 +164,7 @@ public class TruePathLinePlotter : MonoBehaviour
         Color color = isOrbitLine
             ? SpacecraftStateUtilities.GetTruePathColorFromMessage(craft, previous)
             : SpacecraftStateUtilities.GetGroundTrackColorFromMessage(craft, previous);
-        if (count > 0 && color == previous) return false;
+        if (count > 0 && !split && color == previous) return false;
 
         lineColors.Add(color);
         colorChangeIndices.Add(index);
@@ -172,12 +175,14 @@ public class TruePathLinePlotter : MonoBehaviour
     internal void AppendGroundTrackPoint(int index, Vector3 point, VizMessage.Types.Spacecraft craft)
     {
         int piece = lineColors.Count - 1;
-        var line = truePathLinePieces[piece];
-        int offset = index - colorChangeIndices[piece];
-        line.positionCount = offset + 1;
-        line.SetPosition(offset, point);
-
-        // The endpoint of the old color also starts the new color.
+        // A color change shares a vertex. A restart has no connecting segment.
+        if (!MessageList.IsRunStart(index))
+        {
+            var line = truePathLinePieces[piece];
+            int offset = index - colorChangeIndices[piece];
+            line.positionCount = offset + 1;
+            line.SetPosition(offset, point);
+        }
         if (!RecordLineColor(index, craft)) return;
         EnsureLineRenderers();
         var next = truePathLinePieces[piece + 1];
@@ -202,6 +207,13 @@ public class TruePathLinePlotter : MonoBehaviour
         }
     }
 
+    private int LastVertex(int piece, int first, int count)
+    {
+        if (piece + 1 >= colorChangeIndices.Count) return count - 1;
+        int next = colorChangeIndices[piece + 1];
+        return next - first - (MessageList.IsRunStart(next) ? 1 : 0);
+    }
+
     // Only the last submitted piece can grow. A new color shares its first vertex
     // with the preceding piece, including when several changes arrive in one batch.
     internal bool TryAppendOrbitPoints(int previousCount)
@@ -214,7 +226,7 @@ public class TruePathLinePlotter : MonoBehaviour
         var line = truePathLinePieces[piece];
         int start = colorChangeIndices[piece] - first;
         if (line.positionCount != previousCount - start) return false;
-        int end = piece + 1 < colorChangeIndices.Count ? colorChangeIndices[piece + 1] - first : PointCount - 1;
+        int end = LastVertex(piece, first, PointCount);
         // A large catch-up is cheaper as a bulk copy than hundreds of native calls.
         const int maxIndividualWrites = 64;
         if (end - previousCount + 1 > maxIndividualWrites)
@@ -232,8 +244,8 @@ public class TruePathLinePlotter : MonoBehaviour
         EnsureLineRenderers();
         while (++piece < colorChangeIndices.Count)
         {
-            start = end;
-            end = piece + 1 < colorChangeIndices.Count ? colorChangeIndices[piece + 1] - first : PointCount - 1;
+            start = colorChangeIndices[piece] - first;
+            end = LastVertex(piece, first, PointCount);
             SetCurrentLineRenderer(piece, pointsToDrawOnscreen, start, end - start + 1);
         }
         return true;
@@ -259,11 +271,11 @@ public class TruePathLinePlotter : MonoBehaviour
         int start = 0;
         while (applyLineColorChanges && piece + 1 < colorChangeIndices.Count)
         {
-            int end = colorChangeIndices[piece + 1] - first;
+            int end = LastVertex(piece, first, count);
             if (end < start || end >= count) break;
             SetCurrentLineRenderer(piece, points, start, end - start + 1);
-            start = end;
             piece++;
+            start = colorChangeIndices[piece] - first;
         }
         SetCurrentLineRenderer(piece, points, start, count - start);
         DisableExcessLineRenderers(piece);

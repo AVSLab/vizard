@@ -510,7 +510,12 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         int replacements = 0;
         for (int i = 2; i < 130; i++)
         {
-            MessageList.AddLiveMessage(frames[i % frames.Length]);
+            // Cycle the positions, but keep the stream clock moving forward.
+            var telemetry = frames[i % frames.Length].Clone();
+            telemetry.Settings = null;
+            telemetry.CurrentTime.FrameNumber = i + 1;
+            telemetry.CurrentTime.SimTimeElapsed = MessageList.GetMessageAtIndex(i - 1).CurrentTime.SimTimeElapsed + 1e9; // [ns]
+            MessageList.AddLiveMessage(telemetry);
             MessageList.SetNextIndex(i);
             path.CallTruePathUpdate();
             var current = path.truePathLinePlotter.pointsToDrawOnscreen;
@@ -1266,7 +1271,10 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         }
         Draw();
         ApplyCompression();
-        MessageList.AddLiveMessage(frames[0]);
+        // Reuse the earlier positions as telemetry, without replaying a run setup.
+        var telemetry = frames[0].Clone();
+        telemetry.Settings = null;
+        MessageList.AddLiveMessage(telemetry);
         MessageList.AddLiveMessage(frames[2]);
         Assert.AreEqual(0, MessageList.CurrentIndex);
         Assert.AreEqual(5, MessageList.TimestepsTotal);
@@ -1631,6 +1639,48 @@ public class TestTruePathTrajectory : PlaybackTestFixture
     {
         Settings.TruePathLineMode = 4;
         Assert.DoesNotThrow(UpdateLines);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void RestartKeepsSeparateStripsAfterCompression(bool ground)
+    {
+        var orbit = CreateLiveOrbit();
+        var track = orbit.groundTrackLineTruePath;
+        var path = orbit.truePathOrbitLine;
+        var draw = ground
+            ? (System.Action)System.Delegate.CreateDelegate(typeof(System.Action), track, "FixedUpdate")
+            : path.CallTruePathUpdate;
+        var plot = ground ? track.GetComponentInChildren<TruePathLinePlotter>(true) : path.truePathLinePlotter;
+        draw();
+        int count = MessageList.TimestepsTotal;
+        var restart = MessageList.FirstMessage.Clone();
+        restart.Settings ??= new VizProtobufferMessage.VizMessage.Types.VizSettingsPb();
+        restart.CurrentTime.FrameNumber = 1;
+        restart.CurrentTime.SimTimeElapsed = 0;
+        MessageList.AddLiveMessage(restart);
+        MessageList.SetNextIndex(count);
+        draw();
+        void CheckStrips(int prior, int current)
+        {
+            var strips = plot.GetComponentsInChildren<LineRenderer>(true);
+            Assert.AreEqual(prior, strips[0].positionCount);
+            Assert.AreEqual(current, strips[1].positionCount);
+            Assert.AreEqual(new[] { 0, prior }, plot.colorChangeIndices);
+        }
+        CheckStrips(count, 1);
+        var next = restart.Clone();
+        next.Settings = null;
+        next.CurrentTime.FrameNumber++;
+        next.CurrentTime.SimTimeElapsed = 1e9; // [ns]
+        MessageList.AddLiveMessage(next);
+        MessageList.SetNextIndex(count + 1);
+        draw();
+        CheckStrips(count, 2);
+        // The setup itself is discarded. The next retained vertex begins a new strip.
+        MessageList.CompressLiveMessages(1, 2);
+        draw();
+        CheckStrips((count + 1) / 2, 1);
     }
 }
 #endif

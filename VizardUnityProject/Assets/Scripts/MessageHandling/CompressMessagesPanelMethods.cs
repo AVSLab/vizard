@@ -70,7 +70,7 @@ public class CompressMessagesPanelMethods : MonoBehaviour
     {
         ApplyButton.interactable = TryReadFraction(out int keep, out int total);
         errorText.text = ApplyButton.interactable
-            ? $"First {keep} of {total} retained ({100.0 * keep / total:0.0}%). Restart boundaries and unread dialogs are preserved." +
+            ? $"First {keep} of {total} retained ({100.0 * keep / total:0.0}%). Restart boundaries, dialogs, locations and quad maps are always retained." +
               (MessageList.PreserveCameraSample ? " The latest camera frame is always kept." : "")
             : "Enter a fraction between 0 and 1 using whole numbers.";
     }

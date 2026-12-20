@@ -1512,7 +1512,7 @@ public static class MessageList
                 bool boundary = retainedBefore[i] == -1;
                 retainedBefore[i] = retained;
                 if (!boundary && i != pinned && i % denominator >= numerator &&
-                    (i < unread || messages[i].VizEventDialogs.Count == 0) &&
+                    messages[i].VizEventDialogs.Count == 0 &&
                     messages[i].Locations.Count == 0 && messages[i].QuadMaps.Count == 0) continue;
                 if (i <= CurrentIndex) selected = retained;
                 if (retained != i) messages[retained] = messages[i];

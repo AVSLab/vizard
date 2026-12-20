@@ -226,6 +226,8 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
     {
         Advance("First");
         Advance();
+        Advance(); // A discardable sample between the two retained commands.
+        Advance();
         var pending = Frame();
         pending.VizEventDialogs.Add(Dialog("Pending"));
         MessageList.AddLiveMessage(pending);
@@ -233,7 +235,8 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         MessageList.SetNextIndex(MessageList.TimestepsTotal - 1);
         manager.SendMessage("Update");
         SinglePanel("Pending");
-        Assert.AreEqual(3, MessageList.TimestepsTotal);
+        Assert.AreEqual(5, MessageList.TimestepsTotal);
+        Assert.AreEqual("First", MessageList.GetMessageAtIndex(1).VizEventDialogs[0].DisplayString);
     }
 
     [Test]
@@ -464,6 +467,37 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
             }
         }
         finally { System.IO.File.Delete(file); }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void CompressionPreservesConsumedDialogClosure(bool compress)
+    {
+        Advance();
+        Advance("Warning");
+        var close = Frame();
+        var cmd = Dialog("Warning");
+        cmd.DurationOfDisplay = -1;
+        close.VizEventDialogs.Add(cmd);
+        MessageList.AddLiveMessage(close);
+        Advance();
+        Assert.IsEmpty(manager.CurrentEventDialogs);
+        if (compress) MessageList.CompressLiveMessages(1, 2);
+        bool active = false;
+        for (int i = 0; i < MessageList.TimestepsTotal; i++)
+            foreach (var d in MessageList.MessageForRecording(i, 0).VizEventDialogs)
+                active = d.DurationOfDisplay != -1;
+        Assert.IsFalse(active, "Compressed recording reopens an already closed warning");
+    }
+
+    [Test]
+    public void CompressionPreservesDisplayedDialogOpening()
+    {
+        Advance("Warning");
+        Advance();
+        Advance();
+        MessageList.CompressLiveMessages(1, 2);
+        Assert.AreEqual(1, MessageList.MessageForRecording(1, 0).VizEventDialogs.Count);
     }
 }
 #endif

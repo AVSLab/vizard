@@ -79,7 +79,7 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         earth = new GameObject("Earth");
         Bodies.CelestialBodiesList = new List<GameObject> { earth };
         Bodies.SunIndex = -1;
-        earth.AddComponent<PlanetController>().mu = (float)Bodies.GetMu(earth.name);
+        earth.AddComponent<PlanetController>().mu = Bodies.GetMu(earth.name);
         Bodies.SpacecraftLocalViewScale = 1; // [Unity units/m]
         Bodies.LocalPlanetViewScale = 1e5; // [m/Unity unit]
         Bodies.HelioCenteredViewScale = 1e9; // [m/Unity unit]
@@ -1103,7 +1103,7 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         var moon = new GameObject("Moon");
         moon.transform.SetParent(earth.transform);
         Bodies.CelestialBodiesList.Add(moon);
-        moon.AddComponent<PlanetController>().mu = (float)Bodies.GetMu(moon.name);
+        moon.AddComponent<PlanetController>().mu = Bodies.GetMu(moon.name);
         var message = MessageList.CurrentMessage;
         var body = message.CelestialBodies[0].Clone();
         body.BodyName = moon.name;

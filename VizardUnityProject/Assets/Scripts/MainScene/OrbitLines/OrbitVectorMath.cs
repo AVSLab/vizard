@@ -374,7 +374,7 @@ public static class OrbitVectorMath
 					GameObject body = CelestialBodyStateUtilities.CelestialBodiesList[bodyIndex];
 					if (body.CompareTag("Sun"))
 					{
-						bodyMu = (float) CelestialBodyStateUtilities.GetMu("sun");
+						bodyMu = CelestialBodyStateUtilities.GetMu("sun");
 					}
 					else
 					{

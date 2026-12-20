@@ -342,11 +342,11 @@ public static class CelestialBodyStateUtilities{
     public static double GetMu(string bodyName){
         if (celestialBodyDictionary.TryGetValue(bodyName, out var value))
         {
-            return (float) value[1];
+            return value[1];
         }
         if (celestialBodyDictionary.ContainsKey(bodyName.ToLower()))
         {
-            return (float) celestialBodyDictionary[bodyName.ToLower()][1];
+            return celestialBodyDictionary[bodyName.ToLower()][1];
         }
         foreach (string keyValue in celestialBodyDictionary.Keys)
         {

@@ -676,7 +676,7 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         UpdatePose();
         var moon = new GameObject("moon");
         moon.transform.SetParent(root.transform);
-        moon.AddComponent<PlanetController>().mu = (float)Bodies.GetMu("moon");
+        moon.AddComponent<PlanetController>().mu = Bodies.GetMu("moon");
         Bodies.CelestialBodiesList.Add(moon);
         var msg = MessageList.CurrentMessage;
         var body = msg.CelestialBodies[0].Clone();

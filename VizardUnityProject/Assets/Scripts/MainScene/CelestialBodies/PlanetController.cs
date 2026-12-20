@@ -35,7 +35,7 @@ public class PlanetController : MonoBehaviour {
     public string modelKey;
     public float planetRadius; //meters
     public float ellipticity;// (1- r_p/r_eq)
-    public float mu;
+    public double mu; // [km^3/s^2]
     public bool isMoon;
     public bool updateParentBody;
 	
@@ -106,7 +106,7 @@ public class PlanetController : MonoBehaviour {
 		
         ellipticity = CelestialBodyStateUtilities.GetCelestialBodyEllipticity(name);
 
-        mu = (float) CelestialBodyStateUtilities.GetMu(name);
+        mu = CelestialBodyStateUtilities.GetMu(name);
 
         if ((parentBodyIndex == -1)&&(CelestialBodyStateUtilities.SunMsgAvailable)){
             updateParentBody = true; //Couldn't find a match for the parent body string, so do the sphere of influence calculations

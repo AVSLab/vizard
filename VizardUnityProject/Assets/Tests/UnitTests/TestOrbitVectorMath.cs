@@ -513,5 +513,21 @@ public class TestOrbitVectorMath : PlaybackTestFixture
             Assert.Less(error, 1e-5, $"Position error in km at {dt} s");
         }
     }
+
+    [TestCase("earth", 0)]
+    [TestCase("Earth", 0)]
+    [TestCase("earth", -1)]
+    [TestCase("earth", 1)]
+    public void EscapeBoundaryUsesUnroundedGravity(string key, int side)
+    {
+        const double radius = 7000; // [km]
+        // Use the table value independently of the code under test.
+        double escape = System.Math.Sqrt(2 * EarthMu / radius); // [km/s]
+        double speed = escape * (1 + side * 1e-8); // [km/s]
+        double mu = CelestialBodyStateUtilities.GetMu(key); // [km^3/s^2]
+        double[] orbit = OrbitalMotion.rv2elem(mu, new[] { radius, 0, 0 }, new[] { 0, speed, 0 });
+        Assert.AreEqual(-side, System.Math.Sign(orbit[0]), "Sign of the semimajor axis");
+        Assert.AreEqual(EarthMu, mu);
+    }
 }
 #endif

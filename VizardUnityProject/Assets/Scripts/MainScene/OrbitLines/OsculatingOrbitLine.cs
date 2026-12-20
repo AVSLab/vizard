@@ -424,7 +424,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 		else if (chiefElem[0] > 0)
 		{
 			currentTA = OrbitalMotion.SignedAnomaly(currentTA);
-			var flight = new OrbitalMotion.EllipticFlightTime(chiefElem[0], eccentricity, currentTA, chiefParentBodyMu);
+			var flight = new OrbitalMotion.EllipticFlightTime(chiefElem, chiefParentBodyMu);
 			double start = currentTA + pastOrbitDegreeRangeRadians;
 			double end = currentTA + futureOrbitDegreeRangeRadians;
 			for (int i = 0; i <= segmentCount; i++)

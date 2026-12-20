@@ -27,6 +27,10 @@ using static System.Math;
 /// </summary>
 public static class OrbitalMotion
 {
+	// Below this separation from unity use angular momentum instead of
+	// subtracting nearly equal numbers to recover the periapsis.
+	private const double NearUnity = 1e-6;
+
 	// Compute the fixed geometry once for an entire arc. Only the anomaly changes
 	// between vertices, including the midpoints tested by the adaptive sampler.
 	internal readonly struct OrbitGeometry
@@ -49,7 +53,7 @@ public static class OrbitalMotion
 			// motion. The measured angular momentum still gives a positive periapsis.
 			bool finiteAxis = Abs(a) > OrbitVectorMath.EPS;
 			double periapsis = elements.Length > 8 ? elements[8] : 0; // [km]
-			bool nearUnity = finiteAxis && Abs(e - 1) < OrbitVectorMath.EPS;
+			bool nearUnity = finiteAxis && Abs(e - 1) < (periapsis > 0 ? NearUnity : OrbitVectorMath.EPS);
 			rectilinear = nearUnity && periapsis == 0;
 			periapsisOverAxis = nearUnity ? periapsis / a : 0;
 			p = nearUnity ? periapsis * (1 + e) : finiteAxis ? a * (1 - e * e) : 2 * periapsis; // [km]
@@ -149,21 +153,16 @@ public static class OrbitalMotion
 			double radius = elements.Length > 6 ? elements[6] : 0; // [km]
 			double qScale = periapsis > 0 ? Sqrt(Abs(a) * periapsis * (1 + e))
 				: Abs(a) * Sqrt(Abs(1 - e * e)); // [km]
-			bool useRadius = periapsis > 0 && radius > 2 * periapsis && Abs(1 - e) < 1e-6;
-			timeScale = Sqrt(Abs(a * a * a) / mu);
 			if (a > 0)
 			{
-				// Keep inbound anomalies near zero. Near periapsis, subtracting
-				// small increments from a full revolution can erase the flight time.
-				current = SignedAnomaly(current);
-				// r - rp = 2 a e sin²(E/2). True anomaly supplies the direction.
-				double E = useRadius
-					? (current < 0 ? -2 : 2) * Asin(Sqrt(Min(1, (radius - periapsis) / (2 * a * e))))
-					: CalculateEccentricAnomaly(current, e);
-				initialMeanAnomaly = E - e * Sin(E);
+				var flight = new EllipticFlightTime(elements, mu);
+				initialMeanAnomaly = flight.EpochMean;
+				timeScale = flight.Scale;
 			}
 			else if (a < 0)
 			{
+				timeScale = Sqrt(-a * a * a / mu);
+				bool useRadius = periapsis > 0 && radius > 2 * periapsis && Abs(1 - e) < NearUnity;
 				// r - rp = 2 |a| e sinh²(H/2).
 				double H = useRadius
 					? (current < 0 ? -2 : 2) * System.Math.Asinh(Sqrt((radius - periapsis) / (-2 * a * e)))
@@ -233,24 +232,40 @@ public static class OrbitalMotion
 
 	internal readonly struct EllipticFlightTime
 	{
-		private readonly double eccentricity, epochMean;
-		private readonly double scale; // [s]
+		private readonly double eccentricity, current, sinScale, cosScale;
+		internal readonly double EpochMean; // [rad]
+		internal readonly double Scale; // [s]
 
-		internal EllipticFlightTime(double a, double e, double current, double mu)
+		internal EllipticFlightTime(System.ReadOnlySpan<double> elements, double mu)
 		{
+			double a = elements[0]; // [km]
+			double e = elements[1];
+			current = SignedAnomaly(elements[5]);
+			double radius = elements.Length > 6 ? elements[6] : 0; // [km]
+			double periapsis = elements.Length > 8 ? elements[8] : 0; // [km]
+			bool nearUnity = periapsis > 0 && Abs(1 - e) < NearUnity;
 			eccentricity = e;
-			scale = Sqrt(a * a * a / mu);
-			double epoch = CalculateEccentricAnomaly(current, e);
-			epochMean = epoch - e * Sin(epoch);
+			Scale = Sqrt(a * a * a / mu);
+			sinScale = Sqrt(nearUnity ? periapsis / a : 1 - e);
+			cosScale = Sqrt(1 + e);
+
+			// Near apoapsis the measured radius resolves the epoch more precisely
+			// than the true anomaly. r - rp = 2 a e sin²(E/2).
+			double epoch = nearUnity && radius > 2 * periapsis
+				? (current < 0 ? -2 : 2) * Asin(Sqrt(Min(1, (radius - periapsis) / (2 * a * e))))
+				: 2 * Atan2(sinScale * Sin(current / 2), cosScale * Cos(current / 2));
+			EpochMean = epoch - e * Sin(epoch);
 		}
 
 		internal double Elapsed(double angle)
 		{
+			if (angle == current) return 0;
 			// Keep complete turns separate from the signed partial revolution.
 			double turns = Abs(angle) > PI ? Round(angle / (2 * PI)) : 0;
-			double sample = CalculateEccentricAnomaly(angle - turns * (2 * PI), eccentricity);
+			double half = (angle - turns * (2 * PI)) / 2;
+			double sample = 2 * Atan2(sinScale * Sin(half), cosScale * Cos(half));
 			double mean = sample - eccentricity * Sin(sample);
-			return scale * ((mean - epochMean) + turns * (2 * PI));
+			return Scale * ((mean - EpochMean) + turns * (2 * PI));
 		}
 	}
 

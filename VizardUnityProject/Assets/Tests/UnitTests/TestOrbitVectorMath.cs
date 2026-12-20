@@ -529,5 +529,23 @@ public class TestOrbitVectorMath : PlaybackTestFixture
         Assert.AreEqual(-side, System.Math.Sign(orbit[0]), "Sign of the semimajor axis");
         Assert.AreEqual(EarthMu, mu);
     }
+
+    [TestCase(0.01)]
+    [TestCase(0.001)]
+    [TestCase(0.00001)]
+    public void NearlyRadialGeometryPreservesApoapsis(double transverseMetersPerSec)
+    {
+        var r = new Unity.Mathematics.double3(7000, 0, 0); // [km]
+        var v = new Unity.Mathematics.double3(1, transverseMetersPerSec / 1000, 0); // [km/s]
+        var elements = new double[10];
+        Assert.IsTrue(OrbitalMotion.TryWriteElements(EarthMu, r, v, elements));
+        var geometry = new OrbitalMotion.OrbitGeometry(elements);
+        double radius = Unity.Mathematics.math.length(geometry.Position(System.Math.PI)); // [km]
+        Assert.AreEqual(elements[9], radius, 1e-5, "Apoapsis from orbital energy in km");
+        // At eccentric anomaly pi/2 the radius equals a. Compute sin(f) from h.
+        double sinF = r.x * v.y / System.Math.Sqrt(EarthMu * elements[0]);
+        var position = geometry.Position(System.Math.Atan2(sinF, -elements[1]));
+        Assert.AreEqual(elements[0], Unity.Mathematics.math.length(position), 0.001, "Quadrature radius in km");
+    }
 }
 #endif

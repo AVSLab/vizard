@@ -1464,5 +1464,26 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
                 worst = Math.Max(worst, Vector3.Distance(center, renderer.GetPosition(i)) * Bodies.LocalPlanetViewScale);
         Assert.Less(worst, 2.0, "maximum apparent separation of identical states in meters");
     }
+
+    // Transverse and radial components in m/s. Exercise Hill and inertial output.
+    [TestCase(0.01, -1000.0, 3)]
+    [TestCase(0.01, 1000.0, 1)]
+    [TestCase(0.00001, 1000.0, 1)]
+    [TestCase(0.00001, 1000.0, 3)]
+    [TestCase(0.000001, 1.0, 1)]
+    [TestCase(1.0, 1000.0, 1)]
+    [TestCase(7000.0, 1000.0, 1)]
+    public void NearlyRadialChiefAndDeputyRemainCoincident(double transverse, double radial, int mode)
+    {
+        AddFrame();
+        var fleet = MessageList.CurrentMessage.Spacecraft;
+        fleet[0].Velocity[0] = radial;
+        fleet[0].Velocity[1] = transverse;
+        fleet.Add(fleet[0].Clone());
+        Settings.ChiefSpacecraftIndex = 1;
+        Settings.SpacecraftRelativeOsculatingOrbits = true;
+        Settings.SpacecraftRelativeOrbitMode = mode;
+        CheckCoincidentSamples();
+    }
 }
 #endif

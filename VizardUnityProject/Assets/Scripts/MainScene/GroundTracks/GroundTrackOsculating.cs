@@ -233,7 +233,7 @@ public class GroundTrackOsculating : MonoBehaviour
 	    {
 		    //Closed orbit
 		    bool currentTAWithinDegreeRange = currentTA >= startTA && currentTA <= endTA;
-		    var flight = new OrbitalMotion.EllipticFlightTime(a, eccentricity, currentTA, parentBodyMu);
+		    var flight = new OrbitalMotion.EllipticFlightTime(elements, parentBodyMu);
 		    double cta = startTA;
 		    for (int i = 0; i <= segmentCount; i++)
 		    {

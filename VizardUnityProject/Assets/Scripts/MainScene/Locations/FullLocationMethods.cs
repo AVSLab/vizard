@@ -45,6 +45,16 @@ public class FullLocationMethods : MonoBehaviour
     private Vector3 scaleToGetCorrectFOV;
     private float viewableThreshold = 10000f;
     private bool userProvidedRange;
+    private Mesh scoopMesh;
+    private Material scoopMaterial;
+    private float scoopRadius;
+    private float scoopAngle;
+
+    private void OnDestroy()
+    {
+        if (scoopMesh) Destroy(scoopMesh);
+        if (scoopMaterial) Destroy(scoopMaterial);
+    }
 
     public bool entireSpacecraftIsTarget = true;
     
@@ -137,14 +147,8 @@ public class FullLocationMethods : MonoBehaviour
     public void SetColor(Color newColor)
     {
         visibleCone.GetComponent<MeshRenderer>().material.color = new Color(newColor.r, newColor.g, newColor.b, 0.2f);
-        if (stationRange > 0)
-        {
-            visibleScoop.GetComponent<MeshRenderer>().material.color = new Color(newColor.r, newColor.g, newColor.b, 0.2f);
-        }
+        if (scoopMaterial) scoopMaterial.color = new Color(newColor.r, newColor.g, newColor.b, 0.2f);
     }
-    
-
-
 
     private void SetFieldOfViewAndVisibleConeSize(float fieldOfView, float range, float parentBodyRadius)
     {
@@ -166,15 +170,21 @@ public class FullLocationMethods : MonoBehaviour
         {
             visibleRadius = stationRange / parentBodyRadius;
             visibleConeHeight = visibleRadius * Mathf.Cos(FOV / 2 * Mathf.PI / 180);
-            int numRingsToCreate = (int) FOV / 5;
-            if (numRingsToCreate <= 0)
+            // Label, position and color updates do not change the cap geometry.
+            // Keep one mesh and one private material throughout the station's life.
+            if (!scoopMesh || FOV != scoopAngle || visibleRadius != scoopRadius)
             {
-                numRingsToCreate = 1;
+                int rings = Mathf.Max(1, (int)FOV / 5);
+                CSSUtilities.BuildHemisphereMesh(visibleScoop, rings, 36, FOV, true, true, visibleRadius, scoopMesh);
+                if (!scoopMesh)
+                {
+                    scoopMesh = visibleScoop.GetComponent<MeshFilter>().sharedMesh;
+                    scoopMaterial = visibleScoop.GetComponent<MeshRenderer>().material;
+                    scoopMaterial.color = visibleCone.GetComponent<MeshRenderer>().material.color;
+                }
+                scoopAngle = FOV;
+                scoopRadius = visibleRadius;
             }
-
-            CSSUtilities.BuildHemisphereMesh(visibleScoop, numRingsToCreate, 36, FOV, true, true, visibleRadius);
-            visibleScoop.GetComponent<MeshRenderer>().material.color =
-                visibleCone.GetComponent<MeshRenderer>().material.color;
             visibleScoop.SetActive(true);
             userProvidedRange = true;
         }
@@ -463,6 +473,6 @@ public class FullLocationMethods : MonoBehaviour
     public void ToggleVisibleConeElements(bool isOn)
     {
         visibleCone.SetActive(isOn);
-        visibleScoop.SetActive(isOn);
+        visibleScoop.SetActive(isOn && userProvidedRange);
     }
 }

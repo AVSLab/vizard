@@ -1463,5 +1463,56 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         Assert.IsFalse(draw.meshObject.activeSelf);
         CollectionAssert.AreEqual(original, mesh.vertices);
     }
+
+    [Test]
+    public void StationReusesItsRangeMeshAcrossLabelColorAndGeometryChanges()
+    {
+        WithStation((site, full) =>
+        {
+            var filter = full.visibleScoop.GetComponent<MeshFilter>();
+            var renderer = full.visibleScoop.GetComponent<MeshRenderer>();
+            var mesh = filter.sharedMesh;
+            var material = renderer.sharedMaterial;
+            var original = mesh.bounds.size;
+            for (int i = 1; i <= 5; ++i)
+                site.ProcessLocationMessage(new VizMessage.Types.Location
+                {
+                    StationName = "Site", Label = "Label" + i, Range = 4 // [m]
+                }, i);
+            Assert.AreSame(mesh, filter.sharedMesh);
+            Assert.AreEqual(original, mesh.bounds.size);
+            Assert.AreEqual("Label5", site.GetCurrentLocationSettings().Label);
+
+            site.ProcessLocationMessage(new VizMessage.Types.Location
+            {
+                StationName = "Site", Range = 8, Color = { 0, 255, 0, 255 } // [m], RGBA
+            }, 6);
+            Assert.AreSame(mesh, filter.sharedMesh);
+            Assert.AreSame(material, renderer.sharedMaterial);
+            Assert.AreEqual(new Color(0, 1, 0, 0.2f), material.color);
+            Assert.Less((mesh.bounds.size - 2 * original).magnitude, 1e-5f);
+            int count = mesh.vertexCount;
+            site.ProcessLocationMessage(new VizMessage.Types.Location
+            {
+                StationName = "Site", Range = 8, FieldOfView = 45 // [m], [deg]
+            }, 7);
+            Assert.AreSame(mesh, filter.sharedMesh);
+            Assert.Less(mesh.vertexCount, count);
+        });
+    }
+
+    [Test]
+    public void StationWithoutRangeHidesItsPreviousRangeCap()
+    {
+        WithStation((site, full) =>
+        {
+            full.ToggleVisibleConeElements(true);
+            Assert.IsTrue(full.visibleScoop.activeSelf);
+            site.ProcessLocationMessage(new VizMessage.Types.Location { StationName = "Site" }, 1);
+            full.ToggleVisibleConeElements(true);
+            Assert.IsTrue(full.visibleCone.activeSelf);
+            Assert.IsFalse(full.visibleScoop.activeSelf);
+        });
+    }
 }
 #endif

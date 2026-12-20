@@ -95,6 +95,46 @@ public class DeviceDisplayTests : PlaybackTestFixture
         Assert.AreEqual(8, bar.sizeDelta.y);
     }
 
+    [TestCase("sparse")]
+    [TestCase("numeric tag")]
+    [TestCase("different rating")]
+    public void ThrusterGroupsKeepDistinctMountsAndRatings(string mode)
+    {
+        var first = new Types.Thruster { ThrusterTag = "bank1", MaxThrust = 2 }; // [N]
+        var second = new Types.Thruster
+        {
+            ThrusterTag = mode == "different rating" ? "bank1" : "bank",
+            MaxThrust = mode == "numeric tag" ? 12 : 4 // [N]
+        };
+        var setup = new VizMessage
+        {
+            CurrentTime = new Types.TimeStamp { FrameNumber = 1 },
+            Spacecraft = { new Types.Spacecraft
+                { SpacecraftName = "Sat", Thrusters = { first, second, first.Clone() } } }
+        };
+        MessageList.AddLiveMessage(setup);
+        var next = setup.Clone();
+        next.CurrentTime.FrameNumber = 2;
+        if (mode == "sparse")
+        {
+            foreach (var thruster in next.Spacecraft[0].Thrusters)
+            {
+                thruster.ThrusterTag = "";
+                thruster.MaxThrust = 0;
+                thruster.CurrentThrust = 1; // [N]
+            }
+        }
+        MessageList.AddLiveMessage(next);
+        foreach (int index in new[] { 1, 0 })
+        {
+            MessageList.CurrentIndex = index;
+            var groups = ThrusterUtilities.GetThrusterGroups(0);
+            Assert.AreEqual(2, groups.Count);
+            foreach (var group in groups.Values)
+                CollectionAssert.AreEqual(group.Contains(0) ? new[] { 0, 2 } : new[] { 1 }, group);
+        }
+    }
+
     [TestCase(-0.5)]
     [TestCase(double.NaN)]
     public void SunSensorPanelKeepsInvalidReadingsWithinBarBounds(double reading)

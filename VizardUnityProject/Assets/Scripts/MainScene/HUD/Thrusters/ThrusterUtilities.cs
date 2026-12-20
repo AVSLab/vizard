@@ -26,24 +26,19 @@ public static class ThrusterUtilities {
 	private static float particleLifeTimeScalar = 1f;
 
 	public static Dictionary<string, List<int>> GetThrusterGroups(int spacecraftIndex){
-		Dictionary<string, List<int>> finalThrusterGroupsForDisplay = new Dictionary<string, List<int>>();
-		//First divide up the spacecraft's thrusters by the group ID and also by maxThrust
-		for(int i = 0; i< MessageList.FirstMessage.Spacecraft[spacecraftIndex].Thrusters.Count;i++){
-			string currentThrusterTag = MessageList.CurrentMessage.Spacecraft [spacecraftIndex].Thrusters [i].ThrusterTag;
-			if ((currentThrusterTag == "")||(currentThrusterTag == null)){
-				currentThrusterTag = "none";
+		var finalThrusterGroupsForDisplay = new Dictionary<string, List<int>>();
+		// Group by the fixed configuration, even if later frames only send thrust.
+		var thrusters = MessageList.FirstMessage.Spacecraft[spacecraftIndex].Thrusters;
+		for (int i = 0; i < thrusters.Count; i++){
+			var thruster = thrusters[i];
+			// Delimit the rating so numeric tag suffixes cannot be mistaken for digits of thrust.
+			string key = System.FormattableString.Invariant(
+				$"Spacecraft{spacecraftIndex}:{thruster.ThrusterTag}:{thruster.MaxThrust:R}");
+			if (!finalThrusterGroupsForDisplay.TryGetValue(key, out var group)){
+				group = new List<int>();
+				finalThrusterGroupsForDisplay.Add(key, group);
 			}
-			double currentMaxThrust = MessageList.CurrentMessage.Spacecraft [spacecraftIndex].Thrusters [i].MaxThrust;
-			//Sort into sets by thrusterTag and maxThrust
-			string myGroupName = $"Spacecraft{spacecraftIndex}{currentThrusterTag}{currentMaxThrust}";
-			if(finalThrusterGroupsForDisplay.ContainsKey(myGroupName)){
-				List<int> thrustersInGroup = finalThrusterGroupsForDisplay[myGroupName];
-				thrustersInGroup.Add(i);
-				finalThrusterGroupsForDisplay[myGroupName] = thrustersInGroup;
-			}else{
-				List<int> thrustersInGroup = new List<int> {i};
-				finalThrusterGroupsForDisplay[myGroupName] = thrustersInGroup;
-			}
+			group.Add(i);
 		}
 
 		return finalThrusterGroupsForDisplay;

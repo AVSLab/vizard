@@ -510,10 +510,9 @@ public class SpacecraftController : MonoBehaviour {
                 float geomScaleFactor = 0.002f;
                 if (setGroupValues == false)
                 {
-                    currentMaxThrust = MessageList.CurrentMessage.Spacecraft[spacecraftIndex].Thrusters[i]
-                        .MaxThrust;
-                    var currentThrusterTag = MessageList.CurrentMessage.Spacecraft[spacecraftIndex].Thrusters[i]
-                        .ThrusterTag;
+                    var setup = MessageList.FirstMessage.Spacecraft[spacecraftIndex].Thrusters[i];
+                    currentMaxThrust = setup.MaxThrust;
+                    var currentThrusterTag = setup.ThrusterTag;
                     if ((currentThrusterTag == null) || (currentThrusterTag == ""))
                     {
                         thrusterGroupContainer.name = $"Thruster Group:{currentMaxThrust}";
@@ -532,7 +531,7 @@ public class SpacecraftController : MonoBehaviour {
                     .InitializeThrusterHUDUnit(spacecraftIndex, i, gameObject);
                 thrusterHUDUnit.name = "Thruster_" + i;
                 //thrusterHUDUnit.transform.SetParent(thrusterGroupContainer.transform);
-                if (MessageList.FirstMessage.Spacecraft[spacecraftIndex].Thrusters[i].MaxThrust > 0)
+                if (currentMaxThrust > 0)
                 {
                     geomScaleFactor *= (float) currentMaxThrust;
                 }

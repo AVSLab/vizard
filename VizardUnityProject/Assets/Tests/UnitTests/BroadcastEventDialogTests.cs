@@ -283,5 +283,19 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         Assert.IsFalse(panel.eventDialogPanel.activeSelf);
         Assert.AreSame(panel, SinglePanel("Last command"));
     }
+
+    [Test]
+    public void RestartReleasesTrayUntilNewTrainerForcesSync()
+    {
+        Advance(sync: new VizBroadcastSyncSettings { ForceTrainerSettings = true, CurrentEventDialogs = { Dialog("Old") } });
+        Assert.IsTrue(manager.alertIconMgr.alertIconTrayButtonBlocker.activeSelf);
+        MessageList.LatestBroadcastSyncSettings = null;
+        manager.StartRun(MessageList.TimestepsTotal);
+        Advance("Current");
+        Assert.AreEqual("Current", manager.CurrentEventDialogs[DialogId].DisplayString);
+        Assert.IsFalse(manager.alertIconMgr.alertIconTrayButtonBlocker.activeSelf);
+        Advance(sync: new VizBroadcastSyncSettings { ForceTrainerSettings = true, CurrentEventDialogs = { Dialog("New trainer") } });
+        Assert.IsTrue(manager.alertIconMgr.alertIconTrayButtonBlocker.activeSelf);
+    }
 }
 #endif

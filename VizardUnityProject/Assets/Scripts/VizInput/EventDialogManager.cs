@@ -80,6 +80,8 @@ public class EventDialogManager : MonoBehaviour
             Destroy(panel);
         }
         existingPanels.Clear();
+        // A run without a trainer will never receive an explicit sync-off packet.
+        if (alertIconMgr) alertIconMgr.BlockButtonAccess(false);
         panelInGridPosition.Clear();
         panelInGridPosition.Add(new int[9]);
         VizInputUtilities.FirstSync = true;

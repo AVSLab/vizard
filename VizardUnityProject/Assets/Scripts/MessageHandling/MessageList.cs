@@ -288,12 +288,37 @@ public static class MessageList
     // only for packets containing overlay commands, never their vertex arrays.
     private static readonly List<(int index, long offset)> overlayOffsets = new();
 
+    // Only dialog packets need to survive a seek outside the resident file
+    // buffer. Keep their commands and clocks without retaining scene geometry.
+    private static readonly List<int> dialogIndices = new();
+    private static readonly List<VizMessage> recordedDialogs = new();
+
+    internal static int RunStartAt(int index)
+    {
+        var starts = runStarts;
+        int position = Array.BinarySearch(starts, index);
+        if (position < 0) position = ~position - 1;
+        return position >= 0 ? starts[position] : 0;
+    }
+
+    internal static void ReplayDialogs(int first, int last, Action<VizMessage> apply)
+    {
+        int i = dialogIndices.BinarySearch(first);
+        if (i < 0) i = ~i;
+        for (; i < dialogIndices.Count && dialogIndices[i] <= last; i++) apply(recordedDialogs[i]);
+    }
+
     private static void IndexFileSample(VizMessage message, long offset)
     {
         // Only accepted samples occupy a logical index. The first two may
         // have skipped empty envelopes, even within the same seek block.
         if (timestepsTotal % countToNextMessagePositionIndex == 0) messageFilePositions.Add(offset);
         if (timestepsTotal == 1) secondSampleOffset = offset;
+        if (message.VizEventDialogs.Count != 0)
+        {
+            dialogIndices.Add(timestepsTotal);
+            recordedDialogs.Add(new VizMessage { CurrentTime = message.CurrentTime, VizEventDialogs = { message.VizEventDialogs } });
+        }
         if (message.QuadMaps.Count != 0 || message.Locations.Count != 0)
             overlayOffsets.Add((timestepsTotal, offset));
         RecordPlaybackSettings(timestepsTotal, message);
@@ -836,6 +861,8 @@ public static class MessageList
             cameraHistory.Clear();
             evictedOverlays.Clear();
             overlayOffsets.Clear();
+            dialogIndices.Clear();
+            recordedDialogs.Clear();
             epochHistory.Clear();
             sceneHistory.Clear();
             restartSetups.Clear();
@@ -981,12 +1008,7 @@ public static class MessageList
     private static VizMessage OverlaySnapshot(int index, VizMessage source)
     {
         var state = new OverlayState();
-        int start = 0;
-        foreach (int boundary in runStarts)
-        {
-            if (boundary > index) break;
-            start = boundary;
-        }
+        int start = RunStartAt(index);
         if (filepath != null && !DataManager.IsLiveSim && messages.Count < timestepsTotal)
         {
             if (overlayOffsets.Count == 0) return null;
@@ -1508,6 +1530,8 @@ public static class MessageList
         cameraHistory.Clear();
         evictedOverlays.Clear();
         overlayOffsets.Clear();
+        dialogIndices.Clear();
+        recordedDialogs.Clear();
         epochHistory.Clear();
         sceneHistory.Clear();
         restartSetups.Clear();

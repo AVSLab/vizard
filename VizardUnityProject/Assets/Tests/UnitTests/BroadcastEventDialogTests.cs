@@ -420,5 +420,50 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         Advance(sync: new VizBroadcastSyncSettings { ForceTrainerSettings = true });
         Assert.IsFalse(panel.gameObject.activeSelf);
     }
+
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    public void RecordedRestartRetiresPreviousRunPanels(bool restart, bool jump)
+    {
+        DataManager.IsLiveSim = false;
+        DataManager.SocketIsReceiveOnly = false;
+        MessageList.ResetForTests();
+        var file = System.IO.Path.GetTempFileName();
+        try
+        {
+            using (var stream = System.IO.File.Create(file))
+            {
+                for (int i = 1; i <= 100; i++)
+                {
+                    var frame = Frame();
+                    if (i == 1 || i == 3) frame.Settings = new VizMessage.Types.VizSettingsPb();
+                    frame.CurrentTime.FrameNumber = restart && i == 3 ? 1 : i;
+                    if (i == 2) frame.VizEventDialogs.Add(Dialog("Old run"));
+                    if (jump && i == 3) frame.VizEventDialogs.Add(Dialog("New run"));
+                    Google.Protobuf.MessageExtensions.WriteDelimitedTo(frame, stream);
+                }
+            }
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(file, jump ? 100 : 100000));
+            MessageList.SetNextIndex(1);
+            manager.SendMessage("Update");
+            var panel = SinglePanel("Old run");
+            MessageList.SetNextIndex(jump ? 85 : 2);
+            if (MessageList.DesiredNextIndex != -1) MessageList.SetNextIndex(85);
+            Assert.AreEqual(restart, MessageList.IsRunStart(2));
+            manager.SendMessage("Update");
+            Assert.AreEqual(!restart, panel && panel.eventDialogPanel.activeInHierarchy);
+            Assert.IsEmpty(manager.CurrentReplies);
+            if (jump)
+            {
+                Assert.AreEqual("New run", manager.CurrentEventDialogs[DialogId].DisplayString);
+                MessageList.SetNextIndex(1);
+                if (MessageList.DesiredNextIndex != -1) MessageList.SetNextIndex(1);
+                manager.SendMessage("Update");
+                Assert.AreEqual("Old run", manager.CurrentEventDialogs[DialogId].DisplayString);
+            }
+        }
+        finally { System.IO.File.Delete(file); }
+    }
 }
 #endif

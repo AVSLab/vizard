@@ -37,6 +37,7 @@ public class EventDialogManager : MonoBehaviour
 
     private Dictionary<string, GameObject> existingPanels = new Dictionary<string, GameObject>();
     private int lastProcessedIndex;
+    private System.Action<VizMessage> replayDialog;
     private VizBroadcastSyncSettings appliedSync;
     private List<VizEventReply> lastSyncSettings = new List<VizEventReply>();
     public Dictionary<string, VizEventDialog> CurrentEventDialogs = new Dictionary<string, VizEventDialog>();
@@ -94,10 +95,21 @@ public class EventDialogManager : MonoBehaviour
 
     void Update()
     {
+        if (!DataManager.IsLiveSim)
+        {
+            int current = MessageList.CurrentIndex;
+            if (current == lastProcessedIndex || MessageList.DesiredNextIndex != -1) return;
+            int start = MessageList.RunStartAt(current);
+            if (current < lastProcessedIndex || lastProcessedIndex < start) StartRun(start);
+            MessageList.ReplayDialogs(lastProcessedIndex + 1, current, replayDialog ??= ProcessEventDialogs);
+            lastProcessedIndex = current;
+            return;
+        }
+
         // Sync packets are independent of SIM_UPDATE and can arrive while paused.
         // The listener publishes a new snapshot for each packet.
         var sync = MessageList.LatestBroadcastSyncSettings;
-        if (DataManager.IsLiveSim && DataManager.SocketIsReceiveOnly &&
+        if (DataManager.SocketIsReceiveOnly &&
             VizInputUtilities.ForceBroadcastSyncSettings && sync != null)
         {
             if (!ReferenceEquals(appliedSync, sync) || VizInputUtilities.FirstSync)

@@ -45,6 +45,11 @@ public class QuadMapMethods : MonoBehaviour
     
     private readonly int layerMask = ((1 << 7) |(1 << 9) | (1 << 11) | (1 << 24)); //7=UnlitSC, 9=TrueBodySizeColliders, 11 = Spacecraft, 24 = LabelMarkers
 
+    internal void RemapAfterCompression(int[] retainedBefore)
+    {
+        myMessages = MessageList.RemapOverlayHistory(myMessages, retainedBefore, ref firstIndex, ref currentAppliedMsgIndex);
+    }
+
     void FixedUpdate()
     {
         int currentIndex = MessageList.CurrentIndex;

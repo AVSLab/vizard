@@ -1398,5 +1398,48 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         }
         finally { (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit) = old; }
     }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void CompressionRetainsOneTimeOverlayCommands(bool compress)
+    {
+        bool wasLive = DataManager.IsLiveSim;
+        DataManager.IsLiveSim = true;
+        try
+        {
+            MessageList.AddLiveMessage(Frame(1));
+            var sample = Frame(1);
+            sample.Settings = null;
+            sample.CurrentTime.FrameNumber = 2;
+            sample.Locations.Add(new Types.Location { StationName = "A", ParentBodyName = "sat0", RGPP = { 1, 2, 3 }, GHatP = { 0, 0, 1 } });
+            sample.QuadMaps.Add(new Types.QuadMap { ID = 10, ParentBodyName = "sat0", Vertices = { 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0 } });
+            MessageList.AddLiveMessage(sample);
+            var next = Frame(1);
+            next.Settings = null;
+            next.CurrentTime.FrameNumber = 3;
+            MessageList.AddLiveMessage(next);
+            if (compress) MessageList.CompressLiveMessages(1, 2);
+            int count = 0;
+            for (int i = 0; i < MessageList.TimestepsTotal; ++i)
+            {
+                var saved = MessageList.MessageForRecording(i, 0);
+                count += saved.Locations.Count + saved.QuadMaps.Count;
+            }
+            Assert.AreEqual(2, count);
+        }
+        finally { DataManager.IsLiveSim = wasLive; }
+    }
+
+    [Test]
+    public void CompressionRemapsAlreadyAppliedOverlayIndices()
+    {
+        var values = new System.Collections.Generic.Dictionary<int, string> { [2] = "create", [4] = "hide" };
+        int first = 2, current = 4;
+        var mapped = MessageList.RemapOverlayHistory(values, new[] { 0, 1, 1, 2, 2, 3 }, ref first, ref current);
+        Assert.AreEqual(1, first);
+        Assert.AreEqual(2, current);
+        Assert.AreEqual("create", mapped[first]);
+        Assert.AreEqual("hide", mapped[current]);
+    }
 }
 #endif

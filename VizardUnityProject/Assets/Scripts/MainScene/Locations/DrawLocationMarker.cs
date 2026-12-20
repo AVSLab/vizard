@@ -104,6 +104,11 @@ public class DrawLocationMarker : MonoBehaviour
         return false;
     }
 
+    internal void RemapAfterCompression(int[] retainedBefore)
+    {
+        myMsgs = MessageList.RemapOverlayHistory(myMsgs, retainedBefore, ref firstIndex, ref currentAppliedMsgIndex);
+    }
+
     void FixedUpdate()
     {
         int currentIndex = MessageList.CurrentIndex;

@@ -30,6 +30,16 @@ public class LocationManager : MonoBehaviour
     private bool useFullLocations;
     
     // Start is called once before the first execution of Update after the MonoBehaviour is created
+    private void Awake() => MessageList.OverlayHistoryCompressed += RemapAfterCompression;
+    private void OnDestroy() => MessageList.OverlayHistoryCompressed -= RemapAfterCompression;
+
+    private void RemapAfterCompression(int[] retainedBefore)
+    {
+        lastProcessedIndex = retainedBefore[lastProcessedIndex + 1] - 1;
+        foreach (var marker in CelestialBodyStateUtilities.LocationsDictionary.Values)
+            if (marker) marker.RemapAfterCompression(retainedBefore);
+    }
+
     void Start()
     {
         if (MessageList.FirstMessage.Settings!=null)

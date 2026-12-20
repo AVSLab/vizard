@@ -29,6 +29,16 @@ public class QuadMapManager : MonoBehaviour
     private int lastProcessedIndex=-1;
     private MessageLoggingPanelMethods msgPanel;
 
+    private void Awake() => MessageList.OverlayHistoryCompressed += RemapAfterCompression;
+    private void OnDestroy() => MessageList.OverlayHistoryCompressed -= RemapAfterCompression;
+
+    private void RemapAfterCompression(int[] retainedBefore)
+    {
+        lastProcessedIndex = retainedBefore[lastProcessedIndex + 1] - 1;
+        foreach (var map in allQuadMaps.Values)
+            if (map) map.RemapAfterCompression(retainedBefore);
+    }
+
     void Start()
     {
         msgPanel = FindFirstObjectByType<MessageLoggingPanelMethods>();

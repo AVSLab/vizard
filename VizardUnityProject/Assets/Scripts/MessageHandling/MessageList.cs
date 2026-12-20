@@ -1349,6 +1349,20 @@ public static class MessageList
         }
     }
 
+    internal static event Action<int[]> OverlayHistoryCompressed;
+
+    // Overlay commands are retained, so their remapped indices remain distinct.
+    // Rebuild in insertion order because rewind searches stop at the first later entry.
+    internal static Dictionary<int, T> RemapOverlayHistory<T>(Dictionary<int, T> history,
+        int[] retainedBefore, ref int first, ref int applied)
+    {
+        var result = new Dictionary<int, T>(history.Count);
+        foreach (var item in history) result[retainedBefore[item.Key]] = item.Value;
+        if (first >= 0) first = retainedBefore[first];
+        if (applied >= 0) applied = retainedBefore[applied];
+        return result;
+    }
+
     public static void CompressLiveMessages(int numerator, int denominator)
     {
         if (!DataManager.IsLiveSim || numerator <= 0 || numerator >= denominator) return;
@@ -1384,13 +1398,15 @@ public static class MessageList
                 bool boundary = retainedBefore[i] == -1;
                 retainedBefore[i] = retained;
                 if (!boundary && i != pinned && i % denominator >= numerator &&
-                    (i < unread || messages[i].VizEventDialogs.Count == 0)) continue;
+                    (i < unread || messages[i].VizEventDialogs.Count == 0) &&
+                    messages[i].Locations.Count == 0 && messages[i].QuadMaps.Count == 0) continue;
                 if (i <= CurrentIndex) selected = retained;
                 if (retained != i) messages[retained] = messages[i];
                 retained++;
             }
             retainedBefore[count] = retained;
             if (dialogs) dialogs.RemapAfterCompression(retainedBefore[unread]);
+            OverlayHistoryCompressed?.Invoke(retainedBefore);
             for (int i = retained; i < count; i++) messages.TryRemove(i, out _);
 
             if (runStarts.Length > 0)

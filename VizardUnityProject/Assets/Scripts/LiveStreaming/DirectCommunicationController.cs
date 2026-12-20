@@ -287,20 +287,22 @@ public class DirectCommunicationController : MonoBehaviour
 
     // Both socket callbacks run on a single listener thread. Validate before changing playback
     // state, even if the main thread has not yet finished loading the initial scene.
+    private string CheckLiveUpdate(VizMessage frame, bool completingBroadcast)
+    {
+        string error = LiveSceneCompatibility.CheckState(frame);
+        if (error != null) return error;
+        if (liveScene == null) return LiveSceneCompatibility.CheckInitialCameras(frame);
+        if (!completingBroadcast) return liveScene.GetMismatch(frame);
+
+        // Before startup the first packet may be sparse. Validate that packet
+        // against the complete setup, including every already known mount.
+        return LiveSceneCompatibility.CheckInitialCameras(frame) ??
+            new LiveSceneCompatibility(frame).GetMismatch(MessageList.FirstMessage);
+    }
+
     private string AcceptLiveUpdate(VizMessage frame, bool completingBroadcast = false)
     {
-        string mismatch;
-        if (liveScene == null)
-            mismatch = LiveSceneCompatibility.CheckInitialCameras(frame);
-        else if (completingBroadcast)
-        {
-            // Before startup the first packet may be sparse. Validate that packet
-            // against the complete setup, including every already known mount.
-            mismatch = LiveSceneCompatibility.CheckInitialCameras(frame) ??
-                new LiveSceneCompatibility(frame).GetMismatch(MessageList.FirstMessage);
-        }
-        else
-            mismatch = liveScene.GetMismatch(frame);
+        string mismatch = CheckLiveUpdate(frame, completingBroadcast);
         if (mismatch != null)
         {
             // A broadcast publisher can send many incompatible frames before the user intervenes.

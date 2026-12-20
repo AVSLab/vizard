@@ -53,7 +53,10 @@ Keep reaction wheels in the same order with the same mounting positions, spin ax
 and torque limits. On each setup, keep thruster mounts, directions, tags and maximum thrust
 unchanged. Keep coarse sun sensor mounts, boresights, fields of view, group IDs and measurement
 limits unchanged as well. You can change initial conditions, camera parameters and telemetry
-such as wheel speeds, torques, thrust and sensor readings. Telemetry may omit cameras between setups. Each supplied camera must
+such as wheel speeds, torques, thrust and sensor readings. Telemetry may omit cameras between setups.
+Each live update must include a timestamp with finite elapsed time, three finite components for
+each position and velocity, and three finite attitude components per spacecraft. A celestial body
+may omit its rotation or send a nine-component finite matrix. Each supplied camera must
 include a positive width and height in pixels, three position components and three orientation
 components. If a camera update is rejected, the last valid camera configuration stays active.
 

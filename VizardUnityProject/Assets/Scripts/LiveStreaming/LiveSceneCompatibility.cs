@@ -26,6 +26,37 @@ internal sealed class LiveSceneCompatibility
     private readonly Dictionary<long, string> cameraParents = new Dictionary<long, string>();
     private readonly HashSet<long> seenCameras = new HashSet<long>();
 
+    private static bool HasComponents(Google.Protobuf.Collections.RepeatedField<double> values, int count)
+    {
+        if (values.Count != count) return false;
+        for (int i = 0; i < count; i++)
+            if (!double.IsFinite(values[i])) return false;
+        return true;
+    }
+
+    internal static string CheckState(VizMessage frame)
+    {
+        if (frame.CurrentTime == null || !double.IsFinite(frame.CurrentTime.SimTimeElapsed))
+            return "Every live update requires a timestamp with finite elapsed time.";
+        for (int i = 0; i < frame.Spacecraft.Count; i++)
+        {
+            var craft = frame.Spacecraft[i];
+            if (!HasComponents(craft.Position, 3) || !HasComponents(craft.Velocity, 3) ||
+                !HasComponents(craft.Rotation, 3))
+                return $"Spacecraft {i} requires three finite components each for position, velocity and rotation.";
+        }
+        for (int i = 0; i < frame.CelestialBodies.Count; i++)
+        {
+            var body = frame.CelestialBodies[i];
+            if (!HasComponents(body.Position, 3) || !HasComponents(body.Velocity, 3))
+                return $"Celestial body {i} requires three finite components each for position and velocity.";
+            // Older senders can omit the attitude or supply an all-zero matrix.
+            if (body.Rotation.Count != 0 && !HasComponents(body.Rotation, 9))
+                return $"Celestial body {i} requires nine finite components for a supplied rotation.";
+        }
+        return null;
+    }
+
     private static string CheckCameraParameters(VizMessage.Types.CameraConfig camera)
     {
         if (camera.Resolution.Count != 2 || camera.Resolution[0] <= 0 || camera.Resolution[1] <= 0 ||

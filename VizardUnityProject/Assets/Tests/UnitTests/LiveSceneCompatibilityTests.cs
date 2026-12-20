@@ -51,7 +51,13 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
             Settings = new Types.VizSettingsPb()
         };
         for (int i = 0; i < count; ++i)
-            frame.Spacecraft.Add(new Types.Spacecraft { SpacecraftName = $"sat{i}" });
+            frame.Spacecraft.Add(new Types.Spacecraft
+            {
+                SpacecraftName = $"sat{i}",
+                Position = { 7e6, 20.0 * i, 0 }, // [m]
+                Velocity = { 0, 7500, 0 }, // [m/s]
+                Rotation = { 0, 0, 0 }
+            });
         return frame;
     }
 
@@ -123,7 +129,7 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         next.Settings = null;
         next.CurrentTime.FrameNumber = 2;
         next.Spacecraft[1].ParentSpacecraftName = "";
-        next.Spacecraft[0].Position.Add(42); // [m]
+        next.Spacecraft[0].Position[0] = 42; // [m]
         next.Spacecraft[0].ReactionWheels[0].WheelSpeed = 6; // [rad/s]
         CheckReply(Send(next));
 
@@ -138,8 +144,8 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
     public void RejectCelestialBodyCountAndOrderChanges()
     {
         var frame = Frame();
-        frame.CelestialBodies.Add(new Types.CelestialBody { BodyName = "earth" });
-        frame.CelestialBodies.Add(new Types.CelestialBody { BodyName = "moon" });
+        frame.CelestialBodies.Add(new Types.CelestialBody { Position = { 0, 0, 0 }, Velocity = { 0, 0, 0 }, BodyName = "earth" });
+        frame.CelestialBodies.Add(new Types.CelestialBody { Position = { 0, 0, 0 }, Velocity = { 0, 0, 0 }, BodyName = "moon" });
         CheckReply(Send(frame));
         frame.CelestialBodies[0].BodyName = "moon";
         frame.CelestialBodies[1].BodyName = "earth";
@@ -271,7 +277,7 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
     {
         var frame = Frame();
         frame.Spacecraft[0].ModelDictionaryKey = "3USat";
-        frame.CelestialBodies.Add(new Types.CelestialBody { BodyName = "earth" });
+        frame.CelestialBodies.Add(new Types.CelestialBody { Position = { 0, 0, 0 }, Velocity = { 0, 0, 0 }, BodyName = "earth" });
         CheckReply(Send(frame));
         frame.Settings = null;
         frame.Spacecraft[0].ModelDictionaryKey = "";
@@ -391,6 +397,7 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         var frame = Frame(1);
         frame.CelestialBodies.Add(new Types.CelestialBody
         {
+            Position = { 0, 0, 0 }, Velocity = { 0, 0, 0 },
             BodyName = name, RadiusEq = 3000, Mu = 9000, RadiusRatio = 1 // [km], [km^3/s^2], [-]
         });
         CheckReply(Send(frame));
@@ -404,7 +411,7 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         CheckReply(Send(other), "celestial body");
         Assert.AreEqual(1, MessageList.TimestepsTotal);
         body.Mu = body.RadiusEq = body.RadiusRatio = 0;
-        body.Position.Add(new[] { 42.0, 0, 0 }); // [m]
+        body.Position[0] = 42; // [m]
         CheckReply(Send(other));
         CheckReply(Send(frame));
     }
@@ -810,12 +817,6 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         frame.CelestialBodies.Add(new Types.CelestialBody {
             BodyName = "custom", Mu = 1, RadiusEq = 2, RadiusRatio = 1,
             Position = { 0, 0, 0 }, Velocity = { 0, 0, 0 } });
-        for (int i = 0; i < 2; ++i)
-        {
-            frame.Spacecraft[i].Position.Add(new[] { 4e3, 0, 0 });
-            frame.Spacecraft[i].Velocity.Add(new[] { 0.0, 1, 0 });
-            frame.Spacecraft[i].Rotation.Add(new[] { 0.0, 0, 0 });
-        }
         frame.Spacecraft[0].ModelDictionaryKey = "3USat";
         frame.Spacecraft[1].ParentSpacecraftName = "sat0";
         CheckReply(Send(frame));
@@ -876,18 +877,6 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         finally { DataManager.IsLiveSim = old; System.IO.File.Delete(path); }
     }
 
-    private static VizMessage StateFrame(int count)
-    {
-        var frame = Frame(count);
-        for (int i = 0; i < count; i++)
-        {
-            frame.Spacecraft[i].Position.Add(new[] { 7e6, 20.0 * i, 0 }); // [m]
-            frame.Spacecraft[i].Velocity.Add(new[] { 0.0, 7500, 0 }); // [m/s]
-            frame.Spacecraft[i].Rotation.Add(new[] { 0.0, 0, 0 });
-        }
-        return frame;
-    }
-
     [TestCase("thruster")]
     [TestCase("css")]
     [TestCase("tag")]
@@ -896,7 +885,7 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
     [TestCase("thrust only")]
     public void ReconnectChecksThrusterAndSunSensorGeometry(string change)
     {
-        var frame = StateFrame(1);
+        var frame = Frame(1);
         frame.CurrentTime.FrameNumber = 12;
         frame.Spacecraft[0].Thrusters.Add(new Types.Thruster {
             MaxThrust = 1, ThrusterTag = "main", Position = { 0, 1, 0 }, ThrustVector = { 1, 0, 0 } });
@@ -921,7 +910,7 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
     public void BroadcastLearnsCameraMountsFromFirstCompleteSetup(bool sparse)
     {
         MessageList.SettingsMessageReceived = false;
-        var setup = StateFrame(1);
+        var setup = Frame(1);
         setup.Cameras.Add(CameraSetup(17, "sat0"));
         var telemetry = setup.Clone();
         telemetry.Settings = null;
@@ -944,16 +933,66 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
     public void LateCameraSetupMustBeValidAndArriveBeforeTimeout(bool expired)
     {
         MessageList.SettingsMessageReceived = false;
-        var telemetry = StateFrame(1);
+        var telemetry = Frame(1);
         telemetry.Settings = null;
         Broadcast(telemetry);
         if (expired) Assert.IsTrue(MessageList.TryExpireBroadcastSettings());
-        var setup = StateFrame(1);
+        var setup = Frame(1);
         setup.Cameras.Add(CameraSetup(17, expired ? "sat0" : "unknown"));
         Broadcast(setup);
         Assert.IsFalse(MessageList.SettingsMessageReceived);
         Assert.IsEmpty(MessageList.FirstMessage.Cameras);
         Assert.AreEqual(1, MessageList.TimestepsTotal);
+    }
+
+    [TestCase("time")]
+    [TestCase("position")]
+    [TestCase("velocity")]
+    [TestCase("rotation")]
+    [TestCase("nonfinite")]
+    [TestCase("clock")]
+    [TestCase("valid")]
+    public void LiveStateIsValidatedBeforePublication(string field)
+    {
+        var frame = Frame(1);
+        CheckReply(Send(frame));
+        frame.Settings = null;
+        frame.CurrentTime.FrameNumber = 2;
+        var craft = frame.Spacecraft[0];
+        if (field == "nonfinite") craft.Velocity[2] = double.NaN;
+        if (field == "clock") frame.CurrentTime.SimTimeElapsed = double.PositiveInfinity;
+        if (field == "time") frame.CurrentTime = null;
+        if (field == "position") craft.Position.Clear();
+        if (field == "velocity") craft.Velocity.Clear();
+        if (field == "rotation") craft.Rotation.Clear();
+        var response = Send(frame);
+        Assert.AreEqual(field == "valid" ? "OK" : "SCENE_MISMATCH", response[0].ConvertToString());
+        Assert.AreEqual(field == "valid" ? 2 : 1, MessageList.TimestepsTotal);
+    }
+
+    [TestCase("position")]
+    [TestCase("velocity")]
+    [TestCase("rotation")]
+    [TestCase("omitted")]
+    [TestCase("zero")]
+    public void BroadcastChecksFirstBodyStateAndCanRecover(string field)
+    {
+        MessageList.SettingsMessageReceived = false;
+        var frame = Frame(1);
+        var body = new Types.CelestialBody { BodyName = "earth", Position = { 0, 0, 0 }, Velocity = { 0, 0, 0 } };
+        frame.CelestialBodies.Add(body);
+        var valid = frame.Clone();
+        if (field == "position") body.Position.Clear();
+        if (field == "velocity") body.Velocity[1] = double.NaN;
+        if (field == "rotation") body.Rotation.Add(1);
+        if (field == "zero") body.Rotation.Add(new double[9]);
+        bool accepted = field == "omitted" || field == "zero";
+        Broadcast(frame);
+        Assert.AreEqual(accepted, MessageList.SettingsMessageReceived);
+        Assert.AreEqual(accepted ? 1 : 0, MessageList.TimestepsTotal);
+        Broadcast(valid);
+        Assert.IsTrue(MessageList.SettingsMessageReceived);
+        Assert.AreEqual(accepted ? 2 : 1, MessageList.TimestepsTotal);
     }
 }
 #endif

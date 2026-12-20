@@ -287,11 +287,20 @@ public class DirectCommunicationController : MonoBehaviour
 
     // Both socket callbacks run on a single listener thread. Validate before changing playback
     // state, even if the main thread has not yet finished loading the initial scene.
-    private string AcceptLiveUpdate(VizMessage frame)
+    private string AcceptLiveUpdate(VizMessage frame, bool completingBroadcast = false)
     {
-        string mismatch = liveScene == null
-            ? LiveSceneCompatibility.CheckInitialCameras(frame)
-            : liveScene.GetMismatch(frame);
+        string mismatch;
+        if (liveScene == null)
+            mismatch = LiveSceneCompatibility.CheckInitialCameras(frame);
+        else if (completingBroadcast)
+        {
+            // Before startup the first packet may be sparse. Validate that packet
+            // against the complete setup, including every already known mount.
+            mismatch = LiveSceneCompatibility.CheckInitialCameras(frame) ??
+                new LiveSceneCompatibility(frame).GetMismatch(MessageList.FirstMessage);
+        }
+        else
+            mismatch = liveScene.GetMismatch(frame);
         if (mismatch != null)
         {
             // A broadcast publisher can send many incompatible frames before the user intervenes.
@@ -405,8 +414,12 @@ public class DirectCommunicationController : MonoBehaviour
             // expires, or be checked against the scene that loaded without settings.
             lock (MessageList.BroadcastSettingsLock)
             {
-                if (AcceptLiveUpdate(vizMessage) == null && !MessageList.SettingsMessageReceived)
+                bool waiting = !MessageList.SettingsMessageReceived && !MessageList.BroadcastSettingsExpired;
+                if (AcceptLiveUpdate(vizMessage, waiting) == null && waiting)
+                {
                     MessageList.AddSettingsMessageToFirstMessage(vizMessage);
+                    liveScene = new LiveSceneCompatibility(MessageList.FirstMessage);
+                }
             }
         }
         //If receiving settings that should be applied to keep broadcast viewers in-sync with the

@@ -248,6 +248,12 @@ public static class MessageList
             return changes[lo].value;
         }
 
+        public void FillInitialGap(T setup)
+        {
+            if (changes.Count == 0 || changes[0].index > 0)
+                changes.Insert(0, (0, setup));
+        }
+
         public void TrimBefore(int first)
         {
             // Keep the last change at or before the first retained sample.
@@ -794,9 +800,25 @@ public static class MessageList
         lock (BroadcastSettingsLock)
         {
             if (BroadcastSettingsExpired || vizMessage.Settings == null) return;
-            firstMessage ??= vizMessage;
-            firstMessage.Settings = vizMessage.Settings;
-            SettingsMessageReceived = true;
+            lock (liveHistoryLock)
+            {
+                firstMessage ??= vizMessage.Clone();
+                if (firstMessage.Settings == null)
+                {
+                    RestoreBodyMetadata(firstMessage, vizMessage);
+                    firstMessage.Epoch ??= vizMessage.Epoch;
+                    if (vizMessage.Epoch != null) epochHistory.FillInitialGap(vizMessage.Epoch);
+                    foreach (var camera in vizMessage.Cameras)
+                    {
+                        if (!firstMessage.Cameras.Any(existing => existing.CameraID == camera.CameraID))
+                            firstMessage.Cameras.Add(camera.Clone());
+                        if (cameraHistory.TryGetValue(camera.CameraID, out var history))
+                            history.FillInitialGap(camera);
+                    }
+                }
+                firstMessage.Settings = vizMessage.Settings;
+                SettingsMessageReceived = true;
+            }
         }
     }
 

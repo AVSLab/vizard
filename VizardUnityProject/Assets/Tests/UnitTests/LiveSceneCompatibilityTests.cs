@@ -915,5 +915,45 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         Assert.AreEqual(accepted ? "OK" : "SCENE_MISMATCH", reply[0].ConvertToString());
         Assert.AreEqual(accepted ? 2 : 1, MessageList.TimestepsTotal);
     }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void BroadcastLearnsCameraMountsFromFirstCompleteSetup(bool sparse)
+    {
+        MessageList.SettingsMessageReceived = false;
+        var setup = StateFrame(1);
+        setup.Cameras.Add(CameraSetup(17, "sat0"));
+        var telemetry = setup.Clone();
+        telemetry.Settings = null;
+        if (sparse) telemetry.Cameras.Clear();
+        Broadcast(telemetry);
+        Assert.IsFalse(MessageList.SettingsMessageReceived);
+        setup.CurrentTime.FrameNumber = 2;
+        Broadcast(setup);
+        Assert.IsTrue(MessageList.SettingsMessageReceived);
+        Assert.AreEqual(1, MessageList.FirstMessage.Cameras.Count);
+        Assert.AreEqual(17, MessageList.MessageForRecording(0, 0).Cameras[0].CameraID);
+        Assert.AreEqual(1, MessageList.FirstMessage.CurrentTime.FrameNumber);
+        setup.Cameras.Clear();
+        Broadcast(setup);
+        Assert.AreEqual(2, MessageList.TimestepsTotal, "Later setups must retain every camera");
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void LateCameraSetupMustBeValidAndArriveBeforeTimeout(bool expired)
+    {
+        MessageList.SettingsMessageReceived = false;
+        var telemetry = StateFrame(1);
+        telemetry.Settings = null;
+        Broadcast(telemetry);
+        if (expired) Assert.IsTrue(MessageList.TryExpireBroadcastSettings());
+        var setup = StateFrame(1);
+        setup.Cameras.Add(CameraSetup(17, expired ? "sat0" : "unknown"));
+        Broadcast(setup);
+        Assert.IsFalse(MessageList.SettingsMessageReceived);
+        Assert.IsEmpty(MessageList.FirstMessage.Cameras);
+        Assert.AreEqual(1, MessageList.TimestepsTotal);
+    }
 }
 #endif

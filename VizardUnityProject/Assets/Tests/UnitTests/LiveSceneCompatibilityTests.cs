@@ -1441,5 +1441,48 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         Assert.AreEqual("create", mapped[first]);
         Assert.AreEqual("hide", mapped[current]);
     }
+
+    private static VizMessage ShapeFrame(bool setup, double size = 1)
+    {
+        var frame = Frame(1);
+        var item = new Types.MultiShape { IsOn = 1, CurrentValue = setup ? 3 : 4 };
+        if (setup)
+        {
+            item.Shape = "CUBE";
+            item.Position.Add(new[] { 2.0, 3, 4 }); // [m]
+            item.Dimensions.Add(new[] { size, size, size }); // [m]
+            item.MaxValue = 10; // [C]
+        }
+        else frame.Settings = null;
+        frame.Spacecraft[0].MultiShapes.Add(item);
+        return frame;
+    }
+
+    [TestCase(1)]
+    [TestCase(2)]
+    public void LiveSceneChecksMultiShapeDimensions(int size)
+    {
+        CheckReply(Send(ShapeFrame(true)));
+        var setup = ShapeFrame(true, size);
+        Assert.AreEqual(size == 1 ? "OK" : "SCENE_MISMATCH", Send(setup)[0].ConvertToString());
+    }
+
+    [TestCase("mount")]
+    [TestCase("color")]
+    [TestCase("telemetry")]
+    [TestCase("sparse")]
+    public void LiveMultiShapeChecksOnlyInitializationFields(string change)
+    {
+        CheckReply(Send(ShapeFrame(true)));
+        var frame = ShapeFrame(change != "sparse");
+        var shape = frame.Spacecraft[0].MultiShapes[0];
+        shape.CurrentValue = 5; // [C]
+        shape.IsOn = -1;
+        if (change == "mount") shape.Position[0] += 1; // [m]
+        if (change == "color") shape.PositiveColor.Add(new[] { 255, 0, 0, 255 });
+        bool incompatible = change == "mount" || change == "color";
+        CheckReply(Send(frame), incompatible ? "Multi-shape 0" : null);
+        Assert.AreEqual(incompatible ? 1 : 2, MessageList.TimestepsTotal);
+    }
 }
 #endif

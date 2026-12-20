@@ -218,6 +218,20 @@ internal sealed class LiveSceneCompatibility
             }
             if (expected.MultiShapes.Count != actual.MultiShapes.Count || expected.Ellipsoids.Count != actual.Ellipsoids.Count)
                 return $"The shape counts on spacecraft at index {i} changed.";
+            if (initial)
+            {
+                // The HUD reads only charge and on/off state after initialization.
+                for (int j = 0; j < expected.MultiShapes.Count; j++)
+                {
+                    var a = expected.MultiShapes[j];
+                    var b = actual.MultiShapes[j];
+                    if (a.Shape != b.Shape || !a.Position.Equals(b.Position) || !a.Rotation.Equals(b.Rotation) ||
+                        !a.Dimensions.Equals(b.Dimensions) || a.Radius != b.Radius || a.MaxValue != b.MaxValue ||
+                        !a.PositiveColor.Equals(b.PositiveColor) || !a.NegativeColor.Equals(b.NegativeColor) ||
+                        a.NeutralOpacity != b.NeutralOpacity)
+                        return $"Multi-shape {j} on spacecraft {i} changed its geometry or charge display settings.";
+                }
+            }
         }
 
         for (int i = 0; i < first.CelestialBodies.Count; i++)

@@ -282,6 +282,9 @@ public static class MessageList
         new Dictionary<long, FrameHistory<VizMessage.Types.CameraConfig>>();
 
     private static readonly FrameHistory<VizMessage.Types.VizSettingsPb> sceneHistory = new();
+    // The initial setup lives in firstMessage. Store one additional setup per
+    // restart so a subset never borrows another run's hardware configuration.
+    private static readonly FrameHistory<VizMessage> restartSetups = new();
 
     private static readonly FrameHistory<VizMessage.Types.EpochDateTime> epochHistory =
         new FrameHistory<VizMessage.Types.EpochDateTime>();
@@ -321,6 +324,7 @@ public static class MessageList
             Array.Resize(ref starts, starts.Length + 1);
             starts[starts.Length - 1] = index;
             runStarts = starts;
+            restartSetups.Record(index, message);
         }
         previousTime = message.CurrentTime;
         if (message.Settings != null) sceneHistory.Record(index, message.Settings);
@@ -382,6 +386,7 @@ public static class MessageList
             {
                 int first = timestepsTotal + 1 - HeadlessHistoryLength;
                 sceneHistory.TrimBefore(first);
+                restartSetups.TrimBefore(first);
                 epochHistory.TrimBefore(first);
                 foreach (var history in cameraHistory.Values) history.TrimBefore(first);
                 if (runStarts.Length > 0 && runStarts[0] < first)
@@ -656,6 +661,7 @@ public static class MessageList
             cameraHistory.Clear();
             epochHistory.Clear();
             sceneHistory.Clear();
+            restartSetups.Clear();
             previousTime = null;
             runStarts = Array.Empty<int>();
             timestepsTotal = 0;
@@ -709,6 +715,81 @@ public static class MessageList
         }
     }
 
+    // Only used on cloned samples at setup boundaries. Use each device's
+    // first-message fields, then overlay the readings from the selected frame.
+    private static void RestoreDeviceSetup(VizMessage output, VizMessage setup)
+    {
+        for (int i = 0; i < Math.Min(output.Spacecraft.Count, setup.Spacecraft.Count); i++)
+        {
+            var craft = output.Spacecraft[i];
+            var original = setup.Spacecraft[i];
+            if (craft.SpacecraftName != original.SpacecraftName) continue;
+
+            for (int j = 0; j < Math.Min(craft.ReactionWheels.Count, original.ReactionWheels.Count); j++)
+            {
+                var sample = craft.ReactionWheels[j];
+                var device = original.ReactionWheels[j].Clone();
+                device.WheelSpeed = sample.WheelSpeed;
+                device.WheelTorque = sample.WheelTorque;
+                craft.ReactionWheels[j] = device;
+            }
+
+            for (int j = 0; j < Math.Min(craft.Thrusters.Count, original.Thrusters.Count); j++)
+            {
+                var sample = craft.Thrusters[j];
+                var device = original.Thrusters[j].Clone();
+                device.CurrentThrust = sample.CurrentThrust;
+                device.Color.Clear();
+                device.Color.Add(sample.Color);
+                craft.Thrusters[j] = device;
+            }
+
+            for (int j = 0; j < Math.Min(craft.CSS.Count, original.CSS.Count); j++)
+            {
+                var sample = craft.CSS[j];
+                var device = original.CSS[j].Clone();
+                device.CurrentMsmt = sample.CurrentMsmt;
+                craft.CSS[j] = device;
+            }
+
+            for (int j = 0; j < Math.Min(craft.GenericSensors.Count, original.GenericSensors.Count); j++)
+            {
+                var sample = craft.GenericSensors[j];
+                var device = original.GenericSensors[j].Clone();
+                device.ActivityStatus = sample.ActivityStatus;
+                device.IsHidden = sample.IsHidden;
+                craft.GenericSensors[j] = device;
+            }
+
+            for (int j = 0; j < Math.Min(craft.Transceivers.Count, original.Transceivers.Count); j++)
+            {
+                var sample = craft.Transceivers[j];
+                var device = original.Transceivers[j].Clone();
+                device.TransmitStatus = sample.TransmitStatus;
+                device.IsHidden = sample.IsHidden;
+                device.AnimationSpeed = sample.AnimationSpeed;
+                craft.Transceivers[j] = device;
+            }
+
+            for (int j = 0; j < Math.Min(craft.Lights.Count, original.Lights.Count); j++)
+            {
+                var sample = craft.Lights[j];
+                var device = original.Lights[j].Clone();
+                device.LightOn = sample.LightOn;
+                craft.Lights[j] = device;
+            }
+
+            for (int j = 0; j < Math.Min(craft.StorageDevices.Count, original.StorageDevices.Count); j++)
+            {
+                var sample = craft.StorageDevices[j];
+                var device = original.StorageDevices[j].Clone();
+                device.CurrentValue = sample.CurrentValue;
+                device.MaxValue = sample.MaxValue;
+                craft.StorageDevices[j] = device;
+            }
+        }
+    }
+
     internal static VizMessage MessageForRecording(int index, int start, VizMessage source = null)
     {
         lock (liveHistoryLock)
@@ -746,10 +827,12 @@ public static class MessageList
                 if (slot < source.Cameras.Count) output.Cameras[slot] = update;
                 else output.Cameras.Add(update);
             }
-            if (atBoundary && firstMessage != null && source.Settings == null)
+            if (atBoundary && firstMessage != null && (source.Settings == null || (index > 0 && !IsRunStart(index))))
             {
                 if (output == source) output = source.Clone();
-                RestoreBodyMetadata(output, firstMessage);
+                var setup = restartSetups.At(index) ?? firstMessage;
+                RestoreBodyMetadata(output, setup);
+                RestoreDeviceSetup(output, setup);
             }
             return output;
         }
@@ -1112,6 +1195,7 @@ public static class MessageList
                 runStarts = runStarts.Select(i => retainedBefore[i]).ToArray();
             }
             sceneHistory.Compress(retainedBefore);
+            restartSetups.Compress(retainedBefore);
             epochHistory.Compress(retainedBefore);
             foreach (var history in cameraHistory.Values) history.Compress(retainedBefore);
 
@@ -1158,6 +1242,7 @@ public static class MessageList
         cameraHistory.Clear();
         epochHistory.Clear();
         sceneHistory.Clear();
+        restartSetups.Clear();
         previousTime = null;
         runStarts = Array.Empty<int>();
         firstMessageAdded=false;

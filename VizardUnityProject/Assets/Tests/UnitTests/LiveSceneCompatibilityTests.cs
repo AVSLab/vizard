@@ -1059,5 +1059,98 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         }
         finally { Object.DestroyImmediate(go); }
     }
+
+    private static VizMessage DeviceSetup()
+    {
+        var f = Frame(1);
+        // Positions in m, fields of view in degrees and speeds in rad/s.
+        f.Spacecraft[0].GenericSensors.Add(new Types.GenericSensor {
+            Position = { 1, 2, 3 }, NormalVector = { 0, 1, 0 }, FieldOfView = { 20 }, Label = "sensor" });
+        f.Spacecraft[0].Transceivers.Add(new Types.Transceiver {
+            Position = { 0, 2, 0 }, NormalVector = { 0, 1, 0 }, FieldOfView = 20 });
+        f.Spacecraft[0].Lights.Add(new Types.Light {
+            Position = { 0, 1, 0 }, NormalVector = { 1, 0, 0 }, FieldOfView = 20 });
+        f.Spacecraft[0].ReactionWheels.Add(new Types.ReactionWheel {
+            Position = { 1, 0, 0 }, SpinAxisVector = { 0, 1, 0 }, MaxSpeed = 100 });
+        f.Spacecraft[0].CSS.Add(new Types.CoarseSunSensor {
+            Position = { 1, 0, 0 }, NormalVector = { 0, 0, 1 }, FieldOfView = 50, MaxMsmt = 1 });
+        f.Spacecraft[0].Thrusters.Add(new Types.Thruster {
+            Position = { 1, 0, 0 }, ThrustVector = { 1, 0, 0 }, ThrusterTag = "main" });
+        f.Spacecraft[0].StorageDevices.Add(new Types.GenericStorage { Label = "battery", Units = "J" });
+        return f;
+    }
+
+    private static VizMessage DeviceTelemetry()
+    {
+        var sample = Frame(1);
+        sample.Settings = null;
+        var sc = sample.Spacecraft[0];
+        sc.GenericSensors.Add(new Types.GenericSensor { ActivityStatus = 1, IsHidden = true });
+        sc.ReactionWheels.Add(new Types.ReactionWheel { WheelSpeed = 9 }); // [rad/s]
+        sc.CSS.Add(new Types.CoarseSunSensor { CurrentMsmt = 0.25 });
+        sc.Thrusters.Add(new Types.Thruster { CurrentThrust = 2, Color = { 255, 0, 0 } }); // [N]
+        sc.Transceivers.Add(new Types.Transceiver { TransmitStatus = 2, AnimationSpeed = 4 });
+        sc.Lights.Add(new Types.Light { LightOn = 1 });
+        sc.StorageDevices.Add(new Types.GenericStorage { CurrentValue = 42, MaxValue = 100 }); // [J]
+        return sample;
+    }
+
+    private static void CheckDeviceSnapshot(Types.Spacecraft actual)
+    {
+        var expected = DeviceSetup().Spacecraft[0];
+        expected.GenericSensors[0].ActivityStatus = 1;
+        expected.GenericSensors[0].IsHidden = true;
+        expected.ReactionWheels[0].WheelSpeed = 9; // [rad/s]
+        expected.CSS[0].CurrentMsmt = 0.25;
+        expected.Thrusters[0].CurrentThrust = 2; // [N]
+        expected.Thrusters[0].Color.Add(new[] { 255, 0, 0 });
+        expected.Transceivers[0].TransmitStatus = 2;
+        expected.Transceivers[0].AnimationSpeed = 4;
+        expected.Lights[0].LightOn = 1;
+        expected.StorageDevices[0].CurrentValue = 42; // [J]
+        expected.StorageDevices[0].MaxValue = 100; // [J]
+        Assert.AreEqual(expected, actual);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RecordingBoundaryRestoresDeviceSetupWithoutReplacingTelemetry(bool rolling)
+    {
+        var old = (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit);
+        try
+        {
+            DataManager.InNoDisplayMode = rolling;
+            DataManager.SaveMsgFileOnQuit = false;
+            MessageList.AddLiveMessage(DeviceSetup());
+            int first = rolling ? 21 : 1;
+            for (int i = 1; i <= (rolling ? 40 : 1); i++)
+            {
+                var sample = DeviceTelemetry();
+                sample.CurrentTime.FrameNumber = i + 1;
+                MessageList.AddLiveMessage(sample);
+            }
+            var output = MessageList.MessageForRecording(first, first);
+            var restored = VizMessage.Parser.ParseFrom(output.ToByteArray());
+            CheckDeviceSnapshot(restored.Spacecraft[0]);
+            Assert.IsEmpty(MessageList.GetMessageAtIndex(first).Spacecraft[0].GenericSensors[0].Position);
+            Assert.AreEqual(0, MessageList.FirstMessage.Spacecraft[0].ReactionWheels[0].WheelSpeed);
+        }
+        finally { (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit) = old; }
+    }
+
+    [Test]
+    public void TrimmedRecordingUsesTheMostRecentRunSetup()
+    {
+        var initial = DeviceSetup();
+        initial.CurrentTime.FrameNumber = 10;
+        MessageList.AddLiveMessage(initial);
+        var restart = DeviceSetup();
+        restart.Spacecraft[0].GenericSensors[0].Position[0] = 4; // [m]
+        MessageList.AddLiveMessage(restart);
+        MessageList.AddLiveMessage(DeviceTelemetry());
+        var last = MessageList.MessageForRecording(2, 2);
+        Assert.AreEqual(4, last.Spacecraft[0].GenericSensors[0].Position[0]);
+        Assert.AreEqual(1, last.Spacecraft[0].GenericSensors[0].ActivityStatus);
+    }
 }
 #endif

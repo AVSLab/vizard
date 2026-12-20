@@ -182,6 +182,40 @@ internal sealed class LiveSceneCompatibility
             if (expected.Transceivers.Count != actual.Transceivers.Count ||
                 expected.StorageDevices.Count != actual.StorageDevices.Count || expected.Lights.Count != actual.Lights.Count)
                 return $"The transceiver, storage or light counts on spacecraft at index {i} changed.";
+            if (initial)
+            {
+                // Compare the fields used to build the HUD once. Activity, visibility
+                // and animation speed can change on every telemetry packet.
+                for (int j = 0; j < expected.GenericSensors.Count; j++)
+                {
+                    var a = expected.GenericSensors[j];
+                    var b = actual.GenericSensors[j];
+                    if (!a.Position.Equals(b.Position) || !a.NormalVector.Equals(b.NormalVector) ||
+                        !a.FieldOfView.Equals(b.FieldOfView) || a.Size != b.Size ||
+                        a.Label != b.Label || !a.Color.Equals(b.Color))
+                        return $"Generic sensor {j} on spacecraft {i} changed its mount or configuration.";
+                }
+                for (int j = 0; j < expected.Transceivers.Count; j++)
+                {
+                    var a = expected.Transceivers[j];
+                    var b = actual.Transceivers[j];
+                    if (!a.Position.Equals(b.Position) || !a.NormalVector.Equals(b.NormalVector) ||
+                        a.FieldOfView != b.FieldOfView || a.Label != b.Label || !a.Color.Equals(b.Color))
+                        return $"Transceiver {j} on spacecraft {i} changed its mount or configuration.";
+                }
+                for (int j = 0; j < expected.Lights.Count; j++)
+                {
+                    var a = expected.Lights[j];
+                    var b = actual.Lights[j];
+                    if (!a.Position.Equals(b.Position) || !a.NormalVector.Equals(b.NormalVector) ||
+                        a.FieldOfView != b.FieldOfView || a.Label != b.Label || !a.Color.Equals(b.Color) ||
+                        a.Intensity != b.Intensity || a.GammaSaturation != b.GammaSaturation || a.Range != b.Range ||
+                        a.ShowLightMarker != b.ShowLightMarker || a.MarkerDiameter != b.MarkerDiameter ||
+                        a.ShowLensFlare != b.ShowLensFlare || a.LensFlareBrightness != b.LensFlareBrightness ||
+                        a.LensFlareFadeSpeed != b.LensFlareFadeSpeed)
+                        return $"Light {j} on spacecraft {i} changed its mount or configuration.";
+                }
+            }
             if (expected.MultiShapes.Count != actual.MultiShapes.Count || expected.Ellipsoids.Count != actual.Ellipsoids.Count)
                 return $"The shape counts on spacecraft at index {i} changed.";
         }

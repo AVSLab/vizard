@@ -1215,5 +1215,39 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
             Object.DestroyImmediate(go);
         }
     }
+
+    [TestCase("sensor")]
+    [TestCase("sensor FOV")]
+    [TestCase("radio")]
+    [TestCase("light")]
+    [TestCase("light intensity")]
+    [TestCase("activity")]
+    [TestCase("sparse")]
+    public void LiveSceneChecksDeviceMountsButAcceptsTelemetry(string change)
+    {
+        var frame = DeviceSetup();
+        frame.CurrentTime.FrameNumber = 9;
+        CheckReply(Send(frame));
+        frame.CurrentTime.FrameNumber = 1;
+        var craft = frame.Spacecraft[0];
+        switch (change)
+        {
+            case "sensor": craft.GenericSensors[0].Position[1] += 1; break; // [m]
+            case "sensor FOV": craft.GenericSensors[0].FieldOfView[0] += 5; break; // [deg]
+            case "radio": craft.Transceivers[0].NormalVector[1] = -1; break;
+            case "light": craft.Lights[0].Position[1] += 1; break; // [m]
+            case "light intensity": craft.Lights[0].Intensity = 2; break;
+            case "activity":
+                craft.GenericSensors[0].ActivityStatus = 1;
+                craft.Lights[0].LightOn = 1;
+                craft.Transceivers[0].TransmitStatus = 1;
+                craft.Transceivers[0].AnimationSpeed = 2;
+                break;
+            case "sparse": frame = DeviceTelemetry(); break;
+        }
+        bool accepted = change == "activity" || change == "sparse";
+        Assert.AreEqual(accepted ? "OK" : "SCENE_MISMATCH", Send(frame)[0].ConvertToString());
+        Assert.AreEqual(accepted ? 2 : 1, MessageList.TimestepsTotal);
+    }
 }
 #endif

@@ -1697,5 +1697,21 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         Assert.AreEqual(3, restored.RGPP.Count);
         Assert.AreEqual(change ? 50 : 75, restored.FieldOfView, "FOV inherited by FullLocationMethods");
     }
+
+    [TestCase("same")]
+    [TestCase("logo")]
+    [TestCase("sprite")]
+    public void RestartRequiresMatchingSpacecraftArtwork(string what)
+    {
+        var frame = Frame(1);
+        frame.CurrentTime.FrameNumber = 20;
+        frame.Spacecraft[0].SpacecraftSprite = "Circle 255 255 255 255";
+        CheckReply(Send(frame));
+        var next = frame.Clone();
+        next.CurrentTime.FrameNumber = 1;
+        if (what == "logo") next.Spacecraft[0].LogoTexture = "team.png";
+        if (what == "sprite") next.Spacecraft[0].SpacecraftSprite = "Circle 255 0 0 255";
+        Assert.AreEqual(what == "same" ? "OK" : "SCENE_MISMATCH", Send(next)[0].ConvertToString());
+    }
 }
 #endif

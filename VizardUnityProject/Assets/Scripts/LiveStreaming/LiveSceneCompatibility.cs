@@ -135,6 +135,10 @@ internal sealed class LiveSceneCompatibility
                 expected.ModelDictionaryKey != actual.ModelDictionaryKey)
                 return $"The spacecraft model at index {i} changed.";
 
+            if (initial && (expected.SpacecraftSprite != actual.SpacecraftSprite ||
+                            expected.LogoTexture != actual.LogoTexture))
+                return $"The spacecraft sprite or logo at index {i} changed.";
+
             // HUD components retain indices into these arrays while their telemetry changes.
             if (expected.ReactionWheels.Count != actual.ReactionWheels.Count)
                 return $"The number of reaction wheels on spacecraft at index {i} changed.";

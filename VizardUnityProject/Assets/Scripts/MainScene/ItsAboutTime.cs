@@ -146,6 +146,9 @@ public class ItsAboutTime : MonoBehaviour
             if (AtomicImageBuffer.IsRequestPending) return;
             if (DataManager.IsLiveSim && DataManager.DisplayMostRecentMessage)
             {
+                // Consume this notification before reading the tail. A later
+                // arrival can raise it again, while an idle stream stays seekable.
+                DataManager.DisplayMostRecentMessage = false;
                 CheckForEndOfAvailableMessagesAndSetNextIndex(MessageList.TimestepsTotal - 1);
             }
  

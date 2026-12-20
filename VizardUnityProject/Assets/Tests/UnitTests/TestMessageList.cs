@@ -380,5 +380,49 @@ public class TestMessageList : PlaybackTestFixture
             UnityEngine.Object.DestroyImmediate(go);
         }
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void PausedSeekOnIdleStreamHoldsSelection(bool realTime)
+    {
+        var go = new UnityEngine.GameObject("Clock", typeof(UnityEngine.RectTransform));
+        var old =
+            (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage, MessageList.PlaybackPaused,
+             VizardGUISettings.AssetLoadingComplete, DataManager.FirstMessageDisplayed, VizardGUISettings.StartupCount);
+        try
+        {
+            VizardGUISettings.StartupCount = 11;
+            DataManager.IsLiveSim = true;
+            VizardGUISettings.AssetLoadingComplete = DataManager.FirstMessageDisplayed = true;
+            MessageList.PlaybackPaused = false;
+            for (int i = 0; i < 10; i++)
+                MessageList.AddLiveMessage(new VizMessage {
+                    CurrentTime = new VizMessage.Types.TimeStamp { FrameNumber = i + 1, SimTimeElapsed = i * 1e9 }
+                });
+            var clock = go.AddComponent<ItsAboutTime>();
+            clock.simTimeElapsedText = clock.playbackSpeedText = go.AddComponent<TMPro.TextMeshProUGUI>();
+            clock.fpsDisplay = new UnityEngine.GameObject("Disabled FPS");
+            clock.fpsDisplay.transform.SetParent(go.transform);
+            clock.fpsDisplay.SetActive(false);
+            const System.Reflection.BindingFlags flags =
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            typeof(ItsAboutTime).GetField("runInRealTimeMode", flags).SetValue(clock, realTime);
+            clock.SendMessage("ResetSystemAndSimStartTimes");
+            clock.SendMessage("FixedUpdate");
+            Assert.AreEqual(9, MessageList.CurrentIndex);
+            MessageList.PlaybackPaused = true;
+            clock.GoToMessage("4");
+            Assert.AreEqual(3, MessageList.CurrentIndex);
+            clock.SendMessage("FixedUpdate");
+            Assert.AreEqual(3, MessageList.CurrentIndex, "No new telemetry, user seek while paused");
+        }
+        finally
+        {
+            (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage, MessageList.PlaybackPaused,
+             VizardGUISettings.AssetLoadingComplete, DataManager.FirstMessageDisplayed,
+             VizardGUISettings.StartupCount) = old;
+            UnityEngine.Object.DestroyImmediate(go);
+        }
+    }
 }
 #endif

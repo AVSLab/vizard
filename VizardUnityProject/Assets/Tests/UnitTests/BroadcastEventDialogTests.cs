@@ -622,5 +622,53 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         Assert.AreEqual(force, panel.eventDialogPanel.activeSelf, "ForceEventDialogMaximize");
         Assert.AreEqual(!force, manager.alertIconMgr.notificationButton.gameObject.activeSelf);
     }
+
+    private EventDialogHandler SendOptionUpdate(int hide, string option)
+    {
+        var frame = Frame();
+        var command = Dialog(option);
+        command.HideOnSelection = hide;
+        command.UserOptions.Clear();
+        command.UserOptions.Add(option);
+        frame.VizEventDialogs.Add(command);
+        MessageList.AddLiveMessage(frame);
+        Advance();
+        return SinglePanel(option);
+    }
+
+    [TestCase("Abort")]
+    [TestCase("Continue")]
+    public void ConfirmationOnlySubmitsAnAvailableOption(string replacement)
+    {
+        var panel = SendOptionUpdate(0, "Abort");
+        panel.SendMessage("OptionButtonWasClicked", "Abort");
+        Assert.IsTrue(panel.confirmationPanel.activeSelf);
+        SendOptionUpdate(0, replacement);
+        if (replacement == "Abort")
+        {
+            panel.confirmButton.onClick.Invoke();
+            Assert.AreEqual("Abort", manager.CurrentReplies[0].Reply);
+        }
+        else
+        {
+            Assert.IsFalse(panel.confirmationPanel.activeSelf);
+            Assert.IsTrue(panel.eventDialogPanel.activeSelf);
+            panel.confirmButton.onClick.Invoke();
+            Assert.IsEmpty(manager.CurrentReplies);
+        }
+    }
+
+    [Test]
+    public void SameOptionOnNewQuestionRequiresFreshConfirmation()
+    {
+        Advance("First request");
+        var panel = SinglePanel("First request");
+        panel.SendMessage("OptionButtonWasClicked", "Acknowledge");
+        Assert.IsTrue(panel.confirmationPanel.activeSelf);
+        Advance("Second request");
+        Assert.IsFalse(panel.confirmationPanel.activeSelf);
+        panel.confirmButton.onClick.Invoke();
+        Assert.IsEmpty(manager.CurrentReplies);
+    }
 }
 #endif

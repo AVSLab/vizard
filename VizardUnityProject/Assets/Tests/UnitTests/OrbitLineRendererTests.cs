@@ -343,5 +343,32 @@ public class OrbitLineRendererTests
         if (count == 1) Assert.Zero(seen);
         else Assert.Greater(seen, 0);
     }
+
+    [TestCase(95, false)]
+    [TestCase(95, true)]
+    [TestCase(50, false)]
+    [TestCase(100, false)]
+    public void PastOsculatingArcRemainsVisibleForAsymmetricRanges(int split, bool useRenderer)
+    {
+        var camera = OrbitCamera();
+        VizardGUISettings.TruePathLinesVisible = false;
+        var plot = orbit.osculatingOrbitLinePlotter;
+        plot.enabled = true;
+        plot.lineColor = Color.red;
+        var path = ActualLine(false);
+        path.pointsToDrawOnscreen = new Vector3[101];
+        for (int i = 0; i <= 100; i++) path.pointsToDrawOnscreen[i] = new Vector3(-50 + i, 0, 20);
+        plot.UpdateLineRendererLineThickness(5, true);
+        plot.UpdateLinePlotters(true, useRenderer, true);
+        plot.PlotLine(path.pointsToDrawOnscreen, split);
+        var pixels = RenderOrbit(camera);
+        int center = Size * (Size / 2) + Size / 2;
+        float signal = 0;
+        for (int x = split - 7; x < split - 1; x++)
+            for (int row = -1; row <= 1; row++)
+                signal = Mathf.Max(signal, pixels[center + row * Size + x - 50].r);
+        Assert.Greater(pixels[center - 45].r, 0.05f);
+        Assert.Greater(signal, 0.05f, "tail of past arc is invisible");
+    }
 }
 #endif

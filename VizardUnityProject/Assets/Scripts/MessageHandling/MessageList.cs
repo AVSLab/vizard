@@ -53,7 +53,6 @@ public static class MessageList
         new Dictionary<int, (int, int, GroundTrackFrame[])>();
 
     private static List<long> messageFilePositions = new List<long>();
-    private static long secondSampleOffset;
     private static readonly List<double> blockSeconds = new();
 
     private static int bufferStartIndex = -1;
@@ -344,14 +343,12 @@ public static class MessageList
 
     private static void IndexFileSample(VizMessage message, long offset)
     {
-        // Only accepted samples occupy a logical index. The first two may
-        // have skipped empty envelopes, even within the same seek block.
+        // Logical indices count timestamped records only.
         if (timestepsTotal % countToNextMessagePositionIndex == 0)
         {
             messageFilePositions.Add(offset);
             blockSeconds.Add(message.CurrentTime.SimTimeElapsed / 1e9);
         }
-        if (timestepsTotal == 1) secondSampleOffset = offset;
         if (message.VizEventDialogs.Count != 0)
         {
             dialogIndices.Add(timestepsTotal);
@@ -741,47 +738,31 @@ public static class MessageList
                         long offset = msgFile.Position;
                         VizMessage message = VizMessage.Parser.ParseDelimitedFrom(msgFile);
                         messageReadAttempt++;
-                        
-                        if (timestepsTotal<2) // Limit the expensive empty-message check to the first two samples.
+                        if (message.CurrentTime == null)
                         {
-                            if (message.ToString().Length > 3) //Empty message.ToString = "{ }", so length 3
-                            {
-                                if (firstMsg)
-                                {
-                                        bufferStartIndex = 0;
-                                        CurrentIndex = 0;
-                                        firstMessage = message.Clone();
-                                        if (firstMessage.Settings != null)
-                                        {
-                                            SetBufferLimitAndIndexSpacing(firstMessage.Settings.MessageBufferSize,
-                                                msgFile.Length,
-                                                msgFile.Position - offset, testBufferSize);
-                                        }
+                            Debug.Log($"Skipping message {messageReadAttempt} at byte {offset} without a timestamp.");
+                            continue;
+                        }
+                        if (firstMsg)
+                        {
+                            bufferStartIndex = 0;
+                            CurrentIndex = 0;
+                            firstMessage = message.Clone();
+                            if (firstMessage.Settings != null)
+                                SetBufferLimitAndIndexSpacing(firstMessage.Settings.MessageBufferSize,
+                                    msgFile.Length, msgFile.Position - offset, testBufferSize);
 
-                                        SettingsMessageReceived = true;
-                                        firstMsg = false;
-                                }
-
-                                IndexFileSample(message, offset);
-                                AddMessage(timestepsTotal, message);
-                                bufferEndIndex = timestepsTotal;
-
-                                timestepsTotal++;
-                            }else                         
-                            {
-                                Debug.Log($"Message {messageReadAttempt} was empty.");
-                            }
-                        }else{
-                            IndexFileSample(message, offset);
-                            if (msgFile.Position < bufferLimit)
-                            {
-                                AddMessage(timestepsTotal, message);
-                                bufferEndIndex = timestepsTotal;
-                            }
-
-                            timestepsTotal++;
+                            SettingsMessageReceived = true;
+                            firstMsg = false;
                         }
 
+                        IndexFileSample(message, offset);
+                        if (timestepsTotal < 2 || msgFile.Position < bufferLimit)
+                        {
+                            AddMessage(timestepsTotal, message);
+                            bufferEndIndex = timestepsTotal;
+                        }
+                        timestepsTotal++;
                     }
                     catch(Exception ex)
                     {
@@ -842,8 +823,13 @@ public static class MessageList
 
     private static VizMessage ReadIndexedSample(Stream input, int index)
     {
-        if (index == 1) input.Position = secondSampleOffset;
-        return VizMessage.Parser.ParseDelimitedFrom(input);
+        // Match the indexing pass when seeking, filling a window or exporting.
+        while (input.Position < input.Length)
+        {
+            var sample = VizMessage.Parser.ParseDelimitedFrom(input);
+            if (sample.CurrentTime != null) return sample;
+        }
+        throw new EndOfStreamException($"Missing timestamped frame at index {index}.");
     }
 
     // Peek across a file-buffer boundary without evicting the displayed

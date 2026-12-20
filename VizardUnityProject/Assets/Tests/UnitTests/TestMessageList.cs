@@ -574,5 +574,43 @@ public class TestMessageList : PlaybackTestFixture
             UnityEngine.Object.DestroyImmediate(go);
         }
     }
+
+    [TestCase(1)]
+    [TestCase(12)]
+    public void SkipEmptyRecordsThroughoutFile(int index)
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            using (var output = File.Create(path))
+            {
+                for (int i = 0; i < 50; i++)
+                {
+                    if (i == index) output.WriteByte(0);
+                    var frame =
+                        new VizMessage { CurrentTime = new VizMessage.Types.TimeStamp { FrameNumber = i + 1,
+                                                                                        SimTimeElapsed = i * 1e9 },
+                                         Settings = i == 0 ? new VizMessage.Types.VizSettingsPb() : null };
+                    Google.Protobuf.MessageExtensions.WriteDelimitedTo(frame, output);
+                }
+            }
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(path, 1));
+            Seek(index);
+            Assert.AreEqual(index, MessageList.PlaybackSecondsAt(index), 1e-6);
+            Assert.AreEqual(50, MessageList.TimestepsTotal);
+            var export = MessageList.SaveMessageSubset($"records-{System.Guid.NewGuid():N}.bin", index - 1, index + 1);
+            try
+            {
+                using var input = File.OpenRead(export);
+                for (int i = index - 1; i <= index + 1; i++)
+                    Assert.AreEqual(i + 1, VizMessage.Parser.ParseDelimitedFrom(input).CurrentTime.FrameNumber);
+            }
+            finally { File.Delete(export); }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }
 #endif

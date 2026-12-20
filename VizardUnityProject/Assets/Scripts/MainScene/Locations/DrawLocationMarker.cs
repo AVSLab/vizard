@@ -31,6 +31,7 @@ using VizProtobufferMessage;
 public class DrawLocationMarker : MonoBehaviour
 {
     private GameObject myLabel;
+    private Color initialMarkerColor;
     private bool spriteMode;
     private bool hidden;
     private bool beforeCreation;
@@ -88,12 +89,12 @@ public class DrawLocationMarker : MonoBehaviour
         {
             myLabel = LabelMaker.CreateLabel(name, "Label", myMarker, new Vector2(10, 0), "Locations", 0);
             myLabel.SetActive(VizardGUISettings.ShowLocationLabels);
-            myLabel.GetComponent<TextMeshProUGUI>().text = name; //Set label to display station name by default
             SetLabelText(myMsg);
             if (isFullLocation)
             {
                 myMarker.GetComponent<Renderer>().material = Instantiate(Resources.Load("Materials/Spacecraft_HUD/TransparentMat", typeof(Material)) as Material);
             }
+            initialMarkerColor = myMarker.GetComponent<Renderer>().sharedMaterial.color;
             SetColor(myMsg);
             SetLocOriginForParentBody(myMsg);
             SetLocNormal(myMsg);
@@ -214,12 +215,10 @@ public class DrawLocationMarker : MonoBehaviour
 
     private void SetLabelText(VizMessage.Types.Location myMsg)
     {
-        if (!String.IsNullOrEmpty(myMsg.Label))
-        {
-            myLabel.GetComponent<TextMeshProUGUI>().text = (myMsg.Label == "NOLABEL") ? "" : myMsg.Label;
-        }
+        string text = string.IsNullOrEmpty(myMsg.Label) ? myMsg.StationName : myMsg.Label;
+        myLabel.GetComponent<TextMeshProUGUI>().text = text == "NOLABEL" ? "" : text;
     }
-    
+
     public void SetColor(Color newColor)
     {
         myMarker.GetComponent<MeshRenderer>().material.color = newColor;
@@ -329,7 +328,8 @@ public class DrawLocationMarker : MonoBehaviour
     private void UpdateLocationFromMessages(VizMessage.Types.Location locMsg)
     {
         SetLabelText(locMsg);
-        SetColor(locMsg);
+        if (locMsg.Color.Count >= 3) SetColor(locMsg);
+        else SetColor(initialMarkerColor);
         string parentName = locMsg.ParentBodyName;
         if ((parentName != "") && (parentName != parentBody.name))
         {

@@ -1206,5 +1206,39 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         Assert.AreEqual(deputy.transform, map.transform.parent);
         CollectionAssert.AreEqual(original, map.mf.sharedMesh.vertices);
     }
+
+    [TestCase("label")]
+    [TestCase("color")]
+    [TestCase("explicit")]
+    public void RewindRestoresInitialStationAppearance(string what)
+    {
+        SetUpOverlayCanvas();
+        var manager = root.AddComponent<LocationManager>();
+        var station = new VizMessage.Types.Location { StationName = "Site", ParentBodyName = "chief",
+                                                      RGPP = { 1, 2, 3 }, GHatP = { 1, 0, 0 }, FieldOfView = 50 };
+        if (what == "explicit")
+        {
+            station.Label = "Ground";
+            station.Color.Add(new[] { 255, 255, 255, 255 });
+        }
+        var marker = manager.AddLocation(station, 0, false).GetComponent<DrawLocationMarker>();
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var label = ((GameObject)typeof(DrawLocationMarker).GetField("myLabel", flags).GetValue(marker))
+                        .GetComponent<TMPro.TextMeshProUGUI>();
+        var color = marker.GetLocationColor();
+        var original = label.text;
+        var sample = MessageList.CurrentMessage.Clone();
+        sample.CurrentTime.FrameNumber = 2;
+        sample.Locations.Add(
+            new VizMessage.Types.Location { StationName = "Site", Label = "Changed", Color = { 255, 0, 0, 255 } });
+        MessageList.AddLiveMessage(sample);
+        MessageList.SetNextIndex(1);
+        marker.ProcessLocationMessage(sample.Locations[0], 1);
+        Assert.AreEqual("Changed", label.text);
+        MessageList.SetNextIndex(0);
+        marker.SendMessage("FixedUpdate");
+        if (what != "color") Assert.AreEqual(original, label.text);
+        if (what != "label") Assert.AreEqual(color, marker.GetLocationColor());
+    }
 }
 #endif

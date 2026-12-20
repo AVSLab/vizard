@@ -133,37 +133,29 @@ public class QuadMapMethods : MonoBehaviour
 
     public void UpdateQuadMapSettings(VizMessage.Types.QuadMap myMapMsg, int msgIndex)
     {
-        myMessages[msgIndex] = myMapMsg;
-        ApplyQuadMapSettings(myMapMsg);
+        if (!myMessages.TryGetValue(currentAppliedMsgIndex, out var previous))
+            previous = new VizMessage.Types.QuadMap();
+        var effective = MessageList.MergeMap(previous, myMapMsg);
+        myMessages[msgIndex] = effective;
+        ApplyQuadMapSettings(effective, previous);
         currentAppliedMsgIndex = msgIndex;
     }
-    private void ApplyQuadMapSettings(VizMessage.Types.QuadMap myMapMsg)
+
+    private void ApplyQuadMapSettings(VizMessage.Types.QuadMap map, VizMessage.Types.QuadMap previous = null)
     {
-        hidden = myMapMsg.IsHidden;
-        if (!hidden)
+        // Hidden commands still update the definition. Rewinds restore a complete
+        // snapshot, while a label or visibility change can reuse the current mesh.
+        hidden = map.IsHidden;
+        bool reparent = map.ParentBodyName.Length != 0 && map.ParentBodyName != parentBodyName;
+        if (reparent) SetParentBody(map.ParentBodyName);
+        if (map.Vertices.Count != 0 && (reparent || previous == null || !map.Vertices.Equals(previous.Vertices)))
         {
-            if (myMapMsg.ParentBodyName != "")
-            {
-                SetParentBody(myMapMsg.ParentBodyName);
-            }
-
-            if (myMapMsg.Vertices.Count > 0)
-            {
-                CreateQuads(myMapMsg.Vertices.ToArray());
-                InitializeLocationMarker();
-            }
-
-            if (myMapMsg.Color.Count >= 3)
-            {
-                SetColor(myMapMsg);
-            }
-
-            if (myMapMsg.Label != "")
-            {
-                string newText = (myMapMsg.Label == "NOLABEL") ? "" : myMapMsg.Label;
-                UpdateLabel(newText);
-            }
+            CreateQuads(map.Vertices.ToArray());
+            InitializeLocationMarker();
         }
+        if (previous == null || !map.Color.Equals(previous.Color)) SetColor(map);
+        if (myLabel && (previous == null || map.Label != previous.Label))
+            UpdateLabel(map.Label == "NOLABEL" ? "" : map.Label);
         RefreshVisibility();
     }
 
@@ -174,6 +166,7 @@ public class QuadMapMethods : MonoBehaviour
             GameObject newParent = CelestialBodyStateUtilities.GetGameObjectWithBodyName(bodyName);
             if (newParent != null)
             {
+                parentBodyName = bodyName;
                 transform.SetParent(newParent.transform);
                 transform.localPosition = Vector3.zero;
                 transform.localScale = bodyOffsetFactor * Vector3.one;
@@ -194,6 +187,7 @@ public class QuadMapMethods : MonoBehaviour
                     else
                     {
                         parentBodyRadius = newParent.GetComponent<SunBuilder>().sunRadius;
+                        ConfigureHUDForSpriteMode(false);
                     }
                 }
                 return true;

@@ -226,6 +226,19 @@ public static class MessageList
 
     // Both the live marker and a standalone recording need a complete
     // definition when a command only changes visibility or the label.
+    internal static QuadMap MergeMap(QuadMap previous, QuadMap update)
+    {
+        if (update.ParentBodyName.Length != 0 && update.Vertices.Count != 0 &&
+            update.Color.Count != 0 && (update.Label.Length != 0 || previous.Label.Length == 0)) return update;
+
+        var map = update.Clone();
+        if (map.ParentBodyName.Length == 0) map.ParentBodyName = previous.ParentBodyName;
+        if (map.Vertices.Count == 0) map.Vertices.Add(previous.Vertices);
+        if (map.Color.Count == 0) map.Color.Add(previous.Color);
+        if (map.Label.Length == 0) map.Label = previous.Label;
+        return map;
+    }
+
     internal static Location MergeLocation(Location previous, Location update)
     {
         var station = update.Clone();
@@ -262,11 +275,7 @@ public static class MessageList
                 {
                     var old = previous.map;
                     if (old.Equals(update)) continue;
-                    map = update.Clone();
-                    if (map.ParentBodyName.Length == 0) map.ParentBodyName = old.ParentBodyName;
-                    if (map.Vertices.Count == 0) map.Vertices.Add(old.Vertices);
-                    if (map.Color.Count == 0) map.Color.Add(old.Color);
-                    if (map.Label.Length == 0) map.Label = old.Label;
+                    map = MergeMap(old, update);
                 }
                 maps[update.ID] = (index, map);
             }

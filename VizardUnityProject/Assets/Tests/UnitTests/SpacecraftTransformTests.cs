@@ -1152,5 +1152,59 @@ public class SpacecraftTransformTests : PlaybackTestFixture
             System.IO.File.Delete(path);
         }
     }
+
+    [TestCase("rewind")]
+    [TestCase("hidden")]
+    [TestCase("direct")]
+    public void SparseMapCommandsPreserveEffectiveColor(string how)
+    {
+        var draw = CreateTestMap();
+        var material = draw.meshObject.GetComponent<MeshRenderer>().sharedMaterial;
+        void Append(VizMessage.Types.QuadMap cmd, int index)
+        {
+            var frame = MessageList.FirstMessage.Clone();
+            frame.CurrentTime.FrameNumber = index + 1;
+            frame.QuadMaps.Add(cmd);
+            MessageList.AddLiveMessage(frame);
+            MessageList.SetNextIndex(index);
+            draw.UpdateQuadMapSettings(cmd, index);
+        }
+        Append(new VizMessage.Types.QuadMap { ID = 7, Label = "First" }, 1);
+        Append(new VizMessage.Types.QuadMap { ID = 7, Color = { 0, 255, 0, 255 }, IsHidden = how == "hidden" }, 2);
+        if (how == "rewind")
+        {
+            MessageList.SetNextIndex(1);
+            draw.SendMessage("FixedUpdate");
+            Assert.AreEqual(Color.red, material.color);
+        }
+        else
+        {
+            Append(new VizMessage.Types.QuadMap { ID = 7, Label = "Next" }, 3);
+            Assert.IsTrue(draw.meshObject.activeSelf);
+            Assert.AreEqual(Color.green, material.color);
+        }
+    }
+
+    [Test]
+    public void HiddenMapGeometryAndParentSurviveShowAndRewind()
+    {
+        var map = CreateTestMap();
+        var original = map.mf.sharedMesh.vertices;
+        map.UpdateQuadMapSettings(
+            new VizMessage.Types.QuadMap {
+                ID = 7, ParentBodyName = "chief", Label = "New", IsHidden = true,
+                Vertices = { 0, 0, 0, 2, 0, 0, 2, 2, 0, 0, 2, 0 } // [m]
+            },
+            1);
+        Assert.IsFalse(map.meshObject.activeSelf);
+        map.UpdateQuadMapSettings(new VizMessage.Types.QuadMap { ID = 7 }, 2);
+        Assert.IsTrue(map.meshObject.activeSelf);
+        Assert.AreEqual(target.transform, map.transform.parent);
+        CollectionAssert.AreNotEqual(original, map.mf.sharedMesh.vertices);
+        MessageList.SetNextIndex(0);
+        map.SendMessage("FixedUpdate");
+        Assert.AreEqual(deputy.transform, map.transform.parent);
+        CollectionAssert.AreEqual(original, map.mf.sharedMesh.vertices);
+    }
 }
 #endif

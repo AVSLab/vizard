@@ -233,19 +233,48 @@ public static class MessageList
         return true;
     }
 
-    // Both the live marker and a standalone recording need a complete
-    // definition when a command only changes visibility or the label.
-    internal static QuadMap MergeMap(QuadMap previous, QuadMap update)
+    // Published commands are read-only. Keep references to their repeated fields
+    // across metadata changes and materialize a protobuf only for replay or export.
+    internal sealed class MapState
     {
-        if (update.ParentBodyName.Length != 0 && update.Vertices.Count != 0 &&
-            update.Color.Count != 0 && (update.Label.Length != 0 || previous.Label.Length == 0)) return update;
+        private readonly QuadMap command;
+        internal string ParentBodyName { get; }
+        public Google.Protobuf.Collections.RepeatedField<double> Vertices { get; }
+        internal LineColor Color { get; }
+        internal string Label { get; }
+        internal bool IsHidden => command.IsHidden;
 
-        var map = update.Clone();
-        if (map.ParentBodyName.Length == 0) map.ParentBodyName = previous.ParentBodyName;
-        if (map.Vertices.Count == 0) map.Vertices.Add(previous.Vertices);
-        if (map.Color.Count == 0) map.Color.Add(previous.Color);
-        if (map.Label.Length == 0) map.Label = previous.Label;
-        return map;
+        private MapState(QuadMap update, MapState previous)
+        {
+            command = update;
+            ParentBodyName = update.ParentBodyName.Length == 0 && previous != null
+                ? previous.ParentBodyName : update.ParentBodyName;
+            Vertices = update.Vertices.Count == 0 && previous != null ? previous.Vertices : update.Vertices;
+            Color = update.Color.Count == 0 && previous != null ? previous.Color : update.Color;
+            Label = update.Label.Length == 0 && previous != null ? previous.Label : update.Label;
+        }
+
+        internal static MapState Merge(MapState previous, QuadMap update)
+        {
+            if (previous != null && previous.IsHidden == update.IsHidden &&
+                (update.Label.Length == 0 || previous.Label == update.Label) &&
+                (update.ParentBodyName.Length == 0 || previous.ParentBodyName == update.ParentBodyName) &&
+                (update.Color.Count == 0 || previous.Color.Equals(update.Color)) &&
+                (update.Vertices.Count == 0 || previous.Vertices.Equals(update.Vertices)))
+                return previous;
+
+            return new MapState(update, previous);
+        }
+
+        internal QuadMap ToMessage()
+        {
+            var map = command.Clone();
+            map.ParentBodyName = ParentBodyName;
+            map.Label = Label;
+            if (map.Vertices.Count == 0) map.Vertices.Add(Vertices);
+            if (map.Color.Count == 0) map.Color.Add(Color);
+            return map;
+        }
     }
 
     internal const double DefaultStationFieldOfView = 160; // [deg]
@@ -299,7 +328,7 @@ public static class MessageList
     // window. A visibility or label update need not repeat the original mesh.
     private sealed class OverlayState
     {
-        private readonly Dictionary<int, (int index, QuadMap map)> maps = new();
+        private readonly Dictionary<int, (int index, MapState map)> maps = new();
         private readonly Dictionary<string, (int index, Location station)> stations = new();
 
         internal void Clear()
@@ -313,14 +342,9 @@ public static class MessageList
             foreach (var update in sample.QuadMaps)
             {
                 if (!ValidQuadVertices(update)) continue;
-                var map = update;
-                if (maps.TryGetValue(update.ID, out var previous))
-                {
-                    var old = previous.map;
-                    if (old.Equals(update)) continue;
-                    map = MergeMap(old, update);
-                }
-                maps[update.ID] = (index, map);
+                maps.TryGetValue(update.ID, out var previous);
+                var map = MapState.Merge(previous.map, update);
+                if (map != previous.map) maps[update.ID] = (index, map);
             }
             foreach (var update in sample.Locations)
             {
@@ -341,7 +365,7 @@ public static class MessageList
             VizMessage result = null;
             foreach (var entry in maps.Values)
                 if (entry.index >= first && entry.index <= last)
-                    (result ??= new VizMessage()).QuadMaps.Add(entry.map);
+                    (result ??= new VizMessage()).QuadMaps.Add(entry.map.ToMessage());
             foreach (var entry in stations.Values)
                 if (entry.index >= first && entry.index <= last)
                     (result ??= new VizMessage()).Locations.Add(entry.station);
@@ -1322,7 +1346,7 @@ public static class MessageList
                     if (output == source) output = source.Clone();
                     output.QuadMaps.Clear();
                     output.Locations.Clear();
-                    foreach (var map in snapshot.QuadMaps) output.QuadMaps.Add(map.Clone());
+                    foreach (var map in snapshot.QuadMaps) output.QuadMaps.Add(map);
                     foreach (var station in snapshot.Locations) output.Locations.Add(station.Clone());
                 }
             }

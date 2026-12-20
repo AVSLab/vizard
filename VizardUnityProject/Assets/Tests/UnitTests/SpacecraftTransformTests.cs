@@ -1153,6 +1153,56 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         }
     }
 
+    private static System.Collections.IDictionary MapHistory(QuadMapMethods map)
+    {
+        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        return (System.Collections.IDictionary)typeof(QuadMapMethods).GetField("myMessages", flags).GetValue(map);
+    }
+
+    [Test]
+    public void MapHistorySkipsRepeatedLabelCommands()
+    {
+        var map = CreateTestMap();
+        var definition = new VizMessage.Types.QuadMap { ID = 7, Label = "Grid" };
+        double[] square = { 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0 }; // [m]
+        for (int i = 0; i < 256; ++i) definition.Vertices.Add(square);
+        map.UpdateQuadMapSettings(definition, 1);
+        for (int i = 2; i <= 1001; ++i)
+            map.UpdateQuadMapSettings(new VizMessage.Types.QuadMap { ID = 7, Label = "Grid" }, i);
+        Assert.AreEqual(2, MapHistory(map).Count, "Only the initial map and its one replacement should remain.");
+        var repeat = new VizMessage.Types.QuadMap { ID = 7, Label = "Grid" };
+        AllocationAssert.NoManagedAllocations(() => map.UpdateQuadMapSettings(repeat, 1002));
+    }
+
+    [Test]
+    public void MapHistorySeeksAcrossCompressedVisibilityUpdates()
+    {
+        var map = CreateTestMap();
+        map.UpdateQuadMapSettings(new VizMessage.Types.QuadMap { ID = 7, IsHidden = true }, 2);
+        map.UpdateQuadMapSettings(new VizMessage.Types.QuadMap { ID = 7, IsHidden = true }, 3);
+        map.UpdateQuadMapSettings(new VizMessage.Types.QuadMap { ID = 7 }, 4);
+        map.RemapAfterCompression(new[] { 0, 1, 1, 2, 3, 4 });
+        foreach (int frame in new[] { 2, 0, 3, 1 })
+        {
+            MessageList.CurrentIndex = frame;
+            map.SendMessage("FixedUpdate");
+            Assert.AreEqual(frame == 0 || frame == 3, map.meshObject.activeSelf);
+        }
+    }
+
+    [Test]
+    public void MapHistorySharesGeometryAcrossMetadataChanges()
+    {
+        var map = CreateTestMap();
+        map.UpdateQuadMapSettings(new VizMessage.Types.QuadMap { ID = 7, Label = "North" }, 1);
+        map.UpdateQuadMapSettings(new VizMessage.Types.QuadMap { ID = 7, Color = { 0, 255, 0 } }, 2);
+        map.UpdateQuadMapSettings(new VizMessage.Types.QuadMap { ID = 7, IsHidden = true }, 3);
+        var history = MapHistory(map);
+        Assert.AreEqual(4, history.Count);
+        object Vertices(int index) => history[index].GetType().GetProperty("Vertices").GetValue(history[index]);
+        for (int i = 1; i <= 3; ++i) Assert.AreSame(Vertices(0), Vertices(i));
+    }
+
     [TestCase("rewind")]
     [TestCase("hidden")]
     [TestCase("direct")]

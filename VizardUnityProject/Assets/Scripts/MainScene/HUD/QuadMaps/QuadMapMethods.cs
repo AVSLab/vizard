@@ -21,6 +21,7 @@ using System.Linq;
 using TMPro;
 using UnityEngine;
 using VizProtobufferMessage;
+using MapState = MessageList.MapState;
 /// <summary>
 /// Sets up and updates a Quad Map object
 /// </summary>
@@ -44,7 +45,7 @@ public class QuadMapMethods : MonoBehaviour
     private readonly float bodyOffsetFactor = 1.002f;
 
     private List<Vector3> vertices = new List<Vector3>();
-    private Dictionary<int, VizMessage.Types.QuadMap> myMessages = new Dictionary<int, VizMessage.Types.QuadMap>();
+    private SortedList<int, MapState> myMessages = new();
     private int firstIndex;
     private int currentAppliedMsgIndex;
     private Camera cameraToUse;
@@ -53,11 +54,29 @@ public class QuadMapMethods : MonoBehaviour
 
     internal void RemapAfterCompression(int[] retainedBefore)
     {
-        myMessages = MessageList.RemapOverlayHistory(myMessages, retainedBefore, ref firstIndex, ref currentAppliedMsgIndex);
+        var remapped = new SortedList<int, MapState>(myMessages.Count);
+        foreach (var entry in myMessages) remapped.Add(retainedBefore[entry.Key], entry.Value);
+        myMessages = remapped;
+        firstIndex = retainedBefore[firstIndex];
+        currentAppliedMsgIndex = retainedBefore[currentAppliedMsgIndex];
+    }
+
+    private int DefinitionAt(int frame)
+    {
+        var keys = myMessages.Keys;
+        int lo = 0, hi = keys.Count;
+        while (lo < hi)
+        {
+            int mid = lo + (hi - lo) / 2;
+            if (keys[mid] <= frame) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo == 0 ? -1 : keys[lo - 1];
     }
 
     void FixedUpdate()
     {
+        if (myMessages.Count == 0) return;
         int currentIndex = MessageList.CurrentIndex;
         bool before = currentIndex < firstIndex;
         if (beforeCreation != before)
@@ -67,21 +86,10 @@ public class QuadMapMethods : MonoBehaviour
         }
         if (!before)
         {
-            int correctIndex = firstIndex;
-            foreach (int msgIndex in myMessages.Keys)
-            {
-                if (msgIndex <= currentIndex)
-                {
-                    correctIndex = msgIndex;
-                }
-                else
-                {
-                    break;
-                }
-            }
+            int correctIndex = DefinitionAt(currentIndex);
             if (correctIndex != currentAppliedMsgIndex)
             {
-                ApplyQuadMapSettings(myMessages[correctIndex]);
+                ApplyQuadMapSettings(myMessages[correctIndex], myMessages[currentAppliedMsgIndex]);
                 currentAppliedMsgIndex = correctIndex;
             }
 
@@ -96,7 +104,7 @@ public class QuadMapMethods : MonoBehaviour
     {
         if (myMapMsg.Vertices.Count == 0 || !CheckVertices(myMapMsg)) return false;
         cameraToUse = MainCameraUtilities.MainCamera;
-        myMessages[msgIndex] = myMapMsg;
+        myMessages[msgIndex] = MapState.Merge(null, myMapMsg);
         firstIndex = msgIndex;
         quadMapID = myMapMsg.ID;
 
@@ -115,7 +123,7 @@ public class QuadMapMethods : MonoBehaviour
             CreateQuads(myMapMsg.Vertices.ToArray());
             if (myMapMsg.Color.Count >= 3)
             {
-                SetColor(myMapMsg);
+                SetColor(myMapMsg.Color);
             }
             else
             {
@@ -145,35 +153,41 @@ public class QuadMapMethods : MonoBehaviour
     public void UpdateQuadMapSettings(VizMessage.Types.QuadMap myMapMsg, int msgIndex)
     {
         if (!CheckVertices(myMapMsg)) return;
-        if (!myMessages.TryGetValue(currentAppliedMsgIndex, out var previous))
-            previous = new VizMessage.Types.QuadMap();
-        var effective = MessageList.MergeMap(previous, myMapMsg);
+        myMessages.TryGetValue(currentAppliedMsgIndex, out var applied);
+        int previousIndex = DefinitionAt(msgIndex);
+        var previous = previousIndex < 0 ? null : myMessages[previousIndex];
+        var effective = MapState.Merge(previous, myMapMsg);
+        if (effective == previous)
+        {
+            if (previous != applied) ApplyQuadMapSettings(previous, applied);
+            currentAppliedMsgIndex = previousIndex;
+            return;
+        }
         // Unsaved OpNav runs have no interactive rewind. The merged
         // definition already contains every field needed by the next frame.
-        if (MessageList.RollingHeadless)
-        {
-            myMessages.Clear();
-            firstIndex = msgIndex;
-        }
+        if (MessageList.RollingHeadless) myMessages.Clear();
+        if (myMessages.Count == 0 || msgIndex < firstIndex) firstIndex = msgIndex;
         myMessages[msgIndex] = effective;
-        ApplyQuadMapSettings(effective, previous);
+        ApplyQuadMapSettings(effective, applied);
         currentAppliedMsgIndex = msgIndex;
     }
 
-    private void ApplyQuadMapSettings(VizMessage.Types.QuadMap map, VizMessage.Types.QuadMap previous = null)
+    private void ApplyQuadMapSettings(MapState map, MapState previous)
     {
         // Hidden commands still update the definition. Rewinds restore a complete
         // snapshot, while a label or visibility change can reuse the current mesh.
         hidden = map.IsHidden;
         bool reparent = map.ParentBodyName.Length != 0 && map.ParentBodyName != parentBodyName;
         if (reparent) SetParentBody(map.ParentBodyName);
-        if (map.Vertices.Count != 0 && (reparent || previous == null || !map.Vertices.Equals(previous.Vertices)))
+        bool changed = previous == null ||
+            (map.Vertices != previous.Vertices && !map.Vertices.Equals(previous.Vertices));
+        if (map.Vertices.Count != 0 && (reparent || changed))
         {
             CreateQuads(map.Vertices.ToArray());
             InitializeLocationMarker();
         }
-        if (previous == null || !map.Color.Equals(previous.Color)) SetColor(map);
-        if (myLabel && (previous == null || map.Label != previous.Label))
+        if (!map.Color.Equals(previous?.Color)) SetColor(map.Color);
+        if (myLabel && map.Label != previous?.Label)
             UpdateLabel(map.Label == "NOLABEL" ? "" : map.Label);
         RefreshVisibility();
     }
@@ -303,9 +317,9 @@ public class QuadMapMethods : MonoBehaviour
         ownedMesh.uv = uv;
     }
 
-    private void SetColor(VizMessage.Types.QuadMap myMapMsg)
+    private void SetColor(Google.Protobuf.Collections.RepeatedField<int> color)
     {
-        if (myMapMsg.Color.Count < 3) return;
+        if (color.Count < 3) return;
         if (!ownedMaterial)
         {
             var renderer = meshObject.GetComponent<MeshRenderer>();
@@ -313,7 +327,6 @@ public class QuadMapMethods : MonoBehaviour
             ownedMaterial = new Material(originalMaterial);
             renderer.sharedMaterial = ownedMaterial;
         }
-        var color = myMapMsg.Color;
         ownedMaterial.color = new Color(color[0] / 255f, color[1] / 255f, color[2] / 255f,
             color.Count >= 4 ? color[3] / 255f : 1f);
     }

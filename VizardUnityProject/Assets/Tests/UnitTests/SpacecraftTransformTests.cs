@@ -901,5 +901,49 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         target.UpdateSpacecraft();
         Assert.AreEqual(3, target.hillFrameAxes.Count);
     }
+
+    private void SetUpOverlayCanvas()
+    {
+        var canvas = new GameObject("Canvas", typeof(RectTransform));
+        canvas.transform.SetParent(root.transform, false);
+        Settings.GUICanvas = LabelMaker.allLabelsHolder = canvas;
+        LabelMaker.labelHolders = new List<GameObject>();
+    }
+
+    [Test]
+    public void StationTriggerKeepsWorldSizeAcrossPlanetProjection()
+    {
+        SetUpOverlayCanvas();
+        var old = PersistentUserSettings.persistentSettingsFromLastSave;
+        Settings.UseShellLighting = true;
+        Settings.ShowStationCommunicationLines = false;
+        PersistentUserSettings.persistentSettingsFromLastSave =
+            new VizMessage.Types.VizSettingsPb { SpacecraftOrbitLineWidth = 1, LinesAndFramesLineWidth = 1 };
+        try
+        {
+            planet.transform.localScale = Vector3.one * 30; // [Unity units] startup radius
+            var station = new VizMessage.Types.Location { StationName = "Site", ParentBodyName = planet.name,
+                                                          RGPP = { 6378000, 0, 0 }, GHatP = { 1, 0, 0 },
+                                                          FieldOfView = 160 }; // [m], [deg]
+            var obj = root.AddComponent<LocationManager>().AddLocation(station, 0, true);
+            var full = obj.GetComponentInChildren<FullLocationMethods>(true);
+            var tick = typeof(FullLocationMethods)
+                           .GetMethod("FixedUpdate", System.Reflection.BindingFlags.Instance |
+                                                         System.Reflection.BindingFlags.NonPublic);
+            tick.Invoke(full, null);
+            float width = full.invisibleCone.transform.lossyScale.x;
+            Assert.Greater(width, 0);
+            foreach (float radius in new[] { 63050f, 900f }) // [Unity units]
+            {
+                planet.SetScale(radius);
+                tick.Invoke(full, null);
+                Assert.AreEqual(width, full.invisibleCone.transform.lossyScale.x, width * 1e-5);
+            }
+        }
+        finally
+        {
+            PersistentUserSettings.persistentSettingsFromLastSave = old;
+        }
+    }
 }
 #endif

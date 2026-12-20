@@ -25,6 +25,7 @@ using VizProtobufferMessage;
 /// line of sight lines and adding antenna collider cone for fov/range
 /// and station collider).
 /// </summary>
+[DefaultExecutionOrder(60)]
 public class FullLocationMethods : MonoBehaviour
 {
     private DrawLocationMarker parentLocation;
@@ -42,6 +43,7 @@ public class FullLocationMethods : MonoBehaviour
     public List<GameObject> antennaInView = new List<GameObject>();
     public List<Vector3> antennasInRangeCoords;
     private float distanceToFarthestAntenna;
+    private float triggerParentScale;
     private Vector3 scaleToGetCorrectFOV;
     private float viewableThreshold = 10000f;
     private bool userProvidedRange;
@@ -78,6 +80,10 @@ public class FullLocationMethods : MonoBehaviour
 
     void FixedUpdate()
     {
+        if (!parentBodyIsSpacecraft && parentLocation && parentLocation.parentBody &&
+            triggerParentScale != parentLocation.parentBody.transform.localScale.x)
+            RefreshPlanetTriggerScale();
+
         if (VizardGUISettings.ShowStationCommunicationLines)
         {
             DrawLinesToAntennaInRange();
@@ -259,12 +265,19 @@ public class FullLocationMethods : MonoBehaviour
         }
         else
         {
-            invisibleCone.transform.localScale = scaleToGetCorrectFOV *
-                                                 ((Mathf.Min(distanceToFarthestAntenna,
-                                                      viewableThreshold +
-                                                      10 * Mathf.Log10(distanceToFarthestAntenna))) /
-                                                  parentLocation.parentBody.transform.localScale.x);
+            RefreshPlanetTriggerScale();
         }
+    }
+
+    private void RefreshPlanetTriggerScale()
+    {
+        // The cone has a fixed world reach. A zoom only changes the conversion
+        // to parent units, so it does not require another scan of all vehicles.
+        triggerParentScale = parentLocation.parentBody.transform.localScale.x;
+        if (triggerParentScale <= 0 || distanceToFarthestAntenna <= 0) return;
+        float reach = Mathf.Min(distanceToFarthestAntenna,
+            viewableThreshold + 10 * Mathf.Log10(distanceToFarthestAntenna));
+        invisibleCone.transform.localScale = scaleToGetCorrectFOV * (reach / triggerParentScale);
     }
 
     public void AntennaEnteredStationRange(GameObject sc)

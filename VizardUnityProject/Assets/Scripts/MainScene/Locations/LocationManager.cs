@@ -23,6 +23,8 @@ using VizProtobufferMessage;
 /// Add locations that have not been created yet and send updates on to
 /// existing locations. 
 /// </summary>
+// Size station triggers after the planet pose for this physics step.
+[DefaultExecutionOrder(50)]
 public class LocationManager : MonoBehaviour
 {
     private System.Action<VizMessage, int> processSample;

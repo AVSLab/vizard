@@ -82,6 +82,20 @@ internal sealed class LiveSceneCompatibility
             // HUD components retain indices into these arrays while their telemetry changes.
             if (expected.ReactionWheels.Count != actual.ReactionWheels.Count)
                 return $"The number of reaction wheels on spacecraft at index {i} changed.";
+            // Wheel mounts and panel limits come from the first setup. Speed and
+            // torque are telemetry, and sparse updates may omit all four setup fields.
+            if (initial)
+            {
+                for (int j = 0; j < expected.ReactionWheels.Count; j++)
+                {
+                    var wheel = expected.ReactionWheels[j];
+                    var incomingWheel = actual.ReactionWheels[j];
+                    if (!wheel.Position.Equals(incomingWheel.Position) ||
+                        !wheel.SpinAxisVector.Equals(incomingWheel.SpinAxisVector) ||
+                        wheel.MaxSpeed != incomingWheel.MaxSpeed || wheel.MaxTorque != incomingWheel.MaxTorque)
+                        return $"The reaction wheel at index {j} on spacecraft {i} changed its mount or limits.";
+                }
+            }
             if (expected.Thrusters.Count != actual.Thrusters.Count)
                 return $"The number of thrusters on spacecraft at index {i} changed.";
             if (expected.CSS.Count != actual.CSS.Count || expected.GenericSensors.Count != actual.GenericSensors.Count)

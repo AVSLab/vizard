@@ -689,5 +689,39 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
             System.IO.File.Delete(path);
         }
     }
+
+    [TestCase("position")]
+    [TestCase("axis")]
+    [TestCase("speed limit")]
+    [TestCase("torque limit")]
+    public void SameWheelCountStillRequiresMatchingHardware(string change)
+    {
+        var frame = Frame(1);
+        frame.Spacecraft[0].ReactionWheels.Add(new Types.ReactionWheel
+        {
+            Position = { 1, 0, 0 }, // [m]
+            SpinAxisVector = { 0, 0, 1 },
+            MaxSpeed = 100, // [rad/s]
+            MaxTorque = 0.1 // [N m]
+        });
+        CheckReply(Send(frame));
+        var next = frame.Clone();
+        var wheel = next.Spacecraft[0].ReactionWheels[0];
+        switch (change)
+        {
+            case "position": wheel.Position[0] = 4; break; // [m]
+            case "axis": wheel.SpinAxisVector[2] = -1; break;
+            case "speed limit": wheel.MaxSpeed = 200; break; // [rad/s]
+            case "torque limit": wheel.MaxTorque = 0.2; break; // [N m]
+        }
+        CheckReply(Send(next), "reaction wheel");
+        Assert.AreEqual(1, MessageList.TimestepsTotal);
+        frame.Spacecraft[0].ReactionWheels[0].WheelSpeed = 20; // [rad/s]
+        frame.Spacecraft[0].ReactionWheels[0].WheelTorque = 0.05; // [N m]
+        CheckReply(Send(frame));
+        next.Settings = null;
+        next.Spacecraft[0].ReactionWheels[0] = new Types.ReactionWheel { WheelSpeed = 5 }; // [rad/s]
+        CheckReply(Send(next));
+    }
 }
 #endif

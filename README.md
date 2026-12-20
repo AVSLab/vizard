@@ -49,7 +49,9 @@ Reusing a live scene
 You can keep Vizard open between Basilisk runs with the same scene. Keep the spacecraft and celestial
 bodies in the same order with the same names, model keys and parent relationships. Preserve the number
 of each device and shape type on each spacecraft, along with the camera IDs and their parents.
-You can change initial conditions, telemetry and camera parameters.
+Keep reaction wheels in the same order with the same mounting positions, spin axes, speed limits
+and torque limits. You can change initial conditions, telemetry (including wheel speeds and torques)
+and camera parameters.
 
 Vizard rejects incompatible updates before adding them to playback history and shows the reason in
 the console. DirectComm also sends the reason to Basilisk. A broadcast viewer waits for a compatible

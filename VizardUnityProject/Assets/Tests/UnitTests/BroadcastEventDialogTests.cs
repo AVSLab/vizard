@@ -807,5 +807,30 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         Assert.AreEqual("", Show("NONE").GetDialogType());
         Assert.IsEmpty(manager.CurrentReplies);
     }
+
+    [TestCase("Withdrawn")]
+    [TestCase("Acknowledge")]
+    public void MinimizedTrainerSnapshotOverridesOptionRetries(string choice)
+    {
+        var msg = Dialog("Training");
+        msg.HideOnSelection = -100;
+        var sync = new VizBroadcastSyncSettings { ForceTrainerSettings = true, CurrentEventDialogs = { msg } };
+        sync.DialogEvents.Add(new VizEventReply { EventHandlerID = DialogId, Reply = choice });
+        Advance(sync: sync);
+        Assert.IsFalse(SinglePanel("Training").eventDialogPanel.activeSelf);
+    }
+
+    [Test]
+    public void RemovedOptionCannotReopenMinimizedPanel()
+    {
+        Advance("Training");
+        var panel = SinglePanel("Training");
+        panel.ApplyPanelVisibility(false);
+        panel.ApplyBroadcastPanelChoice("Withdrawn");
+        Assert.IsFalse(panel.eventDialogPanel.activeSelf);
+        Assert.IsTrue(manager.alertIconMgr.notificationButton.gameObject.activeSelf);
+        panel.ApplyBroadcastPanelChoice("Acknowledge");
+        Assert.IsTrue(panel.eventDialogPanel.activeSelf);
+    }
 }
 #endif

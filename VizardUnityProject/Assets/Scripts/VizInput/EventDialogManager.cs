@@ -218,7 +218,8 @@ public class EventDialogManager : MonoBehaviour
                     {
                         int status = CurrentEventDialogs[reply.EventHandlerID].HideOnSelection;
                         bool visibility = reply.Reply == "" || reply.Reply == "VizBroadcastReopenPanel";
-                        if (!visibility || (status != -100 && status != -101))
+                        // A minimized snapshot also supersedes older option presses.
+                        if (status != -100 && (!visibility || status != -101))
                             panel.GetComponent<EventDialogHandler>().ApplyBroadcastPanelChoice(reply.Reply);
                     }
                 }

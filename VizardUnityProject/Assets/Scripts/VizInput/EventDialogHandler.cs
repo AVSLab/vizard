@@ -232,6 +232,12 @@ public class EventDialogHandler : MonoBehaviour
     // it must not send a reply or create duplicate minimized-panel buttons.
     internal void ApplyPanelVisibility(bool visible)
     {
+        if (!visible)
+        {
+            // A pending automatic press belongs to the previous trainer state.
+            StopAllCoroutines();
+            autoClickConfirm = false;
+        }
         confirmationOptionString = "";
         confirmationPanel.SetActive(false);
         eventDialogPanel.SetActive(visible);
@@ -431,15 +437,13 @@ public class EventDialogHandler : MonoBehaviour
         {
             ApplyPanelVisibility(true);
         }
-        else
+        else if (optionButtonsDictionary.TryGetValue(option, out var buttonToClick))
         {
+            // A retry may name an option withdrawn by the current snapshot.
             eventDialogPanel.SetActive(true);
             RemovePanelFromInventory();
-            if (optionButtonsDictionary.TryGetValue(option, out var buttonToClick))
-            {
-                autoClickConfirm = true;
-                StartCoroutine(AutoButtonPress(buttonToClick));
-            }
+            autoClickConfirm = true;
+            StartCoroutine(AutoButtonPress(buttonToClick));
         }
     }
 

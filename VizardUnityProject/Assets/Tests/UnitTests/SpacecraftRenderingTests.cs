@@ -286,6 +286,27 @@ public class SpacecraftRenderingTests : PlaybackTestFixture
         };
     }
 
+    [TestCase(8193L)]
+    [TestCase(long.MaxValue)]
+    public void LegacyCameraWarnsWhenClampingResolution(long width)
+    {
+        var instrument = Instrument(1).GetComponent<InstrumentCameraMethods>();
+        var config = Reconfigure(32, 32);
+        config.Resolution[0] = width; // [pixels]
+        string previous = VizardGUISettings.ConsoleMsgText;
+        try
+        {
+            VizardGUISettings.ConsoleMsgText = "";
+            instrument.ConfigureInstrumentCamera(config);
+            Assert.AreEqual(8192, instrument.reqWidth);
+            Assert.AreEqual(32, instrument.reqHeight);
+            StringAssert.Contains("Camera 1", VizardGUISettings.ConsoleMsgText);
+            StringAssert.Contains("8192 x 32", VizardGUISettings.ConsoleMsgText);
+            Assert.AreEqual(width, config.Resolution[0], "Preserve the recorded request.");
+        }
+        finally { VizardGUISettings.ConsoleMsgText = previous; }
+    }
+
     [Test]
     public void ConfigurationResizesOutputAndPreservesPreview()
     {

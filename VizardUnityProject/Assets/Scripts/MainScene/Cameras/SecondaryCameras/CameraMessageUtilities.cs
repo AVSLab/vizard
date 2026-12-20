@@ -26,10 +26,33 @@ using VizProtobufferMessage;
 /// </summary>
 public static class CameraMessageUtilities{
 	
-	public static readonly int MinTextureDimension = 1; //global minimum texture size
-	public static readonly int MaxTextureDimension = 8192; //global maximum texture size <- this is probably too big to actually be used.
+	public static readonly int MinTextureDimension = 1; // [pixels]
+	public static readonly int MaxTextureDimension = 8192; // [pixels]
 	public static readonly int DefaultCameraDepth = 24;
-	
+
+	// Called on the socket thread before a live configuration is published.
+	internal static bool SupportsResolution(VizMessage.Types.CameraConfig config)
+	{
+		var size = config.Resolution;
+		return size.Count == 2 && size[0] >= MinTextureDimension && size[0] <= MaxTextureDimension &&
+		       size[1] >= MinTextureDimension && size[1] <= MaxTextureDimension;
+	}
+
+	internal static (int width, int height) OutputResolution(VizMessage.Types.CameraConfig config)
+	{
+		var size = config.Resolution;
+		if (SupportsResolution(config)) return ((int)size[0], (int)size[1]);
+
+		// Keep older recordings playable. Clamp the 64-bit values before narrowing.
+		int Dimension(int axis) => axis < size.Count
+			? (int)System.Math.Clamp(size[axis], MinTextureDimension, MaxTextureDimension)
+			: MinTextureDimension;
+		int width = Dimension(0), height = Dimension(1);
+		VizardGUISettings.UpdateErrorMessages(
+			$"Camera {config.CameraID} has an unsupported resolution {size}. Using {width} x {height} pixels.");
+		return (width, height);
+	}
+
 	// Unity's post-processing shader uses f² / (N * (focus - f) * filmHeight).
 	// Film height stays fixed when we rescale the scene. Compensate the
 	// shader's aperture parameter too, keeping the blur radius in pixels fixed.

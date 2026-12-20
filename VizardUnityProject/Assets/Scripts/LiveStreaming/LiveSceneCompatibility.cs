@@ -73,9 +73,9 @@ internal sealed class LiveSceneCompatibility
 
     private static string CheckCameraParameters(VizMessage.Types.CameraConfig camera)
     {
-        if (camera.Resolution.Count != 2 || camera.Resolution[0] <= 0 || camera.Resolution[1] <= 0 ||
-            camera.Resolution[0] > int.MaxValue || camera.Resolution[1] > int.MaxValue)
-            return $"Camera {camera.CameraID} requires a positive width and height.";
+        if (!CameraMessageUtilities.SupportsResolution(camera))
+            return $"Camera {camera.CameraID} requires a width and height between " +
+                   $"{CameraMessageUtilities.MinTextureDimension} and {CameraMessageUtilities.MaxTextureDimension} pixels.";
         if (camera.CameraPosB.Count != 3 || camera.CameraDirB.Count != 3)
             return $"Camera {camera.CameraID} requires three position and three orientation components.";
         for (int axis = 0; axis < 3; axis++)

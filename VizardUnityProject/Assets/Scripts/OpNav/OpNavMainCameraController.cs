@@ -143,12 +143,7 @@ public class OpNavMainCameraController : MonoBehaviour
             ShowHud = thisConfigMessage.ShowHUDElementsInImage == 1;
             VizardGUISettings.SetSecondaryCameraLayerMask(mainCamera, ShowHud);
 
-            //Set the output image width and height in pixels
-            desiredTextureWidth = Mathf.Clamp((int) thisConfigMessage.Resolution[0],
-                CameraMessageUtilities.MinTextureDimension, CameraMessageUtilities.MaxTextureDimension);
-            desiredTextureHeight = Mathf.Clamp((int) thisConfigMessage.Resolution[1],
-                CameraMessageUtilities.MinTextureDimension, CameraMessageUtilities.MaxTextureDimension);
-
+            (desiredTextureWidth, desiredTextureHeight) = CameraMessageUtilities.OutputResolution(thisConfigMessage);
 
             //Spacecraft relative camera position requires transformation to Left-handed Unity frame!
             // Unlike the panel camera, this rig has no scaled spacecraft parent.

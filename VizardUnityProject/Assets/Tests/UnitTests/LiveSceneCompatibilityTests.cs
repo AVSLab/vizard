@@ -838,6 +838,75 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         CheckReply(Send(next));
     }
 
+    [TestCase(8193, 32, true)]
+    [TestCase(32, 8193, true)]
+    [TestCase(8193, 32, false)]
+    [TestCase(32, 8193, false)]
+    public void LiveCameraRejectsOversizedSetupAndCanRetry(int width, int height, bool headless)
+    {
+        bool previous = DataManager.InNoDisplayMode;
+        try
+        {
+            DataManager.InNoDisplayMode = headless;
+            var frame = Frame(1);
+            var camera = CameraSetup(4, "sat0");
+            frame.Cameras.Add(camera);
+            camera.Resolution[0] = width; // [pixels]
+            camera.Resolution[1] = height; // [pixels]
+            CheckReply(Send(frame), "8192");
+            Assert.AreEqual(0, MessageList.TimestepsTotal);
+            camera.Resolution[0] = 513; // [pixels]
+            camera.Resolution[1] = 511; // [pixels]
+            CheckReply(Send(frame));
+            CollectionAssert.AreEqual(camera.Resolution, MessageList.FirstMessage.Cameras[0].Resolution);
+        }
+        finally { DataManager.InNoDisplayMode = previous; }
+    }
+
+    [TestCase(0, true)]
+    [TestCase(1, true)]
+    [TestCase(0, false)]
+    [TestCase(1, false)]
+    public void LiveCameraRetainsLastResolutionAfterRejectedResize(int axis, bool headless)
+    {
+        bool previous = DataManager.InNoDisplayMode;
+        try
+        {
+            DataManager.InNoDisplayMode = headless;
+            var frame = Frame(1);
+            var camera = CameraSetup(4, "sat0");
+            frame.Cameras.Add(camera);
+            camera.Resolution[axis] = 8192; // [pixels]
+            camera.Resolution[1 - axis] = 32; // [pixels]
+            CheckReply(Send(frame));
+            frame.Settings = null;
+            camera.UpdateCameraParameters = true;
+            camera.Resolution[axis] = 8193; // [pixels]
+            CheckReply(Send(frame), "8192");
+            Assert.AreEqual(1, MessageList.TimestepsTotal);
+            frame.Cameras.Clear();
+            CheckReply(Send(frame));
+            MessageList.CurrentIndex = 1;
+            Assert.AreEqual(8192, MessageList.GetPlaybackCameraSettings(4).Resolution[axis]);
+        }
+        finally { DataManager.InNoDisplayMode = previous; }
+    }
+
+    [TestCase(8192, 32)]
+    [TestCase(32, 8192)]
+    [TestCase(513, 511)]
+    [TestCase(1, 1)]
+    public void LiveCameraAcceptsSupportedResolutionExactly(int width, int height)
+    {
+        var frame = Frame(1);
+        var camera = CameraSetup(4, "sat0");
+        camera.Resolution[0] = width; // [pixels]
+        camera.Resolution[1] = height; // [pixels]
+        frame.Cameras.Add(camera);
+        CheckReply(Send(frame));
+        CollectionAssert.AreEqual(camera.Resolution, MessageList.FirstMessage.Cameras[0].Resolution);
+    }
+
     [TestCase("resolution", true)]
     [TestCase("position", true)]
     [TestCase("orientation", true)]

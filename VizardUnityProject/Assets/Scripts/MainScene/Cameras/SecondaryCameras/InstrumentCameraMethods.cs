@@ -46,9 +46,7 @@ public class InstrumentCameraMethods : MonoBehaviour {
 	public GameObject myPanelTexture;
 	public GameObject myOutputTexture;
 	public bool usingCustomSkyboxForCamera;
-	private int maxTextureDimension = 8192; //Update this if larger max texture is required
-	private readonly int minTextureDimension = 1;
-	
+
 	private AsyncOperationHandle<Material> skyboxHandle;
 	private bool skyboxApplied;
 	// A completed handle can still be waiting for its main-thread callback.
@@ -203,8 +201,7 @@ public class InstrumentCameraMethods : MonoBehaviour {
 			myCamera.fieldOfView = fov;
 
 			int previousWidth = reqWidth, previousHeight = reqHeight;
-			reqWidth = Mathf.Clamp((int) thisConfigMessage.Resolution[0], minTextureDimension, maxTextureDimension);
-			reqHeight = Mathf.Clamp((int) thisConfigMessage.Resolution[1], minTextureDimension, maxTextureDimension);
+			(reqWidth, reqHeight) = CameraMessageUtilities.OutputResolution(thisConfigMessage);
 
 			if (myOutputTexture && (previousWidth != reqWidth || previousHeight != reqHeight))
 				myOutputTexture.GetComponent<CameraViewImageMethods>().ResizeOutput(reqWidth, reqHeight);

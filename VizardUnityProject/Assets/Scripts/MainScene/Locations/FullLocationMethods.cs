@@ -228,7 +228,11 @@ public class FullLocationMethods : MonoBehaviour
     private static int boundsIndex;
     private static float receiverReach;
 
-    private void OnEnable() => boundsTime = double.NaN;
+    private void OnEnable()
+    {
+        boundsTime = double.NaN;
+        if (parentLocation) ToggleVisibleConeElements(VizardGUISettings.ShowStationCone);
+    }
 
     private float DisplayedReceiverReach()
     {

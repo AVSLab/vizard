@@ -1834,6 +1834,102 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         });
     }
 
+    [TestCase("hidden")]
+    [TestCase("sprite")]
+    [TestCase("before creation")]
+    [TestCase("removed")]
+    [TestCase("no row")]
+    [TestCase("visible")]
+    public void StationConeToggleReachesAllStationsWithoutChangingVisibility(string state)
+    {
+        WithStation((site, full) =>
+        {
+            var container = new GameObject("Inventory");
+            container.transform.SetParent(root.transform);
+            container.SetActive(false);
+            var menu = container.AddComponent<LocationInventoryPanelMethods>();
+            menu.inventoryContentPanel = container.transform;
+            var toggle = (System.Action<bool>)System.Delegate.CreateDelegate(
+                typeof(System.Action<bool>), menu, "ToggleLocationCones");
+            void AddRow(GameObject obj)
+            {
+                var row = new GameObject("Row");
+                row.transform.SetParent(container.transform);
+                row.AddComponent<InventoryButton>().myGUIObject = obj;
+            }
+
+            var manager = root.GetComponent<LocationManager>();
+            if (state == "removed")
+            {
+                var removed = new GameObject("Obsolete station");
+                AddRow(removed);
+                Object.DestroyImmediate(removed);
+            }
+            if (state == "before creation")
+            {
+                var future = manager.AddLocation(new VizMessage.Types.Location
+                {
+                    StationName = "Future", ParentBodyName = "chief", RGPP = { 0, 1, 0 }, // [m]
+                    GHatP = { 0, 1, 0 }, Range = 4 // [m]
+                }, 1, true);
+                site = future.GetComponent<DrawLocationMarker>();
+                full = future.GetComponentInChildren<FullLocationMethods>(true);
+                site.SendMessage("FixedUpdate");
+            }
+            if (state == "hidden")
+                site.ProcessLocationMessage(new VizMessage.Types.Location { StationName = "Site", IsHidden = true }, 1);
+            if (state == "sprite") site.SendMessage("ConfigureHUDForSpriteMode", true);
+            if (state != "no row") AddRow(site.gameObject);
+
+            var other = manager.AddLocation(new VizMessage.Types.Location
+            {
+                StationName = "Unlimited", ParentBodyName = "chief", RGPP = { 0, 2, 0 }, // [m]
+                GHatP = { 0, 1, 0 }
+            }, 0, true);
+            AddRow(other);
+            var later = other.GetComponentInChildren<FullLocationMethods>(true);
+            bool visible = state != "hidden" && state != "sprite" && state != "before creation";
+            Assert.AreEqual(visible, full.gameObject.activeSelf);
+            foreach (bool show in new[] { false, true, false })
+            {
+                Assert.DoesNotThrow(() => toggle(show));
+                Assert.AreEqual(show, Settings.ShowStationCone);
+                Assert.AreEqual(visible, full.gameObject.activeSelf);
+                Assert.AreEqual(show, full.visibleCone.activeSelf);
+                Assert.AreEqual(show, full.visibleScoop.activeSelf);
+                Assert.AreEqual(show, later.visibleCone.activeSelf);
+                Assert.IsFalse(later.visibleScoop.activeSelf);
+            }
+
+            if (state == "sprite") site.SendMessage("ConfigureHUDForSpriteMode", false);
+            if (state == "hidden")
+                site.ProcessLocationMessage(new VizMessage.Types.Location { StationName = "Site", Range = 4 }, 2); // [m]
+            if (state == "before creation")
+            {
+                MessageList.AddLiveMessage(MessageList.CurrentMessage.Clone());
+                MessageList.CurrentIndex = 1;
+                site.SendMessage("FixedUpdate");
+            }
+            Assert.IsTrue(full.gameObject.activeSelf);
+            Assert.IsFalse(full.visibleCone.activeSelf);
+            Assert.IsFalse(full.visibleScoop.activeSelf);
+        });
+    }
+
+    [Test]
+    public void ReactivatedStationReadsCurrentConePreference()
+    {
+        WithStation((site, full) =>
+        {
+            site.SendMessage("ConfigureHUDForSpriteMode", true);
+            Settings.ShowStationCone = false;
+            site.SendMessage("ConfigureHUDForSpriteMode", false);
+            Assert.IsTrue(full.gameObject.activeSelf);
+            Assert.IsFalse(full.visibleCone.activeSelf);
+            Assert.IsFalse(full.visibleScoop.activeSelf);
+        });
+    }
+
     [Test]
     public void StationWithoutRangeHidesItsPreviousRangeCap()
     {

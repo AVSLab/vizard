@@ -385,6 +385,12 @@ public class DrawLocationMarker : MonoBehaviour
         return myStationButton;
     }
 
+    internal void ToggleStationCone(bool isOn)
+    {
+        // The full station can be inactive during a seek or in sprite mode.
+        if (fullLocationMethods) fullLocationMethods.ToggleVisibleConeElements(isOn);
+    }
+
     public void UpdateLineRendererSettings(bool isOn)
     {
         fullLocationMethods.UpdateLineRendererSettings(isOn);

@@ -137,6 +137,9 @@ public class OpNavMainCameraController : MonoBehaviour
             }
 
             mainCamera.fieldOfView = fieldOfView;
+            // The shared OpNav camera must use the requested instrument's layers
+            // for every exposure, including depth passes and same-camera updates.
+            VizardGUISettings.SetSecondaryCameraLayerMask(mainCamera, thisConfigMessage.ShowHUDElementsInImage == 1);
 
             //Set the output image width and height in pixels
             desiredTextureWidth = Mathf.Clamp((int) thisConfigMessage.Resolution[0],

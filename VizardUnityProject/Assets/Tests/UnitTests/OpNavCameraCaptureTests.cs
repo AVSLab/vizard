@@ -171,6 +171,59 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
         }
     }
 
+    [TestCase(0, -1)]
+    [TestCase(0, 0)]
+    [TestCase(1, -1)]
+    [TestCase(1, 0)]
+    public void OpNavHudMaskFollowsEachInstrument(int renderMode, int off)
+    {
+        CreateCamera();
+        var instruments = MessageList.CurrentMessage.Cameras;
+        instruments[0].RenderMode = renderMode;
+        instruments[0].ShowHUDElementsInImage = off;
+        instruments[1].RenderMode = 1 - renderMode;
+        instruments[1].ShowHUDElementsInImage = 1;
+        int physical = LayerMask.GetMask("Default", "SpacecraftUnlit", "Gravity", "Spacecraft");
+        int overlays = LayerMask.GetMask("Antenna", "HeadsUpDisplays", "HUDshells");
+        camera.cullingMask = physical | overlays;
+        foreach (int id in new[] { 1, 3, 1 })
+        {
+            Assert.IsTrue(controller.ConfigureMainCameraToInstrumentCamera(id));
+            Assert.AreEqual(id == 1 ? physical : physical | overlays, camera.cullingMask);
+        }
+    }
+
+    [Test]
+    public void OpNavHudPixelsFollowChangesOnTheSameInstrument()
+    {
+        CreateCamera();
+        var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        var material = new Material(Shader.Find("Unlit/Color")) { color = Color.red };
+        var image = new Texture2D(2, 2);
+        try
+        {
+            cube.layer = LayerMask.NameToLayer("HUDshells");
+            cube.GetComponent<Renderer>().sharedMaterial = material;
+            cube.transform.SetParent(camera.transform, false);
+            cube.transform.localPosition = Vector3.forward * 5; // [Unity units]
+            camera.backgroundColor = Color.black;
+            camera.cullingMask = ~0;
+            foreach (int flag in new[] { -1, 1, -1 })
+            {
+                MessageList.CurrentMessage.Cameras[0].ShowHUDElementsInImage = flag;
+                Assert.IsTrue(controller.ConfigureMainCameraToInstrumentCamera(1));
+                Assert.IsTrue(image.LoadImage(controller.RenderImage()));
+                Assert.AreEqual(flag == 1 ? Color.red : Color.black, image.GetPixel(16, 12));
+            }
+        }
+        finally
+        {
+            Object.DestroyImmediate(image);
+            Object.DestroyImmediate(cube);
+            Object.DestroyImmediate(material);
+        }
+    }
+
     [Test]
     public void FirstImageContainsPixelsFromRequestedCamera()
     {
@@ -285,8 +338,7 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
             other.spacecraftSprite = new GameObject("Sprite");
             other.spacecraftSprite.transform.SetParent(target.transform);
             other.spacecraftSprite.SetActive(sprite);
-            box.layer = 30;
-            camera.cullingMask = 1 << box.layer;
+            box.layer = LayerMask.NameToLayer("Spacecraft");
             const double center = 1.5e11; // [m]
             var frame = MessageList.CurrentMessage;
             frame.Spacecraft.Add(new VizMessage.Types.Spacecraft { Position = { center, 0, 0 } });

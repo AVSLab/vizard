@@ -79,6 +79,7 @@ public class EventDialogManager : MonoBehaviour
         existingPanels.Clear();
         panelInGridPosition.Clear();
         panelInGridPosition.Add(new int[9]);
+        VizInputUtilities.FirstSync = true;
         lastSyncSettings.Clear();
         CurrentReplies.Clear();
         CurrentEventDialogs.Clear();

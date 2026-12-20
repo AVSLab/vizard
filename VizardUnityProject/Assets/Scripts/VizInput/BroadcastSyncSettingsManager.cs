@@ -35,9 +35,9 @@ public class BroadcastSyncSettingsManager : MonoBehaviour
 	{
 		if (DataManager.SocketIsReceiveOnly)
 		{
-			if (MessageList.LatestBroadcastSyncSettings != null)
+			if (MessageList.LatestBroadcastSyncSettings is { } trainer)
 			{
-				if (MessageList.LatestBroadcastSyncSettings.ForceTrainerSettings)
+				if (trainer.ForceTrainerSettings)
 				{
 					if (!VizInputUtilities.ForceBroadcastSyncSettings)
 					{
@@ -58,7 +58,7 @@ public class BroadcastSyncSettingsManager : MonoBehaviour
 						VizInputUtilities.FirstSync = true;
 					}
 					VizInputUtilities.ForceBroadcastSyncSettings = true;
-					ApplyBroadcastSyncSettings();
+					ApplyBroadcastSyncSettings(trainer);
 				}
 				else
 				{
@@ -88,9 +88,9 @@ public class BroadcastSyncSettingsManager : MonoBehaviour
 	}
 
 
-	private void ApplyBroadcastSyncSettings()
+	private void ApplyBroadcastSyncSettings(VizBroadcastSyncSettings syncSettings)
 	{
-		VizBroadcastSyncSettings syncSettings = MessageList.LatestBroadcastSyncSettings;
+
 		if (syncSettings.OrbitLinesOn >= 0)
 		{
 			VizardGUISettings.OsculatingOrbitLinesVisible = true;

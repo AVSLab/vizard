@@ -94,9 +94,9 @@ public class ViewMenuMethods : MonoBehaviour
 		
 		if (DataManager.SocketIsReceiveOnly)
 		{
-			if (MessageList.LatestBroadcastSyncSettings != null)
+			if (MessageList.LatestBroadcastSyncSettings is { } trainer)
 			{
-				BroadcastSyncToggleMode(MessageList.LatestBroadcastSyncSettings.ForceTrainerSettings);
+				BroadcastSyncToggleMode(trainer.ForceTrainerSettings);
 			}
 		}
 	}

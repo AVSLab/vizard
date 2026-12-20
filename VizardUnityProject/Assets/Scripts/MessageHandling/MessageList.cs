@@ -147,7 +147,12 @@ public static class MessageList
         }
     }
 
-    public static VizBroadcastSyncSettings LatestBroadcastSyncSettings { get; set; }
+    private static volatile VizBroadcastSyncSettings latestBroadcastSyncSettings;
+    public static VizBroadcastSyncSettings LatestBroadcastSyncSettings
+    {
+        get => latestBroadcastSyncSettings;
+        set => latestBroadcastSyncSettings = value;
+    }
 
     public static void SetNextIndex(int nextIndexRequested, bool sliderMoved = false)
     {

@@ -303,6 +303,8 @@ public class DirectCommunicationController : MonoBehaviour
 
         rejectedUpdate = false;
         bool restart = MessageList.StartsNewRun(lastAcceptedTime, frame);
+        // Clear on the receiver thread, before a sync for the new run can arrive.
+        if (restart) MessageList.LatestBroadcastSyncSettings = null;
         MessageList.AddLiveMessage(frame);
         lastAcceptedTime = frame.CurrentTime;
         if (restart && !ReferenceEquals(vizInputs, null))

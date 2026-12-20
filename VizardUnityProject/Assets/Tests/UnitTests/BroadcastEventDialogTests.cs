@@ -170,5 +170,43 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         Advance(sync: reopen.Clone());
         Assert.IsTrue(panel.eventDialogPanel.activeSelf);
     }
+
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void RestartDropsOnlyStaleTrainerDialogs(bool restart, bool fresh)
+    {
+        var old = new VizBroadcastSyncSettings { ForceTrainerSettings = true, CurrentEventDialogs = { Dialog("Previous") } };
+        Advance(sync: old);
+        var obj = new GameObject("Controller");
+        try
+        {
+            obj.AddComponent<VizInputAccumulator>();
+            var ctrl = obj.AddComponent<DirectCommunicationController>();
+            ctrl.ConnectEventDialogManager(manager);
+            void Send(VizMessage msg)
+            {
+                var req = new NetMQ.NetMQMessage();
+                req.Append("SIM_UPDATE");
+                req.Append(Google.Protobuf.MessageExtensions.ToByteArray(msg));
+                ctrl.ReceiveVizMessageSubSocket(req);
+            }
+            var f = Frame();
+            f.Settings = new VizMessage.Types.VizSettingsPb();
+            f.CurrentTime.FrameNumber = 8;
+            Send(f);
+            f.CurrentTime.FrameNumber = restart ? 1 : 9;
+            f.VizEventDialogs.Add(Dialog("Current"));
+            Send(f);
+            MessageList.CurrentIndex = MessageList.TimestepsTotal - 1;
+            if (fresh)
+                MessageList.LatestBroadcastSyncSettings = new VizBroadcastSyncSettings
+                    { ForceTrainerSettings = true, CurrentEventDialogs = { Dialog("Fresh") } };
+            ctrl.Update();
+            manager.SendMessage("Update");
+            Assert.AreEqual(fresh ? "Fresh" : restart ? "Current" : "Previous", manager.CurrentEventDialogs[DialogId].DisplayString);
+        }
+        finally { Object.DestroyImmediate(obj); }
+    }
 }
 #endif

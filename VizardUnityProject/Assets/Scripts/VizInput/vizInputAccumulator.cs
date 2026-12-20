@@ -163,10 +163,6 @@ public class VizInputAccumulator : MonoBehaviour
 
             switch (VizardGUISettings.TruePathLineMode)
             {
-                case 2: //Spacecraft relative
-                    syncSettings.TruePathBodySetting.Add(1);
-                    syncSettings.TruePathBodySetting.Add(VizardGUISettings.SetChiefToCamTgt?-1: VizardGUISettings.ChiefSpacecraftIndex);
-                    break;
                 case 3: //celestial body relative
                     syncSettings.TruePathBodySetting.Add(-1);
                     syncSettings.TruePathBodySetting.Add(VizardGUISettings.UseSpacecraftParentBodyForRelativeTraj?-1:VizardGUISettings.RelativeBodyIndex);
@@ -182,6 +178,15 @@ public class VizInputAccumulator : MonoBehaviour
                     break;
             }
 
+        }
+
+        // Basilisk relays this repeated field intact. Keep the actual frame's
+        // prefix unchanged for older viewers and append the spacecraft pair
+        // only once when both sets of lines use the same chief.
+        if (trueTrajSetting == 2 || oscOrbitsSetting == 2)
+        {
+            syncSettings.TruePathBodySetting.Add(1);
+            syncSettings.TruePathBodySetting.Add(VizardGUISettings.SetChiefToCamTgt ? -1 : VizardGUISettings.ChiefSpacecraftIndex);
         }
 
         syncSettings.ForceTrainerSettings = VizInputUtilities.ForceBroadcastSyncSettings;

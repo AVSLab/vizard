@@ -106,8 +106,14 @@ public class BroadcastSyncSettingsManager : MonoBehaviour
 		int requested = indices.Count >= 2 ? indices[1] : -2;
 		int spacecraftCount = SpacecraftStateUtilities.SpacecraftList.Count;
 		int bodyCount = CelestialBodyStateUtilities.CelestialBodiesList.Count;
-		int chief = requested;
-		if (requested == -1)
+		// Older trainers only send a chief in mode 2. Never interpret a
+		// body-fixed spacecraft or a rotating pair as an osculating chief.
+		int prefix = mode switch { <= 1 => 0, 3 or 5 => 2, 4 => 3, _ => -1 };
+		bool hasSeparateChief = syncSettings.OrbitLinesOn == 2 && prefix >= 0 &&
+			indices.Count == prefix + 2 && indices[prefix] == 1;
+		int selection = hasSeparateChief ? indices[prefix + 1] : requested;
+		int chief = selection;
+		if (selection == -1)
 		{
 			// Planet and spacecraft indices belong to different lists.
 			chief = MainCameraUtilities.CameraTargetIsSpacecraftOrEffector
@@ -128,12 +134,13 @@ public class BroadcastSyncSettingsManager : MonoBehaviour
 		};
 		if (valid)
 		{
+			if ((mode == 2 || hasSeparateChief) && chief >= 0 && chief < spacecraftCount)
+			{
+				VizardGUISettings.SetChiefToCamTgt = selection == -1;
+				VizardGUISettings.ChiefSpacecraftIndex = chief;
+			}
 			switch (mode)
 			{
-				case 2:
-					VizardGUISettings.SetChiefToCamTgt = indices[1] == -1;
-					VizardGUISettings.ChiefSpacecraftIndex = chief;
-					break;
 				case 3:
 					VizardGUISettings.UseSpacecraftParentBodyForRelativeTraj = indices[1] == -1;
 					VizardGUISettings.RelativeBodyIndex = indices[1];

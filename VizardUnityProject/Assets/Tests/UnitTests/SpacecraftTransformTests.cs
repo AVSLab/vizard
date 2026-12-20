@@ -946,6 +946,106 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         }
     }
 
+    [TestCase(-1, false)]
+    [TestCase(1, false)]
+    [TestCase(2, false)]
+    [TestCase(3, false)]
+    [TestCase(4, false)]
+    [TestCase(5, false)]
+    [TestCase(1, true)]
+    public void TrainerSharesOsculatingChiefIndependentlyOfActualTrajectory(int mode, bool followCamera)
+    {
+        var old = (DataManager.SocketIsReceiveOnly, DataManager.FirstMessageDisplayed,
+            VizInputUtilities.ForceBroadcastSyncSettings, VizInputUtilities.eventDialogManager,
+            VizInputUtilities.keyboardAccumulator);
+        try
+        {
+            DataManager.FirstMessageDisplayed = false;
+            VizInputUtilities.ForceBroadcastSyncSettings = true;
+            Settings.TruePathLinesVisible = mode > 0;
+            Settings.TruePathLineMode = mode > 0 ? mode : 2;
+            Settings.RelativeBodyIndex = 0;
+            Settings.UseSpacecraftParentBodyForRelativeTraj = false;
+            Settings.FixedBodyIsSpacecraft = true;
+            Settings.FixedBodyIndex = 0;
+            if (mode == 4)
+            {
+                MessageList.FirstMessage.CelestialBodies.Add(new VizMessage.Types.CelestialBody { BodyName = "moon" });
+                Bodies.IndexToBodyDictionary[0] = "earth";
+                Bodies.IndexToBodyDictionary[1] = "moon";
+                Settings.RotatingFrameBody1Index = 1;
+                Settings.RotatingFrameBody2Index = 0;
+            }
+            Settings.SpacecraftRelativeOsculatingOrbits = Settings.OsculatingOrbitLinesVisible = true;
+            Settings.SetChiefToCamTgt = followCamera;
+            Settings.ChiefSpacecraftIndex = followCamera ? 0 : 1;
+            var input = root.AddComponent<VizInputAccumulator>();
+            input.eventDialogManager = root.AddComponent<EventDialogManager>();
+            var packet = input.GetInputResponseMessage();
+            var sync = VizInput.Parser.ParseFrom(Google.Protobuf.MessageExtensions.ToByteArray(packet)).BroadcastSyncSettings;
+
+            // The viewer starts with a different chief and actual path selection.
+            Settings.ChiefSpacecraftIndex = 0;
+            Settings.SetChiefToCamTgt = !followCamera;
+            Settings.SpacecraftRelativeOsculatingOrbits = false;
+            Settings.TruePathLinesVisible = mode <= 0;
+            Settings.TruePathLineMode = 1;
+            Settings.RelativeBodyIndex = Settings.FixedBodyIndex = -1;
+            Settings.RotatingFrameBody1Index = Settings.RotatingFrameBody2Index = -1;
+            Cameras.CameraTargetIndex = 1;
+            DataManager.SocketIsReceiveOnly = true;
+            MessageList.LatestBroadcastSyncSettings = sync;
+            root.AddComponent<BroadcastSyncSettingsManager>().SendMessage("FixedUpdate");
+
+            Assert.IsTrue(Settings.SpacecraftRelativeOsculatingOrbits);
+            Assert.AreEqual(1, Settings.ChiefSpacecraftIndex);
+            Assert.AreEqual(followCamera, Settings.SetChiefToCamTgt);
+            Assert.AreEqual(mode > 0, Settings.TruePathLinesVisible);
+            if (mode > 0) Assert.AreEqual(mode, Settings.TruePathLineMode);
+            if (mode == 3) Assert.AreEqual(0, Settings.RelativeBodyIndex);
+            if (mode == 4) Assert.AreEqual((1, 0), (Settings.RotatingFrameBody1Index, Settings.RotatingFrameBody2Index));
+            if (mode == 5) Assert.AreEqual((true, 0), (Settings.FixedBodyIsSpacecraft, Settings.FixedBodyIndex));
+        }
+        finally
+        {
+            (DataManager.SocketIsReceiveOnly, DataManager.FirstMessageDisplayed,
+                VizInputUtilities.ForceBroadcastSyncSettings, VizInputUtilities.eventDialogManager,
+                VizInputUtilities.keyboardAccumulator) = old;
+        }
+    }
+
+    [TestCase(2, 0)]
+    [TestCase(3, 1)]
+    [TestCase(4, 99)]
+    [TestCase(4, -2)]
+    public void TrainerKeepsChiefForLegacyOrInvalidFixedFramePayload(int length, int index)
+    {
+        var old = (DataManager.SocketIsReceiveOnly, DataManager.FirstMessageDisplayed,
+            VizInputUtilities.ForceBroadcastSyncSettings);
+        try
+        {
+            DataManager.SocketIsReceiveOnly = VizInputUtilities.ForceBroadcastSyncSettings = true;
+            DataManager.FirstMessageDisplayed = false;
+            Settings.ChiefSpacecraftIndex = 1;
+            Settings.SetChiefToCamTgt = false;
+            var sync = new VizBroadcastSyncSettings { ForceTrainerSettings = true, TrueTrajectoryLinesOn = 5,
+                OrbitLinesOn = 2, TruePathBodySetting = { 1, 0 } };
+            if (length > 2) sync.TruePathBodySetting.Add(1);
+            if (length == 4) sync.TruePathBodySetting.Add(index);
+            MessageList.LatestBroadcastSyncSettings = sync;
+            root.AddComponent<BroadcastSyncSettingsManager>().SendMessage("FixedUpdate");
+            Assert.AreEqual(1, Settings.ChiefSpacecraftIndex);
+            Assert.IsFalse(Settings.SetChiefToCamTgt);
+            Assert.AreEqual(0, Settings.FixedBodyIndex);
+            Assert.AreEqual(5, Settings.TruePathLineMode);
+        }
+        finally
+        {
+            (DataManager.SocketIsReceiveOnly, DataManager.FirstMessageDisplayed,
+                VizInputUtilities.ForceBroadcastSyncSettings) = old;
+        }
+    }
+
     private QuadMapMethods CreateTestMap(bool hidden = false)
     {
         SetUpOverlayCanvas();

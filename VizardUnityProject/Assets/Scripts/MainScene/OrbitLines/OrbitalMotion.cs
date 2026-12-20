@@ -34,6 +34,7 @@ public static class OrbitalMotion
 		private readonly double a, e, p, omega;
 		private readonly double cosNode, sinNode, cosI, sinI;
 		private readonly bool rectilinear;
+		private readonly double periapsisOverAxis;
 
 		internal OrbitGeometry(System.ReadOnlySpan<double> elements)
 		{
@@ -44,8 +45,14 @@ public static class OrbitalMotion
 			cosNode = Cos(elements[3]);
 			sinNode = Sin(elements[3]);
 			omega = elements[4]; // [rad]
-			rectilinear = Abs(e - 1) < OrbitVectorMath.EPS && Abs(a) > OrbitVectorMath.EPS;
-			p = Abs(a) > OrbitVectorMath.EPS ? a * (1 - e * e) : 2 * elements[8]; // [km]
+			// A finite semimajor axis and e rounded to one do not establish radial
+			// motion. The measured angular momentum still gives a positive periapsis.
+			bool finiteAxis = Abs(a) > OrbitVectorMath.EPS;
+			double periapsis = elements.Length > 8 ? elements[8] : 0; // [km]
+			bool nearUnity = finiteAxis && Abs(e - 1) < OrbitVectorMath.EPS;
+			rectilinear = nearUnity && periapsis == 0;
+			periapsisOverAxis = nearUnity ? periapsis / a : 0;
+			p = nearUnity ? periapsis * (1 + e) : finiteAxis ? a * (1 - e * e) : 2 * periapsis; // [km]
 		}
 
 		private double3 Direction(double angle, out double radius, out double sinTheta, out double cosTheta)
@@ -59,7 +66,13 @@ public static class OrbitalMotion
 			}
 			else
 			{
-				radius = p / (1 + e * Cos(angle));
+				if (periapsisOverAxis != 0)
+				{
+					// Preserve 1 - e near apoapsis even when cos(f) rounds to -1.
+					double halfCos = Cos(angle / 2);
+					radius = p / (periapsisOverAxis + 2 * e * halfCos * halfCos);
+				}
+				else radius = p / (1 + e * Cos(angle));
 				sinTheta = Sin(omega + angle);
 				cosTheta = Cos(omega + angle);
 			}
@@ -304,7 +317,15 @@ public static class OrbitalMotion
 		if(Abs(alpha) > OrbitVectorMath.EPS) {
 			/* elliptic or hyperbolic case */
 			a = 1.0 / alpha;
-			rApoap = p / (1.0 - e);
+			if (a < 0 && e <= 1)
+			{
+				// An unresolved open branch cannot be propagated with hyperbolic anomaly.
+				System.Array.Clear(elements, 0, elements.Length);
+				return false;
+			}
+			// Keep the elliptic solver on its physical branch if rounding erases 1 - e.
+			if (a > 0 && e >= 1) e = 0.9999999999999999; // largest double below one
+			rApoap = 2 * a - rPeriap;
 		} else {
 			/* parabolic case */
 			a = 0.0;

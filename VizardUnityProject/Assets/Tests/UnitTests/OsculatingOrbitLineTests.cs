@@ -1289,5 +1289,23 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         Assert.AreEqual(1, orbit.parentBodyIndex);
         Assert.AreEqual(0, orbit.GetOrbitalElements()[1], 1e-7);
     }
+
+    [TestCase(-0.001)]
+    [TestCase(0.000001)]
+    [TestCase(0.001)]
+    [TestCase(0.01)]
+    [TestCase(0.1)]
+    [TestCase(1.0)]
+    public void NearRadialArcsMeetAtMeasuredPosition(double transverse)
+    {
+        AddFrame();
+        var craft = MessageList.CurrentMessage.Spacecraft[0];
+        craft.Velocity[0] = 1; // [m/s]
+        craft.Velocity[1] = transverse;
+        Draw(View.Planet);
+        var atEpoch = new Vector3(0, 0, -(float)craft.Position[0]) / (float)Bodies.LocalPlanetViewScale;
+        Assert.Less(Vector3.Distance(atEpoch, future.GetPosition(0)), 0.01f,
+            $"epoch {atEpoch} rendered {future.GetPosition(0)}");
+    }
 }
 #endif

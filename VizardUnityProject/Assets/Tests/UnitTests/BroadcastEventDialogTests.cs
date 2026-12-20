@@ -832,5 +832,30 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         panel.ApplyBroadcastPanelChoice("Acknowledge");
         Assert.IsTrue(panel.eventDialogPanel.activeSelf);
     }
+
+    [TestCase(999999999, 1)]
+    [TestCase(1000000000, 0)]
+    [TestCase(1000000001, 0)]
+    public void LiveAndSubsetDialogsAgreeAtExpiration(double now, int remaining)
+    {
+        DataManager.SocketIsReceiveOnly = false;
+        var start = Frame();
+        var dialog = Dialog("Timed");
+        dialog.DurationOfDisplay = 1e9; // [ns]
+        dialog.UseSimElapsedTimeForDuration = true;
+        start.VizEventDialogs.Add(dialog);
+        MessageList.AddLiveMessage(start);
+        MessageList.SetNextIndex(1);
+        manager.SendMessage("Update");
+        var panel = SinglePanel("Timed");
+        var end = Frame();
+        end.CurrentTime.SimTimeElapsed = now; // [ns]
+        MessageList.AddLiveMessage(end);
+        MessageList.SetNextIndex(2);
+        manager.SendMessage("Update");
+        panel.SendMessage("Update");
+        Assert.AreEqual(remaining, manager.CurrentEventDialogs.Count);
+        Assert.AreEqual(remaining, MessageList.MessageForRecording(2, 2).VizEventDialogs.Count);
+    }
 }
 #endif

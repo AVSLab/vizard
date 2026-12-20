@@ -82,7 +82,8 @@ public class EventDialogHandler : MonoBehaviour
             {
                 if (useSimTimeForDisplayDuration)
                 {
-                    if (MessageList.CurrentMessage.CurrentTime.SimTimeElapsed >
+                    // Match subset export and rolling history at the exact deadline.
+                    if (MessageList.CurrentMessage.CurrentTime.SimTimeElapsed >=
                         simTimeToStartDisplay + durationOfDisplay)
                     {
                         DestroyPanelOnDurationOfDisplayExpiration();

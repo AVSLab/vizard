@@ -66,11 +66,6 @@ public class EventDialogHandler : MonoBehaviour
  
     void Update()
     {
-        if (MessageList.CurrentIndex == 0)
-        {
-            systemClockStarted = false;
-        }
-
         if (firstUpdate)
         {
             if (!DataManager.UseVR)
@@ -116,6 +111,9 @@ public class EventDialogHandler : MonoBehaviour
             {
                 eventDialogPanel.SetActive(false);
                 confirmationPanel.SetActive(false);
+                // Rearm only when rewinding before this command, never while
+                // paused on the first sample of a recording or live session.
+                systemClockStarted = false;
             }
         }
 
@@ -344,7 +342,8 @@ public class EventDialogHandler : MonoBehaviour
             useSimTimeForDisplayDuration = updateMsg.UseSimElapsedTimeForDuration;
             if (!useSimTimeForDisplayDuration)
             {
-                displayStartTime=DateTime.Now;
+                displayStartTime = DateTime.Now;
+                systemClockStarted = true;
             }
 
         }

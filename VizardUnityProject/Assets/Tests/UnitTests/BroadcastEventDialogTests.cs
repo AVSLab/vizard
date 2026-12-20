@@ -330,5 +330,24 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
             .SetValue(panel, System.DateTime.Now.AddSeconds(-2)); // [s]
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void OpeningDialogUsesSelectedClockWhileFirstFrameIsHeld(bool simulationClock)
+    {
+        var timed = Dialog("Timeout");
+        timed.DurationOfDisplay = 1e9; // [ns]
+        timed.UseSimElapsedTimeForDuration = simulationClock;
+        MessageList.LatestBroadcastSyncSettings = new VizBroadcastSyncSettings
+            { ForceTrainerSettings = true, CurrentEventDialogs = { timed } };
+        manager.SendMessage("Update");
+        var panel = SinglePanel("Timeout");
+        Assert.AreEqual(0, MessageList.CurrentIndex);
+        panel.SendMessage("Update");
+        SetExpiredWallTime(panel);
+        panel.SendMessage("Update");
+        Assert.AreEqual(simulationClock, panel.eventDialogPanel.activeSelf);
+        Assert.AreEqual(simulationClock ? 0 : 1, manager.CurrentReplies.Count);
+    }
 }
 #endif

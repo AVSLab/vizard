@@ -37,7 +37,6 @@ public class OsculatingOrbitLine : MonoBehaviour
 	private float fullRange=2*Mathf.PI;
 	private int segmentCount = 180;
 	private int pastSegmentCount = 90;
-	private double TAincrementRad;
 	private bool currentTAInsideRange = true;
 	
 	private double currentScale = 1;
@@ -76,7 +75,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 		public readonly double[] elements = new double[10];
 		public ChiefSample[] samples = System.Array.Empty<ChiefSample>();
 		public (int chief, int parent, double mu, double3 position, double3 velocity, bool hill)? state;
-		public (int count, int split, float start, float end, double step, bool includesCurrent) sampling;
+		public (int count, int split, float start, float end, bool includesCurrent) sampling;
 	}
 
 	private readonly struct ChiefSample
@@ -359,7 +358,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 		// A live buffer can replace the state at an unchanged playback index.
 		// Match the physical inputs exactly, including the parent's motion and gravity.
 		var sampling = (segmentCount, pastSegmentCount, pastOrbitDegreeRangeRadians,
-			futureOrbitDegreeRangeRadians, TAincrementRad, currentTAInsideRange);
+			futureOrbitDegreeRangeRadians, currentTAInsideRange);
 		if (sharedChief.state is { } state && state.chief == chiefIndex && state.parent == parent
 			&& state.mu == mu && state.hill == hill && state.position.Equals(position)
 			&& state.velocity.Equals(velocity) && sharedChief.sampling == sampling)
@@ -385,6 +384,16 @@ public class OsculatingOrbitLine : MonoBehaviour
 		return true;
 	}
 
+	// Split at the measured epoch and hit both requested endpoints, including
+	// when the past and future are not integer multiples of the nominal step.
+	private double ChiefAnomaly(int i, double start, double current, double end)
+	{
+		if (!currentTAInsideRange) return math.lerp(start, end, (double)i / segmentCount);
+		if (i == pastSegmentCount) return current;
+		if (i < pastSegmentCount) return math.lerp(start, current, (double)i / pastSegmentCount);
+		return math.lerp(current, end, (double)(i - pastSegmentCount) / (segmentCount - pastSegmentCount));
+	}
+
 	private void PropagateChiefOrbit(double chiefParentBodyMu, bool hill, in double3x3 initialToInertial)
 	{
 		var chiefElem = sharedChief.elements;
@@ -403,16 +412,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 			double epoch = OrbitalMotion.ParabolicMeanAnomaly(currentTA);
 			for (int i = 0; i <= segmentCount; i++)
 			{
-				double angle;
-				if (!currentTAInsideRange)
-					angle = math.lerp(start, end, (double)i / segmentCount);
-				else if (i == pastSegmentCount)
-					angle = currentTA;
-				else if (i < pastSegmentCount)
-					angle = math.lerp(start, currentTA, (double)i / pastSegmentCount);
-				else
-					angle = math.lerp(currentTA, end, (double)(i - pastSegmentCount) / (segmentCount - pastSegmentCount));
-
+				double angle = ChiefAnomaly(i, start, currentTA, end);
 				double elapsed = scale * (OrbitalMotion.ParabolicMeanAnomaly(angle) - epoch); // [s]
 				sharedChief.samples[i] = new ChiefSample(elapsed, geometry, angle, chiefParentBodyMu, hill, initialToInertial);
 			}
@@ -423,13 +423,11 @@ public class OsculatingOrbitLine : MonoBehaviour
 			double meanAnomT0 = eccentricAnomT0 - eccentricity*System.Math.Sin(eccentricAnomT0);
 			double totalPeriod= 2*PI*aCubedOverMuSqrtd;
 			//Calculate time of flight, parent position, parent velocity
-			double CTA = currentTA + pastOrbitDegreeRangeRadians;
+			double start = currentTA + pastOrbitDegreeRangeRadians;
+			double end = currentTA + futureOrbitDegreeRangeRadians;
 			for (int i = 0; i <= segmentCount; i++)
 			{
-				if ((currentTAInsideRange)&&(i==pastSegmentCount))
-				{
-					CTA = currentTA;
-				}
+				double CTA = ChiefAnomaly(i, start, currentTA, end);
 				double currentTACalc = CTA;
 				int addLoop = 0;
 				while (System.Math.Abs(currentTACalc) > 2.0 * PI)
@@ -444,7 +442,6 @@ public class OsculatingOrbitLine : MonoBehaviour
 				double deltaT = aCubedOverMuSqrtd * (meanAnom - meanAnomT0) + addLoop * totalPeriod;
 
 				sharedChief.samples[i] = new ChiefSample(deltaT, geometry, CTA, chiefParentBodyMu, hill, initialToInertial);
-				CTA += TAincrementRad;
 			}
 		}
 		else
@@ -569,27 +566,16 @@ public class OsculatingOrbitLine : MonoBehaviour
 		}
 
 		fullRange = futureOrbitDegreeRangeRadians - pastOrbitDegreeRangeRadians;
-		segmentCount = Mathf.CeilToInt(fullRange * segmentsPer360 / (2 * Mathf.PI));
-		if (pastOrbitDegreeRangeRadians < 0)
-		{
-			if (futureOrbitDegreeRangeRadians < 0)
-			{
-				pastSegmentCount = segmentCount;
-				currentTAInsideRange = false;
-			}
-			else
-			{
-				currentTAInsideRange = true;
-				pastSegmentCount = Mathf.CeilToInt(-pastOrbitDegreeRangeRadians * segmentsPer360 / (2 * Mathf.PI));
-			}
-		}
+		segmentCount = Mathf.Max(1, Mathf.CeilToInt(fullRange * segmentsPer360 / (2 * Mathf.PI)));
+		currentTAInsideRange = pastOrbitDegreeRangeRadians < 0 && futureOrbitDegreeRangeRadians >= 0;
+		if (pastOrbitDegreeRangeRadians >= 0) pastSegmentCount = 0;
+		else if (futureOrbitDegreeRangeRadians <= 0) pastSegmentCount = segmentCount;
 		else
 		{
-			pastSegmentCount = 0;
-			currentTAInsideRange = false;
-		}	
-
-		TAincrementRad = fullRange / segmentCount;
+			segmentCount = Mathf.Max(2, segmentCount);
+			int split = Mathf.RoundToInt(-pastOrbitDegreeRangeRadians * segmentCount / fullRange);
+			pastSegmentCount = Mathf.Clamp(split, 1, segmentCount - 1);
+		}
 	}
 
 	internal System.ReadOnlySpan<double> CurrentElements => OE;

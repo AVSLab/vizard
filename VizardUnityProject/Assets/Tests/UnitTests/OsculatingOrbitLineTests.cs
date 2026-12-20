@@ -1307,5 +1307,27 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         Assert.Less(Vector3.Distance(atEpoch, future.GetPosition(0)), 0.01f,
             $"epoch {atEpoch} rendered {future.GetPosition(0)}");
     }
+
+    [TestCase(-1, 1, 0.2)]
+    [TestCase(-1, 1, 1.5)]
+    [TestCase(-1, 1, 1.0)]
+    [TestCase(-91, 89, 0.2)]
+    [TestCase(-90, 90, 0.2)]
+    [TestCase(-91, 1, 0.2)]
+    public void ChiefRelativeArcsRespectBothSidesOfEpoch(int start, int end, double e)
+    {
+        SetUpFormation(e);
+        var settings = PersistentUserSettings.persistentSettingsFromLastSave;
+        settings.OsculatingOrbitLineRange[0] = start;
+        settings.OsculatingOrbitLineRange[1] = end;
+        orbit.UpdateOrbitLineSegmentCountAndOrbitRange();
+        updateOrbit();
+        Assert.GreaterOrEqual(future.positionCount, 2, "Missing future arc");
+        double f = end * Math.PI / 180; // [rad]
+        double radius = Periapsis * (1 + e) * 1000 / (1 + e * Math.Cos(f)) / Bodies.LocalPlanetViewScale;
+        Assert.AreEqual(radius * Math.Sin(f), future.GetPosition(future.positionCount - 1).y, 0.0001,
+            "The polar deputy has the same true anomaly as the equatorial chief");
+    }
+
 }
 #endif

@@ -670,5 +670,38 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         panel.confirmButton.onClick.Invoke();
         Assert.IsEmpty(manager.CurrentReplies);
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TrainerVisibilityOverridesOlderRetries(bool oldReply)
+    {
+        var msg = Dialog("Training");
+        msg.HideOnSelection = -100;
+        var sync = new VizBroadcastSyncSettings { ForceTrainerSettings = true, CurrentEventDialogs = { msg } };
+        if (oldReply)
+        {
+            sync.DialogEvents.Add(
+                new VizEventReply { EventHandlerID = DialogId, Reply = "VizBroadcastReopenPanel" });
+            sync.DialogEvents.Add(new VizEventReply { EventHandlerID = DialogId, Reply = "" });
+        }
+        Advance(sync: sync);
+        Assert.IsFalse(SinglePanel("Training").eventDialogPanel.activeSelf,
+                       "Latest trainer state is minimized, even if a retry records the previous reopen.");
+    }
+
+    [Test]
+    public void TrainerMinimizeIsAppliedBeforeTheNextSnapshot()
+    {
+        var sync = new VizBroadcastSyncSettings { ForceTrainerSettings = true,
+                                                  CurrentEventDialogs = { Dialog("Training") } };
+        Advance(sync: sync);
+        var panel = SinglePanel("Training");
+        sync.DialogEvents.Add(new VizEventReply { EventHandlerID = DialogId, Reply = "" });
+        Advance(sync: sync.Clone());
+        Assert.IsFalse(panel.eventDialogPanel.activeSelf);
+        sync.CurrentEventDialogs[0].HideOnSelection = -101;
+        Advance(sync: sync.Clone());
+        Assert.IsTrue(panel.eventDialogPanel.activeSelf);
+    }
 }
 #endif

@@ -422,14 +422,12 @@ public class EventDialogHandler : MonoBehaviour
     {
         if (option == "")
         {
-            if (eventDialogPanel.activeSelf)
-            {
-                StartCoroutine(AutoButtonPress(exitButton));
-            }
+            // A deferred exit click could undo the next trainer snapshot.
+            if (eventDialogPanel.activeSelf) ApplyPanelVisibility(false);
         }
-        else if (option == "VizBroadcastReopenPanel"){
-            eventDialogPanel.SetActive(true);
-            RemovePanelFromInventory();
+        else if (option == "VizBroadcastReopenPanel")
+        {
+            ApplyPanelVisibility(true);
         }
         else
         {

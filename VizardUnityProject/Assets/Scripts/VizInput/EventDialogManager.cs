@@ -214,10 +214,12 @@ public class EventDialogManager : MonoBehaviour
                 // A retried destruction can refer to a previous use of this ID.
                 if (!reply.EventHandlerDestroyed && !lastSyncSettings.Contains(reply))
                 {
-                    if (existingPanels.ContainsKey(reply.EventHandlerID))
+                    if (existingPanels.TryGetValue(reply.EventHandlerID, out var panel))
                     {
-                        existingPanels[reply.EventHandlerID].GetComponent<EventDialogHandler>()
-                            .ApplyBroadcastPanelChoice(reply.Reply);
+                        int status = CurrentEventDialogs[reply.EventHandlerID].HideOnSelection;
+                        bool visibility = reply.Reply == "" || reply.Reply == "VizBroadcastReopenPanel";
+                        if (!visibility || (status != -100 && status != -101))
+                            panel.GetComponent<EventDialogHandler>().ApplyBroadcastPanelChoice(reply.Reply);
                     }
                 }
 

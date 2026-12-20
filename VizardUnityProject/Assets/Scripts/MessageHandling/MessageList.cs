@@ -262,6 +262,8 @@ public static class MessageList
     private static readonly Dictionary<long, FrameHistory<VizMessage.Types.CameraConfig>> cameraHistory =
         new Dictionary<long, FrameHistory<VizMessage.Types.CameraConfig>>();
 
+    private static readonly FrameHistory<VizMessage.Types.VizSettingsPb> sceneHistory = new();
+
     private static readonly FrameHistory<VizMessage.Types.EpochDateTime> epochHistory =
         new FrameHistory<VizMessage.Types.EpochDateTime>();
 
@@ -293,6 +295,7 @@ public static class MessageList
             runStarts = starts;
         }
         previousTime = message.CurrentTime;
+        if (message.Settings != null) sceneHistory.Record(index, message.Settings);
         // Basilisk sends a fresh epoch separately from ordinary telemetry.
         if (message.Epoch != null) epochHistory.Record(index, message.Epoch);
         if (message.Cameras.Count == 0) return;
@@ -615,6 +618,7 @@ public static class MessageList
             liveCameraSettings.Clear();
             cameraHistory.Clear();
             epochHistory.Clear();
+            sceneHistory.Clear();
             previousTime = null;
             runStarts = Array.Empty<int>();
             timestepsTotal = 0;
@@ -639,16 +643,26 @@ public static class MessageList
         {
             var source = messages[index];
             var output = source;
-            var epoch = epochHistory.At(index);
-            if (source.Epoch == null && epoch != null && (index == start || epoch != epochHistory.At(index - 1)))
+            // A late broadcast setup is attached to FirstMessage, not the stored telemetry.
+            // A trimmed or compressed range may also begin in a later run.
+            var settings = sceneHistory.At(index) ?? firstMessage?.Settings;
+            bool atBoundary = index == start || IsRunStart(index);
+            if (source.Settings == null && settings != null &&
+                (atBoundary || settings != (sceneHistory.At(index - 1) ?? firstMessage?.Settings)))
             {
                 output = source.Clone();
+                output.Settings = settings.Clone();
+            }
+            var epoch = epochHistory.At(index);
+            if (source.Epoch == null && epoch != null && (atBoundary || epoch != epochHistory.At(index - 1)))
+            {
+                if (output == source) output = source.Clone();
                 output.Epoch = epoch.Clone();
             }
             foreach (var entry in cameraHistory)
             {
                 var setup = entry.Value.At(index);
-                if (setup == null || (index != start && setup == entry.Value.At(index - 1))) continue;
+                if (setup == null || (!atBoundary && setup == entry.Value.At(index - 1))) continue;
                 int slot = 0;
                 while (slot < source.Cameras.Count && source.Cameras[slot].CameraID != entry.Key) slot++;
                 if (slot < source.Cameras.Count && setup.Equals(source.Cameras[slot]) &&
@@ -983,6 +997,7 @@ public static class MessageList
                 runStarts = runStarts.Select(i => i / denominator * numerator + Math.Min(i % denominator, numerator))
                     .Distinct().ToArray();
             }
+            sceneHistory.Compress(numerator, denominator);
             epochHistory.Compress(numerator, denominator);
             foreach (var history in cameraHistory.Values) history.Compress(numerator, denominator);
 
@@ -1028,6 +1043,7 @@ public static class MessageList
         VisibleHistoryUpdateCount = 0;
         cameraHistory.Clear();
         epochHistory.Clear();
+        sceneHistory.Clear();
         previousTime = null;
         runStarts = Array.Empty<int>();
         firstMessageAdded=false;

@@ -593,5 +593,63 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
             (VizInputUtilities.eventDialogManager, DataManager.SocketIsReceiveOnly) = old;
         }
     }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void SavedRecordingRestoresSetupOnTheFirstExportedSample(bool lateSetup)
+    {
+        string path = System.IO.Path.GetTempFileName();
+        try
+        {
+            MessageList.SettingsMessageReceived = false;
+            var telemetry = Frame(2);
+            telemetry.Settings = null;
+            if (lateSetup)
+            {
+                Broadcast(telemetry);
+                Broadcast(CustomScene());
+            }
+            else
+            {
+                CheckReply(Send(CustomScene()));
+                CheckReply(Send(telemetry));
+            }
+            CheckReply(Send(telemetry));
+            int start = lateSetup ? 0 : 1;
+            Assert.AreEqual(1, MessageList.FirstMessage.Settings.CustomModels.Count);
+            using (var stream = System.IO.File.Create(path))
+                for (int index = start; index < 3; index++)
+                    MessageList.MessageForRecording(index, start).WriteDelimitedTo(stream);
+            Assert.IsNull(MessageList.GetMessageAtIndex(start).Settings);
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(path));
+            Assert.AreEqual("CUBE", MessageList.FirstMessage.Settings?.CustomModels[0].ModelPath);
+        }
+        finally { System.IO.File.Delete(path); }
+    }
+
+    [Test]
+    public void CompressedRecordingCarriesTheSetupEffectiveAtTheRunBoundary()
+    {
+        var old = DataManager.IsLiveSim;
+        try
+        {
+            DataManager.IsLiveSim = true;
+            var setup = Frame(1);
+            setup.CurrentTime.FrameNumber = 2;
+            setup.Settings.KeyboardLiveInput = "x";
+            CheckReply(Send(setup));
+            var restart = Frame(1);
+            restart.Settings.KeyboardLiveInput = "y";
+            CheckReply(Send(restart));
+            restart.Settings = null;
+            restart.CurrentTime.FrameNumber = 2;
+            CheckReply(Send(restart));
+            MessageList.CompressLiveMessages(1, 2);
+            Assert.AreEqual("x", MessageList.MessageForRecording(0, 0).Settings.KeyboardLiveInput);
+            Assert.AreEqual("y", MessageList.MessageForRecording(1, 0).Settings?.KeyboardLiveInput);
+            Assert.IsNull(MessageList.GetMessageAtIndex(1).Settings);
+        }
+        finally { DataManager.IsLiveSim = old; }
+    }
 }
 #endif

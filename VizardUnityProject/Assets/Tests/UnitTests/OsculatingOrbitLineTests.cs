@@ -1400,5 +1400,33 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         updateOrbit();
         Assert.AreEqual(velocity, future.GetPosition(quarter));
     }
+
+    [TestCase(0)]
+    [TestCase(128)]
+    [TestCase(255)]
+    public void OsculatingFadeRespectsSuppliedAlphaAcrossRewind(int alpha)
+    {
+        AddFrame();
+        var first = MessageList.CurrentMessage.Spacecraft[0].OscOrbitLineColor;
+        first.Add(new[] { 255, 0, 0, alpha });
+        Draw(View.Planet);
+        void CheckOpacity()
+        {
+            // Unity stores the LineRenderer gradient as 8-bit color.
+            Assert.AreEqual(0.9f * alpha / 255, future.startColor.a, 1f / 255);
+            Assert.AreEqual(0.2f * alpha / 255, past.endColor.a, 1f / 255);
+        }
+        CheckOpacity();
+        AddFrame();
+        MessageList.SetNextIndex(1);
+        var second = MessageList.CurrentMessage.Spacecraft[0].OscOrbitLineColor;
+        second.Clear();
+        second.Add(new[] { 255, 0, 0 });
+        Draw(View.Planet);
+        Assert.AreEqual(0.9f, future.startColor.a, 1f / 255);
+        MessageList.SetNextIndex(0);
+        Draw(View.Planet);
+        CheckOpacity();
+    }
 }
 #endif

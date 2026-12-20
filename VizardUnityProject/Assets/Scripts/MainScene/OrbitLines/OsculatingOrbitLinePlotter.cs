@@ -57,6 +57,9 @@ public class OsculatingOrbitLinePlotter : MonoBehaviour
         oscOrbitPastLineRenderer.enabled = false;
     }
 
+    private Color FadedColor(float opacity) =>
+        new Color(lineColor.r, lineColor.g, lineColor.b, lineColor.a * opacity);
+
     //Plot an array of points as a continuous line
     public void PlotLine(Vector3[] pointsToPlot, int currentTimestepIndex)
     {
@@ -68,13 +71,9 @@ public class OsculatingOrbitLinePlotter : MonoBehaviour
     {
         vertexCount = count;
         indexOfCurrentTimestepPoint = currentTimestepIndex;
-        Color startColor = lineColor;
-        startColor.a = maxValue;
-        Color endColor = lineColor;
-        endColor.a = minValue;
-        Color midColor = lineColor;
-        midColor.a = midValue;
-
+        Color startColor = FadedColor(maxValue);
+        Color endColor = FadedColor(minValue);
+        Color midColor = FadedColor(midValue);
 
         int futureLength = vertexCount - indexOfCurrentTimestepPoint;
         int pastLength = indexOfCurrentTimestepPoint + 1;
@@ -157,13 +156,12 @@ public class OsculatingOrbitLinePlotter : MonoBehaviour
                 //First draw the mostly transparent past trajectory of the parabolic/hyperbolic orbit
                 //Plot orbit line
                 GL.Begin(GL.LINES);
-                GL.Color(new Color(lineColor.r, lineColor.g, lineColor.b, startValue));
+                GL.Color(FadedColor(startValue));
                 for (int i = 0; i < indexOfCurrentTimestepPoint; i++)
                 {
                     GL.Vertex3(lineVertices[i].x, lineVertices[i].y, lineVertices[i].z);
                     GL.Vertex3(lineVertices[i + 1].x, lineVertices[i + 1].y, lineVertices[i + 1].z);
-                    GL.Color(new Color(lineColor.r, lineColor.g, lineColor.b,
-                        startValue - (1 - endValue) * ((float) i / vertexCount)));
+                    GL.Color(FadedColor(startValue - (1 - endValue) * ((float) i / vertexCount)));
                 }
 
                 GL.End();
@@ -176,12 +174,12 @@ public class OsculatingOrbitLinePlotter : MonoBehaviour
 
                 //Now draw the future trajectory with the shading (most opaque closest to body)
                 GL.Begin(GL.LINES);
-                GL.Color(new Color(lineColor.r, lineColor.g, lineColor.b, maxValue));
+                GL.Color(FadedColor(maxValue));
                 for (int i = indexOfCurrentTimestepPoint; i < vertexCount - 1; i++)
                 {
                     GL.Vertex3(lineVertices[i].x, lineVertices[i].y, lineVertices[i].z);
                     GL.Vertex3(lineVertices[i + 1].x, lineVertices[i + 1].y, lineVertices[i + 1].z);
-                    GL.Color(new Color(lineColor.r, lineColor.g, lineColor.b, startValue - (1 - endValue) *
+                    GL.Color(FadedColor(startValue - (1 - endValue) *
                         ((float) (i -indexOfCurrentTimestepPoint)/vertexCount)));
                 }
                 GL.End();

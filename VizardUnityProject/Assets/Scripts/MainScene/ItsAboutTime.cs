@@ -238,6 +238,7 @@ public class ItsAboutTime : MonoBehaviour
 
     public void EnablePlaybackControls(bool controlsOn, bool stayPaused = false)
     {
+        if (SingleFrameRecording) controlsOn = false;
         playPauseButton.gameObject.SetActive(controlsOn);
         if (controlsOn)
         {
@@ -314,9 +315,11 @@ public class ItsAboutTime : MonoBehaviour
         UpdateDataRateDisplay();
     }
 
+    private static bool SingleFrameRecording => !DataManager.IsLiveSim && MessageList.TimestepsTotal == 1;
+
     public void TogglePlaybackPause()
     {
-        if (VizardGUISettings.AssetLoadingComplete)
+        if (VizardGUISettings.AssetLoadingComplete && !SingleFrameRecording)
         {
             if (MessageList.PlaybackPaused)
             {

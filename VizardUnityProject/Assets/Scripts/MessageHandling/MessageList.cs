@@ -438,7 +438,7 @@ public static class MessageList
                         VizMessage message = VizMessage.Parser.ParseDelimitedFrom(msgFile);
                         messageReadAttempt++;
                         
-                        if (timestepsTotal<2) //Need at least two good messages to display file, after those have been found, stop checking message length (expensive)
+                        if (timestepsTotal<2) // Limit the expensive empty-message check to the first two samples.
                         {
                             if (message.ToString().Length > 3) //Empty message.ToString = "{ }", so length 3
                             {
@@ -493,8 +493,10 @@ public static class MessageList
         {
             return false;
         }
-        TimeStepSize = messages[1].CurrentTime.SimTimeElapsed -
-                       messages[0].CurrentTime.SimTimeElapsed;
+        // Subset export and live compression can both produce a single still.
+        TimeStepSize = timestepsTotal == 1 ? 0 :
+            messages[1].CurrentTime.SimTimeElapsed - messages[0].CurrentTime.SimTimeElapsed;
+        if (timestepsTotal == 1) PlaybackPaused = true;
         SetVisibleHistoryRanges(replaced: true);
 
         CurrentIndex = 0;

@@ -651,5 +651,43 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         }
         finally { DataManager.IsLiveSim = old; }
     }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void OneSampleRecordingOpensPausedWithSafeTimelineBounds(bool compress)
+    {
+        bool old = DataManager.IsLiveSim;
+        string path = System.IO.Path.GetTempFileName();
+        try
+        {
+            DataManager.IsLiveSim = true;
+            var frame = Frame(1);
+            CheckReply(Send(frame));
+            if (compress)
+            {
+                frame.Settings = null;
+                frame.CurrentTime.FrameNumber = 2;
+                frame.CurrentTime.SimTimeElapsed = 1e9; // [ns]
+                CheckReply(Send(frame));
+                MessageList.CompressLiveMessages(1, 2);
+            }
+            Assert.AreEqual(1, MessageList.TimestepsTotal);
+            using (var stream = System.IO.File.Create(path))
+                MessageList.MessageForRecording(0, 0).WriteDelimitedTo(stream);
+            DataManager.IsLiveSim = false;
+            MessageList.TimeStepSize = 1e9; // [ns]
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(path));
+            Assert.Zero(MessageList.TimeStepSize);
+            Assert.IsTrue(MessageList.PlaybackPaused);
+            MessageList.SetNextIndex(1);
+            Assert.Zero(MessageList.CurrentIndex);
+            Assert.AreEqual("sat0", MessageList.CurrentMessage.Spacecraft[0].SpacecraftName);
+        }
+        finally
+        {
+            DataManager.IsLiveSim = old;
+            System.IO.File.Delete(path);
+        }
+    }
 }
 #endif

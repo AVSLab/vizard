@@ -130,7 +130,7 @@ public class GroundTrackOsculating : MonoBehaviour
 	    // Even at the same index an arriving live sample can supply the next distinct
 	    // attitude. Recheck the rate without rebuilding the arc if the rate is unchanged.
 	    int available = MessageList.LastMessageIndexOfPlottedMessages;
-	    var attitude = OrbitVectorMath.ReadMatrix(MessageList.CurrentMessage.CelestialBodies[parentBodyIndex].Rotation);
+	    var attitude = OrbitVectorMath.ReadMatrix(CelestialBodyStateUtilities.BodyRotationOrIdentity(MessageList.CurrentMessage.CelestialBodies[parentBodyIndex]));
 	    bool newIndex = lastIndex != MessageList.CurrentIndex;
 	    bool attitudeChanged = !lastAttitude.Equals(attitude);
 	    if (attitudeChanged && !newIndex) ResetRotationHistory();
@@ -347,8 +347,8 @@ public class GroundTrackOsculating : MonoBehaviour
 
     private bool SameParentRotation(VizMessage a, VizMessage b)
     {
-	    var first = a.CelestialBodies[parentBodyIndex].Rotation;
-	    var second = b.CelestialBodies[parentBodyIndex].Rotation;
+	    var first = CelestialBodyStateUtilities.BodyRotationOrIdentity(a.CelestialBodies[parentBodyIndex]);
+	    var second = CelestialBodyStateUtilities.BodyRotationOrIdentity(b.CelestialBodies[parentBodyIndex]);
 	    for (int i = 0; i < 9; i++)
 	    {
 		    if (Math.Abs(first[i] - second[i]) > OrbitVectorMath.EPS) return false;
@@ -429,8 +429,8 @@ public class GroundTrackOsculating : MonoBehaviour
     {
 	    double dt = (to.CurrentTime.SimTimeElapsed - from.CurrentTime.SimTimeElapsed) * 1e-9; // [s]
 	    if (dt <= 0) return;
-	    var before = OrbitVectorMath.ReadMatrix(from.CelestialBodies[parentBodyIndex].Rotation);
-	    var after = OrbitVectorMath.ReadMatrix(to.CelestialBodies[parentBodyIndex].Rotation);
+	    var before = OrbitVectorMath.ReadMatrix(CelestialBodyStateUtilities.BodyRotationOrIdentity(from.CelestialBodies[parentBodyIndex]));
+	    var after = OrbitVectorMath.ReadMatrix(CelestialBodyStateUtilities.BodyRotationOrIdentity(to.CelestialBodies[parentBodyIndex]));
 	    var delta = math.mul(after, math.transpose(before));
 	    var rate = OrbitalMotion.DCM2PRV(delta) * (1 / dt);
 	    if (!double.IsFinite(math.length(rate))) return;

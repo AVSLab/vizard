@@ -257,6 +257,22 @@ public static class CelestialBodyStateUtilities{
         return new [] {planet.Velocity[1], planet.Velocity[2], -planet.Velocity[0]};
     }
 
+    private static readonly Google.Protobuf.Collections.RepeatedField<double> identityRotation =
+        new Google.Protobuf.Collections.RepeatedField<double> { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+
+    // Some older recordings contain a zero matrix in place of a body attitude.
+    // Use fixed inertial axes for every consumer without changing the recorded sample.
+    // Treat the returned coefficients as read-only.
+    internal static Google.Protobuf.Collections.RepeatedField<double> BodyRotationOrIdentity(
+        VizMessage.Types.CelestialBody body)
+    {
+        var rotation = body.Rotation;
+        if (rotation.Count < 9) return identityRotation;
+        for (int i = 0; i < 9; ++i)
+            if (rotation[i] != 0) return rotation;
+        return identityRotation;
+    }
+
     public static double[,] GetPlanetRotationDCM_BSK(int planetIndex)
     {
         VizMessage.Types.CelestialBody planet = MessageList.CurrentMessage.CelestialBodies[planetIndex];
@@ -266,11 +282,12 @@ public static class CelestialBodyStateUtilities{
             return spiceDCM;
         }
 
+        var rotation = BodyRotationOrIdentity(planet);
         for(int i=0; i<3; i++)
         {
             for(int j=0; j<3; j++)
             {
-                spiceDCM[i,j] = planet.Rotation[i*3+j];
+                spiceDCM[i,j] = rotation[i*3+j];
             }
         }
 

@@ -640,5 +640,29 @@ public class GroundTrackTruePathTests : PlaybackTestFixture
         DrawTrack(tracks[3])();
         Assert.AreEqual(count, FirstSegment(tracks[3]).positionCount);
     }
+
+    [TestCase(0)]
+    [TestCase(9)]
+    public void MissingOrZeroBodyRotationKeepsGroundTrackOnSurface(int entries)
+    {
+        var frame = Frame();
+        var rotation = frame.CelestialBodies[1].Rotation;
+        rotation.Clear();
+        rotation.Add(new double[entries]);
+        MessageList.AddLiveMessage(frame);
+        StartTrack(0);
+        Assert.AreEqual(Radius, track.markerSphere.transform.localPosition.magnitude, 1e-5);
+        CheckPoint(line, 0, Radius * Vector3.back);
+        CollectionAssert.AreEqual(new double[] { 1, 0, 0, 0, 1, 0, 0, 0, 1 },
+            MessageList.GetRotationDCM_BSK(false, 1, 0));
+        Assert.AreEqual(entries, rotation.Count);
+
+        var next = Frame();
+        next.Spacecraft[0].Position[1] = 10; // [m]
+        MessageList.AddLiveMessage(next);
+        MessageList.SetNextIndex(1);
+        draw();
+        CheckPoint(line, 1, Radius * (Vector3.back + Vector3.right).normalized);
+    }
 }
 #endif

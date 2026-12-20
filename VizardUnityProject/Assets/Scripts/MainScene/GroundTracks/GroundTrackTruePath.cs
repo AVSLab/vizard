@@ -221,7 +221,7 @@ internal readonly struct GroundTrackFrame
         Spacecraft = message.Spacecraft;
         var body = message.CelestialBodies[bodyIndex];
         var p = body.Position;
-        var r = body.Rotation;
+        var r = CelestialBodyStateUtilities.BodyRotationOrIdentity(body);
         originX = p[0];
         originY = p[1];
         originZ = p[2];

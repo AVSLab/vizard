@@ -844,7 +844,7 @@ public static class MessageList
         }
         else
         {
-            var bodyRotation = message.CelestialBodies[objectIndex].Rotation;
+            var bodyRotation = CelestialBodyStateUtilities.BodyRotationOrIdentity(message.CelestialBodies[objectIndex]);
             for (int i = 0; i < 9; i++) rotation[i] = bodyRotation[i];
         }
     }

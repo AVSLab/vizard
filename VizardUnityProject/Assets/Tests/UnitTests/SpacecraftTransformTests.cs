@@ -1443,5 +1443,25 @@ public class SpacecraftTransformTests : PlaybackTestFixture
             Assert.AreEqual("Recovered", site.GetCurrentLocationSettings().Label);
         });
     }
+
+    [TestCase(4)]
+    [TestCase(9)]
+    [TestCase(12)]
+    public void InvalidQuadCannotClearTheMeshOrPreventLaterUpdates(int coordinates)
+    {
+        var draw = CreateTestMap();
+        var mesh = draw.meshObject.GetComponent<MeshFilter>().sharedMesh;
+        var original = mesh.vertices;
+        var command = new VizMessage.Types.QuadMap { ID = 7, IsHidden = true };
+        command.Vertices.Add(new double[coordinates]);
+        if (coordinates == 12) command.Vertices[11] = double.NaN;
+        draw.UpdateQuadMapSettings(command, 1);
+        CollectionAssert.AreEqual(original, mesh.vertices);
+        Assert.IsTrue(draw.meshObject.activeSelf);
+        command.Vertices.Clear();
+        draw.UpdateQuadMapSettings(command, 2);
+        Assert.IsFalse(draw.meshObject.activeSelf);
+        CollectionAssert.AreEqual(original, mesh.vertices);
+    }
 }
 #endif

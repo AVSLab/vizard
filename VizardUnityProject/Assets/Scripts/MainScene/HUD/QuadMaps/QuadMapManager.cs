@@ -93,7 +93,7 @@ public class QuadMapManager : MonoBehaviour
                 {
                     allQuadMaps[qm.ID].UpdateQuadMapSettings(qm, msgIndex);
                 }
-                else if (qm.Vertices.Count > 3)
+                else if (qm.Vertices.Count != 0)
                 {
                     BuildQuadMap(qm, msgIndex);
                 }

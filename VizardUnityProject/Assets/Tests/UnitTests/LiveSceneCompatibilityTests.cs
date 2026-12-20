@@ -1914,5 +1914,18 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         MessageList.AddLiveMessage(next);
         Assert.AreEqual(initial.Locations[0], MessageList.MessageForRecording(1, 1).Locations[0]);
     }
+
+    [Test]
+    public void TrimKeepsValidQuadsAcrossIncompleteGeometry()
+    {
+        var start = Frame(1);
+        start.QuadMaps.Add(new Types.QuadMap { ID = 7, ParentBodyName = "sat0", Color = { 255, 0, 0 },
+            Vertices = { 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0 } }); // [m]
+        MessageList.AddLiveMessage(start);
+        var next = Frame(1);
+        next.QuadMaps.Add(new Types.QuadMap { ID = 7, Vertices = { 0, 1, 2 }, IsHidden = true });
+        MessageList.AddLiveMessage(next);
+        Assert.AreEqual(start.QuadMaps[0], MessageList.MessageForRecording(1, 1).QuadMaps[0]);
+    }
 }
 #endif

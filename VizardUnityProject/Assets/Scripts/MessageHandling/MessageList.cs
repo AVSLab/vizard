@@ -224,6 +224,15 @@ public static class MessageList
         }
     }
 
+    internal static bool ValidQuadVertices(QuadMap map)
+    {
+        // Each quad needs four complete XYZ triples. An empty update inherits geometry.
+        if (map.Vertices.Count % 12 != 0) return false;
+        for (int i = 0; i < map.Vertices.Count; ++i)
+            if (!float.IsFinite((float)map.Vertices[i])) return false;
+        return true;
+    }
+
     // Both the live marker and a standalone recording need a complete
     // definition when a command only changes visibility or the label.
     internal static QuadMap MergeMap(QuadMap previous, QuadMap update)
@@ -303,6 +312,7 @@ public static class MessageList
         {
             foreach (var update in sample.QuadMaps)
             {
+                if (!ValidQuadVertices(update)) continue;
                 var map = update;
                 if (maps.TryGetValue(update.ID, out var previous))
                 {

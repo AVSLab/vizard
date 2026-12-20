@@ -108,17 +108,20 @@ public static class CameraMessageUtilities{
 
 	public static Texture2D LoadTextureImage(string filePath) {
 
-		Texture2D tex = null;
-
-		if (File.Exists (filePath)) {
-			byte[] fileData = File.ReadAllBytes (filePath);
-			tex = new Texture2D (2, 2);
-			tex.LoadImage (fileData); //..this will auto-resize the texture dimensions.
-
-		} else {
-			VizardGUISettings.UpdateErrorMessages($"Custom texture {filePath} not found.");
+		try
+		{
+			byte[] data = File.ReadAllBytes(filePath);
+			var texture = new Texture2D(2, 2);
+			if (texture.LoadImage(data)) return texture;
+			UnityEngine.Object.Destroy(texture);
+			VizardGUISettings.UpdateErrorMessages($"Could not decode custom texture {filePath}.");
 		}
-		return tex;
+		catch (System.Exception error) when (error is IOException || error is System.UnauthorizedAccessException ||
+		                                    error is System.ArgumentException || error is System.NotSupportedException)
+		{
+			VizardGUISettings.UpdateErrorMessages($"Could not read custom texture {filePath}. {error.Message}");
+		}
+		return null;
 	}
 
 	public static Texture2D LoadNormalMap(string filePath){
@@ -126,7 +129,7 @@ public static class CameraMessageUtilities{
 		Texture2D loadedTexture = LoadTextureImage(filePath);
 
 		//Now convert to Unity format Normal map
-		Texture2D normalMap = NormalMapToUnityFormat(loadedTexture);
+		Texture2D normalMap = loadedTexture ? NormalMapToUnityFormat(loadedTexture) : null;
 
 		return normalMap;
 	}

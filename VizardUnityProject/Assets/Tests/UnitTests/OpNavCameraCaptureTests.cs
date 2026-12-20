@@ -447,5 +447,24 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
         controller.ConfigureMainCameraToInstrumentCamera(1);
         Assert.AreEqual(55, camera.fieldOfView);
     }
+
+    [Test]
+    public void MissingCustomMapDoesNotReuseThePreviousCameraBackground()
+    {
+        CreateCamera();
+        camera.enabled = true;
+        var sky = camera.gameObject.AddComponent<Skybox>();
+        var old = (VizardGUISettings.CurrentSkybox, VizardGUISettings.SkyboxIsTexture);
+        try
+        {
+            var config = MessageList.CurrentMessage.Cameras[0];
+            config.Skybox = System.IO.Path.Combine(System.IO.Path.GetTempPath(), System.Guid.NewGuid() + ".png");
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            Assert.IsTrue(controller.ConfigureMainCameraToInstrumentCamera(1));
+            Assert.AreEqual(CameraClearFlags.Skybox, camera.clearFlags);
+            Assert.AreSame(Resources.Load<Material>("Materials/Skyboxes/NASA_SVS_StarMap"), sky.material);
+        }
+        finally { (VizardGUISettings.CurrentSkybox, VizardGUISettings.SkyboxIsTexture) = old; }
+    }
 }
 #endif

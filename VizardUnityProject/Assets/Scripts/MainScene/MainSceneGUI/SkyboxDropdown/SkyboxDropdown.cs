@@ -98,7 +98,7 @@ public class SkyboxDropdown : MonoBehaviour {
 		VizardGUISettings.SkyboxIsTexture = true;
 		foreach (Camera currentCamera in Camera.allCameras){
 			currentCamera.clearFlags = CameraClearFlags.Skybox;
-			currentCamera.GetComponent<Skybox> ().material = newMaterial;
+			if (currentCamera.TryGetComponent<Skybox>(out var sky)) sky.material = newMaterial;
 		}
 
 		VizardGUISettings.CurrentSkybox = skyboxNames[1];
@@ -187,7 +187,11 @@ public class SkyboxDropdown : MonoBehaviour {
 			return true;
 		}
 
-		string errorString = $"Could not load skybox from {filepath}.";
+		// All OpNav instruments share a single camera. A failed import must
+		// replace the previous exposure's background even if NASA is selected.
+		UseResourcesSkyboxTexture(skyboxOptions[skyboxNames[1]]);
+		skyboxDropdown.SetValueWithoutNotify(1);
+		string errorString = $"Could not load skybox from {filepath}. Using the NASA star map.";
 		VizardGUISettings.UpdateErrorMessages(errorString);
 		return false;
 	}

@@ -218,13 +218,6 @@ public class InstrumentCameraMethods : MonoBehaviour {
 			if (skyboxSetting != thisConfigMessage.Skybox)
 				ApplySkyboxSetting(thisConfigMessage.Skybox);
 
-			if (thisConfigMessage.ParentName == "")
-			{
-				string errMsg = $"No parent body name was provided for Custom Camera {thisConfigMessage.CameraID}.Check the CameraConfig message";
-				VizardGUISettings.UpdateErrorMessages(errMsg, true);
-
-			}
-			
 			VizardGUISettings.SetSecondaryCameraLayerMask(myCamera, thisConfigMessage.ShowHUDElementsInImage==1);
 			PositionCameraRelativeToSpacecraft(thisConfigMessage.ParentName);
 			
@@ -288,10 +281,7 @@ public class InstrumentCameraMethods : MonoBehaviour {
 
 	private void PositionCameraRelativeToSpacecraft(string spacecraftName){
 		//Find the spacecraft manager so that the spacecraft GameObject list can be accessed when changing camera target
-		if (spacecraftName == "")
-		{
-			spacecraftName = MessageList.CurrentMessage.Spacecraft[0].SpacecraftName;
-		}
+		if (spacecraftName.Length == 0) spacecraftName = SpacecraftStateUtilities.SpacecraftList[0].name;
 		myAttachedBody = SpacecraftStateUtilities.GetSpacecraftObject(spacecraftName);
 		if (myAttachedBody == null){
 			myAttachedBody = SpacecraftStateUtilities.SpacecraftList[0];

@@ -31,6 +31,9 @@ public class SpacecraftFactory : MonoBehaviour
 		SpacecraftStateUtilities.ParentAndEffectorDictionary = new Dictionary<string, List<int>>();
 	}
 
+	// Also used on the live receiver thread before scene objects exist.
+	internal static string SceneName(string name, int index) => name.Length == 0 ? "SC" + index : name;
+
 	public void CreateAvailableSpacecraft(){
 		if (MessageList.FirstMessage.CelestialBodies.Count == 0) {
 			SpacecraftStateUtilities.SpacecraftMsgOnly = true;
@@ -43,8 +46,8 @@ public class SpacecraftFactory : MonoBehaviour
 			if (scName == "")
 			{
 				VizardGUISettings.UpdateErrorMessages($"Spacecraft[{i}] SpacecraftName field was not populated. Spacecraft will be named SC{i}.");
-				scName = "SC" + i;
 			}
+			scName = SceneName(scName, i);
 			CreateSpacecraft (i, scName);
 
 			//Have GUI Manager build any actuator/sensor panels there are messages for:

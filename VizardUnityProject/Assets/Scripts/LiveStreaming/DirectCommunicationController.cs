@@ -275,7 +275,7 @@ public class DirectCommunicationController : MonoBehaviour
     private string AcceptLiveUpdate(VizMessage frame)
     {
         string mismatch = liveScene == null
-            ? LiveSceneCompatibility.CheckInitialCameraIds(frame)
+            ? LiveSceneCompatibility.CheckInitialCameras(frame)
             : liveScene.GetMismatch(frame);
         if (mismatch != null)
         {

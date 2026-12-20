@@ -498,5 +498,38 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
             (DataManager.IsLiveSim, MessageList.PlaybackPaused) = old;
         }
     }
+
+    [TestCase("missing", 2)]
+    [TestCase("Sat0", 2)]
+    [TestCase("", 0)]
+    public void InitialCameraMountRejectsMissingParentBeforeAdmittingFrame(string parent, int count)
+    {
+        var frame = Frame(count);
+        frame.Cameras.Add(new Types.CameraConfig { CameraID = 17, ParentName = parent });
+        var reply = Send(frame);
+        CheckReply(reply, "17");
+        if (parent.Length != 0) StringAssert.Contains(parent, reply[1].ConvertToString());
+        Assert.Zero(MessageList.TimestepsTotal);
+
+        var corrected = Frame(2);
+        corrected.Spacecraft[1].ParentSpacecraftName = "sat0";
+        corrected.Cameras.Add(new Types.CameraConfig { CameraID = 17, ParentName = "sat1" });
+        CheckReply(Send(corrected));
+        Assert.AreEqual(1, MessageList.TimestepsTotal);
+        Assert.AreEqual("sat1", CameraMessageUtilities.GetCameraParentName(17));
+    }
+
+    [TestCase("bus", "", "bus")]
+    [TestCase("", "", "SC0")]
+    [TestCase("", "SC0", "SC0")]
+    [TestCase("bus", "bus", "bus")]
+    public void InitialCameraMountResolvesNamedAndDefaultSpacecraft(string name, string parent, string expected)
+    {
+        var frame = Frame(1);
+        frame.Spacecraft[0].SpacecraftName = name;
+        frame.Cameras.Add(new Types.CameraConfig { CameraID = 4, ParentName = parent });
+        CheckReply(Send(frame));
+        Assert.AreEqual(expected, CameraMessageUtilities.GetCameraParentName(4));
+    }
 }
 #endif

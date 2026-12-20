@@ -102,7 +102,8 @@ public static class CameraMessageUtilities{
 
 	public static string GetCameraParentName(long cameraID){
 		VizMessage.Types.CameraConfig desiredCamConfig = GetCameraSetup(cameraID);
-		return desiredCamConfig.ParentName;
+		if (desiredCamConfig.ParentName.Length != 0) return desiredCamConfig.ParentName;
+		return SpacecraftFactory.SceneName(MessageList.FirstMessage.Spacecraft[0].SpacecraftName, 0);
 	}
 
 	public static Texture2D LoadTextureImage(string filePath) {

@@ -26,14 +26,23 @@ internal sealed class LiveSceneCompatibility
     private readonly Dictionary<long, string> cameraParents = new Dictionary<long, string>();
     private readonly HashSet<long> seenCameras = new HashSet<long>();
 
-    internal static string CheckInitialCameraIds(VizMessage frame)
+    internal static string CheckInitialCameras(VizMessage frame)
     {
         if (frame.Cameras.Count == 0) return null;
         var ids = new HashSet<long>();
+        var mounts = new HashSet<string>();
+        for (int i = 0; i < frame.Spacecraft.Count; i++)
+            mounts.Add(SpacecraftFactory.SceneName(frame.Spacecraft[i].SpacecraftName, i));
         foreach (var camera in frame.Cameras)
         {
             if (camera.CameraID < 0) return $"Invalid negative camera ID {camera.CameraID}.";
             if (!ids.Add(camera.CameraID)) return $"Repeated camera ID {camera.CameraID}.";
+            if (camera.ParentName.Length == 0)
+            {
+                if (mounts.Count == 0) return $"Camera {camera.CameraID} requires a spacecraft parent.";
+            }
+            else if (!mounts.Contains(camera.ParentName))
+                return $"Camera {camera.CameraID} refers to unknown spacecraft parent '{camera.ParentName}'.";
         }
         return null;
     }

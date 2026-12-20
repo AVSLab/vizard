@@ -670,6 +670,32 @@ public static class MessageList
 
     // Restore sparse metadata if compression removed its original frame.
     // Never alter messages that are being displayed or used for capture.
+    private static void RestoreBodyMetadata(VizMessage output, VizMessage setup)
+    {
+        // These fields can appear only on the first packet. Preserve the selected
+        // sample's state and any explicit metadata supplied on it.
+        for (int i = 0; i < Math.Min(output.Spacecraft.Count, setup.Spacecraft.Count); i++)
+        {
+            var craft = output.Spacecraft[i];
+            var original = setup.Spacecraft[i];
+            if (craft.SpacecraftName != original.SpacecraftName) continue;
+            if (craft.ModelDictionaryKey.Length == 0) craft.ModelDictionaryKey = original.ModelDictionaryKey;
+            if (craft.ParentSpacecraftName.Length == 0) craft.ParentSpacecraftName = original.ParentSpacecraftName;
+            if (craft.SpacecraftSprite.Length == 0) craft.SpacecraftSprite = original.SpacecraftSprite;
+            if (craft.LogoTexture.Length == 0) craft.LogoTexture = original.LogoTexture;
+        }
+        for (int i = 0; i < Math.Min(output.CelestialBodies.Count, setup.CelestialBodies.Count); i++)
+        {
+            var body = output.CelestialBodies[i];
+            var original = setup.CelestialBodies[i];
+            if (body.BodyName != original.BodyName) continue;
+            if (body.Mu == 0) body.Mu = original.Mu;
+            if (body.RadiusEq == 0) body.RadiusEq = original.RadiusEq;
+            if (body.RadiusRatio == 0) body.RadiusRatio = original.RadiusRatio;
+            if (body.ModelDictionaryKey.Length == 0) body.ModelDictionaryKey = original.ModelDictionaryKey;
+        }
+    }
+
     internal static VizMessage MessageForRecording(int index, int start)
     {
         lock (liveHistoryLock)
@@ -706,6 +732,11 @@ public static class MessageList
                 update.UpdateCameraParameters = true;
                 if (slot < source.Cameras.Count) output.Cameras[slot] = update;
                 else output.Cameras.Add(update);
+            }
+            if (atBoundary && firstMessage != null && source.Settings == null)
+            {
+                if (output == source) output = source.Clone();
+                RestoreBodyMetadata(output, firstMessage);
             }
             return output;
         }

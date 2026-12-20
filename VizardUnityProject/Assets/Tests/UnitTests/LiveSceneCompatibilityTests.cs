@@ -798,5 +798,43 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         }
         finally { Object.DestroyImmediate(go); }
     }
+
+    [TestCase("model")]
+    [TestCase("body")]
+    [TestCase("parent")]
+    public void SubsetPreservesFirstFrameBodyAndSpacecraftMetadata(string field)
+    {
+        var frame = Frame(2);
+        frame.CelestialBodies.Add(new Types.CelestialBody {
+            BodyName = "custom", Mu = 1, RadiusEq = 2, RadiusRatio = 1,
+            Position = { 0, 0, 0 }, Velocity = { 0, 0, 0 } });
+        for (int i = 0; i < 2; ++i)
+        {
+            frame.Spacecraft[i].Position.Add(new[] { 4e3, 0, 0 });
+            frame.Spacecraft[i].Velocity.Add(new[] { 0.0, 1, 0 });
+            frame.Spacecraft[i].Rotation.Add(new[] { 0.0, 0, 0 });
+        }
+        frame.Spacecraft[0].ModelDictionaryKey = "3USat";
+        frame.Spacecraft[1].ParentSpacecraftName = "sat0";
+        CheckReply(Send(frame));
+        var sample = frame.Clone();
+        sample.Settings = null;
+        sample.CurrentTime.FrameNumber = 2;
+        sample.CurrentTime.SimTimeElapsed = 1e9;
+        sample.Spacecraft[0].Position[0] = 4200; // [m]
+        sample.Spacecraft[0].ModelDictionaryKey = "";
+        sample.Spacecraft[1].ParentSpacecraftName = "";
+        sample.CelestialBodies[0].Mu = 0;
+        sample.CelestialBodies[0].RadiusEq = 0;
+        sample.CelestialBodies[0].RadiusRatio = 0;
+        CheckReply(Send(sample));
+        var first = MessageList.MessageForRecording(1, 1);
+        Assert.NotNull(first.Settings);
+        Assert.AreEqual(4200, first.Spacecraft[0].Position[0]);
+        Assert.IsEmpty(MessageList.GetMessageAtIndex(1).Spacecraft[0].ModelDictionaryKey);
+        if (field == "model") Assert.AreEqual("3USat", first.Spacecraft[0].ModelDictionaryKey);
+        if (field == "parent") Assert.AreEqual("sat0", first.Spacecraft[1].ParentSpacecraftName);
+        if (field == "body") Assert.AreEqual(1, first.CelestialBodies[0].Mu);
+    }
 }
 #endif

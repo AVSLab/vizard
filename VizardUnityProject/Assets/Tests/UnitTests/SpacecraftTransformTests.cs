@@ -980,5 +980,88 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         }
         Assert.IsFalse(draw.meshObject.activeSelf);
     }
+
+    [TestCase("moved")]
+    [TestCase("parent")]
+    [TestCase("control")]
+    public void StationRangeFollowsUpdatedParentAndOffset(string kind)
+    {
+        SetUpOverlayCanvas();
+        var old = PersistentUserSettings.persistentSettingsFromLastSave;
+        Settings.UseShellLighting = true;
+        PersistentUserSettings.persistentSettingsFromLastSave =
+            new VizMessage.Types.VizSettingsPb { SpacecraftOrbitLineWidth = 1, LinesAndFramesLineWidth = 1 };
+        try
+        {
+            var station =
+                new VizMessage.Types.Location { StationName = "A", ParentBodyName = "chief", RGPP = { 1, 2, 3 },
+                                                GHatP = { 1, 0, 0 }, FieldOfView = 40 };
+            var manager = root.AddComponent<LocationManager>();
+            var obj = manager.AddLocation(station, 0, true);
+            var marker = obj.GetComponent<DrawLocationMarker>();
+            var full = obj.GetComponentInChildren<FullLocationMethods>(true);
+            if (kind == "moved") station.RGPP[1] = 102;
+            if (kind == "parent") station.ParentBodyName = "deputy";
+            marker.ProcessLocationMessage(station, 1);
+            var expected = OrbitVectorMath.CalculateStationOffsetJ2000_UnityCS(
+                kind == "parent" ? 1 : 0, true, new[] { station.RGPP[0], station.RGPP[1], station.RGPP[2] });
+            var raw = full.GetRawAntennaPosition();
+            Assert.Less(OrbitVectorMath.Magnitude(OrbitVectorMath.Subtract(expected, raw)), 0.001,
+                        "Station error [m]");
+        }
+        finally
+        {
+            PersistentUserSettings.persistentSettingsFromLastSave = old;
+        }
+    }
+
+    [Test]
+    public void StationChecksEachTargetRangeAfterMoving()
+    {
+        SetUpOverlayCanvas();
+        var old = PersistentUserSettings.persistentSettingsFromLastSave;
+        Settings.UseShellLighting = true;
+        PersistentUserSettings.persistentSettingsFromLastSave =
+            new VizMessage.Types.VizSettingsPb { SpacecraftOrbitLineWidth = 1, LinesAndFramesLineWidth = 1 };
+        try
+        {
+            var manager = root.AddComponent<LocationManager>();
+            GameObject Site(string name, double x, double y)
+            {
+                return manager.AddLocation(
+                    new VizMessage.Types.Location {
+                        StationName = name, ParentBodyName = "chief", RGPP = { x, y, 0 }, // [m]
+                        GHatP = { 1, 0, 0 }, FieldOfView = 90, Range = 4                  // [deg], [m]
+                    },
+                    0, true);
+            }
+            var site = Site("Site", 20, 0);
+            var far = Site("Far", 25, 0);
+            var near = Site("Near", 20, 3);
+            var full = site.GetComponentInChildren<FullLocationMethods>(true);
+            // Isolate line of sight from the vehicle's own colliders.
+            foreach (var c in root.GetComponentsInChildren<Collider>(true))
+                c.enabled = false;
+            foreach (var obj in new[] { far, near })
+            {
+                var hit = new GameObject("Antenna") { layer = 14 };
+                hit.transform.SetParent(obj.transform, false);
+                hit.AddComponent<SphereCollider>().radius = 0.1f; // [Unity units]
+                full.AntennaEnteredStationRange(obj);
+            }
+            Physics.SyncTransforms();
+            full.SendMessage("DrawLinesToAntennaInRange");
+            CollectionAssert.AreEqual(new[] { near.transform.position }, full.antennasInRangeCoords);
+            site.GetComponent<DrawLocationMarker>().ProcessLocationMessage(
+                new VizMessage.Types.Location { StationName = "Site", RGPP = { 23, 0, 0 }, Range = 4 }, 1); // [m]
+            Physics.SyncTransforms();
+            full.SendMessage("DrawLinesToAntennaInRange");
+            CollectionAssert.AreEqual(new[] { far.transform.position }, full.antennasInRangeCoords);
+        }
+        finally
+        {
+            PersistentUserSettings.persistentSettingsFromLastSave = old;
+        }
+    }
 }
 #endif

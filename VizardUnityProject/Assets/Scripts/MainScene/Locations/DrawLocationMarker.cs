@@ -43,7 +43,11 @@ public class DrawLocationMarker : MonoBehaviour
     public bool updateLocationFromMessages;
 
     [HideInInspector]public GameObject parentBody;
-    private bool parentBodyIsSpacecraft;
+    internal bool ParentBodyIsSpacecraft { get; private set; }
+    private int parentBodyIndex;
+
+    internal double[] GetRawAntennaPosition() =>
+        OrbitVectorMath.CalculateStationOffsetJ2000_UnityCS(parentBodyIndex, ParentBodyIsSpacecraft, locationOriginBSKCS);
     private double parentBodyRadius;
     private float desiredMarkerScale = 1f;
     [HideInInspector]public double[] locationOriginBSKCS = {0, 0, 0};
@@ -98,7 +102,7 @@ public class DrawLocationMarker : MonoBehaviour
             {
                 GameObject fullLocation = Instantiate (Resources.Load("Prefabs/FullLocationAddOn")as GameObject, transform);
                 fullLocationMethods = fullLocation.GetComponent<FullLocationMethods>();
-                fullLocationMethods.InitializeFullLocation(myMsg, (float) parentBodyRadius, parentBodyIsSpacecraft,myMarker.GetComponent<Renderer>().material.color);
+                fullLocationMethods.InitializeFullLocation(myMsg, (float) parentBodyRadius, myMarker.GetComponent<Renderer>().material.color);
             }
             hidden = myMsg.IsHidden;
             RefreshVisibility();
@@ -181,21 +185,25 @@ public class DrawLocationMarker : MonoBehaviour
             if (parentBody.CompareTag("Planet"))
             {
                 var planet = parentBody.GetComponent<PlanetController>();
+                parentBodyIndex = planet.planetIndex;
                 parentBodyRadius = planet.planetRadius;
                 spriteMode = planet.planetSprite && planet.planetSprite.activeSelf;
-                parentBodyIsSpacecraft = false;
+                ParentBodyIsSpacecraft = false;
             }
             else if (parentBody.CompareTag("Spacecraft"))
             {
-                spriteMode = parentBody.GetComponent<SpacecraftController>().GetSpriteOnLastFrame();
+                var craft = parentBody.GetComponent<SpacecraftController>();
+                parentBodyIndex = craft.spacecraftIndex;
+                spriteMode = craft.GetSpriteOnLastFrame();
                 parentBodyRadius = 1;
-                parentBodyIsSpacecraft = true;
+                ParentBodyIsSpacecraft = true;
             }
             else if (parentBody.CompareTag("Sun"))
             {
                 spriteMode = false;
+                parentBodyIndex = CelestialBodyStateUtilities.SunIndex;
                 parentBodyRadius = parentBody.GetComponent<SunBuilder>().sunRadius;
-                parentBodyIsSpacecraft = false;
+                ParentBodyIsSpacecraft = false;
             }
 
             return true;

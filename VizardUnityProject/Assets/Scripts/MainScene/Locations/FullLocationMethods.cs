@@ -29,8 +29,6 @@ using VizProtobufferMessage;
 public class FullLocationMethods : MonoBehaviour
 {
     private DrawLocationMarker parentLocation;
-    private int parentBodyIndex;
-    private bool parentBodyIsSpacecraft;
     public GameObject visibleGroup;
     public GameObject visibleCone;
     public GameObject visibleScoop;
@@ -47,7 +45,6 @@ public class FullLocationMethods : MonoBehaviour
     private Vector3 scaleToGetCorrectFOV;
     private float viewableThreshold = 10000f;
     private bool userProvidedRange;
-    private double[] locationOriginBSKCS = {0, 0, 0};
 
     public bool entireSpacecraftIsTarget = true;
     
@@ -80,7 +77,7 @@ public class FullLocationMethods : MonoBehaviour
 
     void FixedUpdate()
     {
-        if (!parentBodyIsSpacecraft && parentLocation && parentLocation.parentBody &&
+        if (parentLocation && !parentLocation.ParentBodyIsSpacecraft && parentLocation.parentBody &&
             triggerParentScale != parentLocation.parentBody.transform.localScale.x)
             RefreshPlanetTriggerScale();
 
@@ -89,7 +86,7 @@ public class FullLocationMethods : MonoBehaviour
             DrawLinesToAntennaInRange();
         }
         
-        if (parentBodyIsSpacecraft)
+        if (parentLocation.ParentBodyIsSpacecraft)
         {
             UpdateVisibleConeAppearance();
         }
@@ -97,6 +94,7 @@ public class FullLocationMethods : MonoBehaviour
 
     public void UpdateFullLocationFromMessages(VizMessage.Types.Location myMsg, float parentBodyRadius)
     {
+        if (!parentLocation.ParentBodyIsSpacecraft) visibleGroup.transform.localScale = Vector3.one;
         if (myMsg.Color.Count >= 3)
         {
             Color newColor = new Color(myMsg.Color[0] / 255f, myMsg.Color[1] / 255f,
@@ -128,22 +126,10 @@ public class FullLocationMethods : MonoBehaviour
         ToggleVisibleConeElements(VizardGUISettings.ShowStationCone);
     }
 
-    public void InitializeFullLocation(VizMessage.Types.Location myMsg, float parentBodyRadius, bool onSpacecraft, Color stationColor, bool targetAntennasOnly = false)
-        //(float parentBodyRadius, double[] locationOrigin,Vector3 normal, float fieldOfView, Color color, float range, bool targetAntennasOnly = false)
+    public void InitializeFullLocation(VizMessage.Types.Location myMsg, float parentBodyRadius, Color stationColor, bool targetAntennasOnly = false)
     {
         entireSpacecraftIsTarget = !targetAntennasOnly;
-        parentBodyIsSpacecraft = onSpacecraft;
         parentLocation = transform.parent.GetComponent<DrawLocationMarker>();
-        if (parentBodyIsSpacecraft) 
-        {
-            parentBodyIndex = parentLocation.parentBody.GetComponent<SpacecraftController>().spacecraftIndex;
-        }
-        else
-        {
-            parentBodyIndex = parentLocation.parentBody.CompareTag("Sun") ? CelestialBodyStateUtilities.SunIndex : parentLocation.parentBody.GetComponent<PlanetController>().planetIndex;
-        }
-
-        locationOriginBSKCS = parentLocation.locationOriginBSKCS;
         SetColor(stationColor);
         SetFieldOfViewAndVisibleConeSize((float) myMsg.FieldOfView, (float) myMsg.Range, parentBodyRadius);
         SetInvisibleColliderConeSize();
@@ -176,7 +162,7 @@ public class FullLocationMethods : MonoBehaviour
         stationRange = range>0?range:-1f;
         //stationRange = -1f; //TEST
         float visibleRadius = 0.4f;
-        if (parentBodyIsSpacecraft)
+        if (parentLocation.ParentBodyIsSpacecraft)
         {
             visibleRadius = 10.0f;
             if (range > 0)
@@ -204,6 +190,7 @@ public class FullLocationMethods : MonoBehaviour
         }
         else
         {
+            userProvidedRange = false;
             visibleScoop.SetActive(false);
         }
 
@@ -241,6 +228,7 @@ public class FullLocationMethods : MonoBehaviour
 
     private void SetInvisibleColliderConeSize()
     {
+        distanceToFarthestAntenna = 0;
         double[] myPosition = GetRawAntennaPosition();
 
         for (int i = 0; i < SpacecraftStateUtilities.SpacecraftList.Count; i++)
@@ -251,7 +239,7 @@ public class FullLocationMethods : MonoBehaviour
                         myPosition)))));
         }
 
-        if (parentBodyIsSpacecraft)
+        if (parentLocation.ParentBodyIsSpacecraft)
         {
             if (distanceToFarthestAntenna > viewableThreshold)
             {
@@ -312,10 +300,9 @@ public class FullLocationMethods : MonoBehaviour
                 if (stationRange >= 0)
                 {
                     double[] antRawPosition;
-                    FullLocationMethods antFullLocationMethods = antBody.GetComponentInChildren<FullLocationMethods>();
-                    if (antFullLocationMethods != null)
+                    if (antBody.TryGetComponent<DrawLocationMarker>(out var antenna))
                     {
-                        antRawPosition = GetRawAntennaPosition();
+                        antRawPosition = antenna.GetRawAntennaPosition();
                     }
                     else
                     {
@@ -333,10 +320,7 @@ public class FullLocationMethods : MonoBehaviour
                     double[] rangeToTargetV =
                         OrbitVectorMath.Subtract(antRawPosition, stationPositionInertial); //Unity CS
                     double rangeToTarget = OrbitVectorMath.Magnitude(rangeToTargetV);
-                    if (rangeToTarget > stationRange)
-                    {
-                        break;
-                    }
+                    if (rangeToTarget > stationRange) continue;
                 }
                 if (CheckAntennaLineOfSight(antBody))
                 {
@@ -386,13 +370,7 @@ public class FullLocationMethods : MonoBehaviour
         }
     }
 
-    public double[] GetRawAntennaPosition()
-    {
-        double[] antRawPositionUnity = OrbitVectorMath.CalculateStationOffsetJ2000_UnityCS(parentBodyIndex,
-            parentBodyIsSpacecraft, locationOriginBSKCS);
-
-        return antRawPositionUnity; //Returned in Unity CS!
-    }
+    public double[] GetRawAntennaPosition() => parentLocation.GetRawAntennaPosition();
 
     // Will be called after all regular rendering is done
     public void OnRenderObject()

@@ -40,6 +40,9 @@ public class SkyboxDropdown : MonoBehaviour {
 		{"Black", "solid"}
 	};
 	private AsyncOperationHandle<Material> skyboxHandle;
+	private FileInfo importedFile;
+	private Texture2D importedTexture;
+	private Material importedMaterial;
 	private bool skyboxApplied;
 	// A completed handle can still be waiting for its main-thread callback.
 	internal bool SkyboxReady => !skyboxHandle.IsValid() || skyboxApplied;
@@ -113,6 +116,7 @@ public class SkyboxDropdown : MonoBehaviour {
 
 		VizardGUISettings.SkyboxIsTexture = true;
 		ApplySceneMaterial(newMaterial);
+		ReleaseImportedSkybox();
 		VizardGUISettings.CurrentSkybox = skyboxNames[1];
 
 		ReleaseHandle();
@@ -136,6 +140,7 @@ public class SkyboxDropdown : MonoBehaviour {
 			material = Resources.Load<Material>("Materials/Skyboxes/NASA_SVS_StarMap");
 		}
 		ApplySceneMaterial(material);
+		ReleaseImportedSkybox();
 		skyboxApplied = true;
 	}
 
@@ -148,7 +153,34 @@ public class SkyboxDropdown : MonoBehaviour {
 			currentCamera.backgroundColor = newColor;
 		}
 
+		ReleaseImportedSkybox();
 		ReleaseHandle();
+	}
+
+	private void ReleaseImportedSkybox()
+	{
+		if (importedMaterial) Destroy(importedMaterial);
+		if (importedTexture) Destroy(importedTexture);
+		importedMaterial = null;
+		importedTexture = null;
+		importedFile = null;
+	}
+
+	// Cache only the active import. A path, length or modification time
+	// change invalidates it even if the dropdown label is unchanged.
+	private static FileInfo FileSnapshot(string path)
+	{
+		try
+		{
+			var file = new FileInfo(path);
+			return file.Exists ? file : null;
+		}
+		catch (System.Exception error) when (error is IOException || error is System.UnauthorizedAccessException ||
+		                                     error is System.ArgumentException || error is System.NotSupportedException)
+		{
+			// A failed metadata lookup must not suppress the normal import error or fallback.
+			return null;
+		}
 	}
 
 	private bool UseImportedSkyboxTexture(string filepath){
@@ -158,22 +190,34 @@ public class SkyboxDropdown : MonoBehaviour {
 		{
 			fullPath = Path.GetFullPath(fullPath, Path.GetDirectoryName(DataManager.FilePath));
 		}
-		Texture2D newTex = CameraMessageUtilities.LoadTextureImage (fullPath);
-		if (newTex != null)
+		var file = FileSnapshot(fullPath);
+		bool reuse = importedMaterial && importedTexture && importedFile != null && file != null &&
+			file.FullName == importedFile.FullName && file.Length == importedFile.Length &&
+			file.LastWriteTimeUtc == importedFile.LastWriteTimeUtc;
+		if (!reuse)
 		{
-			Material newMaterial =
-				Instantiate(Resources.Load("Materials/Skyboxes/InstrumentCamera") as Material);
-			newMaterial.mainTexture = newTex;
-			newMaterial.name = skyboxName;
-			if (!skyboxOptions.ContainsKey(skyboxName))
+			ReleaseImportedSkybox();
+			importedTexture = CameraMessageUtilities.LoadTextureImage(fullPath);
+			if (importedTexture)
 			{
-				skyboxNames.Add(skyboxName);
-				skyboxOptions.Add(skyboxName, filepath);
-				AddListOptionToDropdown();
+				importedFile = file;
+				importedMaterial = Instantiate(Resources.Load<Material>("Materials/Skyboxes/InstrumentCamera"));
+				importedMaterial.mainTexture = importedTexture;
+				importedMaterial.name = skyboxName;
+				if (!skyboxOptions.ContainsKey(skyboxName))
+				{
+					skyboxNames.Add(skyboxName);
+					skyboxOptions.Add(skyboxName, filepath);
+					AddListOptionToDropdown();
+				}
+				else if (skyboxNames.IndexOf(skyboxName) > 3)
+					skyboxOptions[skyboxName] = filepath;
 			}
-
+		}
+		if (importedMaterial)
+		{
 			VizardGUISettings.SkyboxIsTexture = true;
-			ApplySceneMaterial(newMaterial);
+			ApplySceneMaterial(importedMaterial);
 			VizardGUISettings.CurrentSkybox = skyboxName;
 			ReleaseHandle();
 			return true;
@@ -221,6 +265,7 @@ public class SkyboxDropdown : MonoBehaviour {
 	}
 	private void OnDestroy()
 	{
+		ReleaseImportedSkybox();
 		ReleaseHandle();
 	}
 

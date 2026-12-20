@@ -493,5 +493,74 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
         Assert.IsNull(MessageList.GetMessageAtIndex(start + 1).Settings);
         Assert.AreEqual(1, MessageList.FirstMessage.CurrentTime.FrameNumber);
     }
+
+    [Test]
+    public void UnchangedCustomBackgroundReusesItsTexture()
+    {
+        CreateCamera();
+        camera.enabled = true;
+        var sky = camera.gameObject.AddComponent<Skybox>();
+        string file = System.IO.Path.GetTempFileName();
+        var texture = new Texture2D(4, 4, TextureFormat.RGB24, false);
+        root.SetActive(true); // Exercise OnDestroy on the dropdown during teardown.
+        var old = (VizardGUISettings.CurrentSkybox, VizardGUISettings.SkyboxIsTexture);
+        try
+        {
+            System.IO.File.WriteAllBytes(file, texture.EncodeToPNG());
+            MessageList.CurrentMessage.Cameras[0].Skybox = file;
+            Assert.IsTrue(controller.ConfigureMainCameraToInstrumentCamera(1));
+            var first = sky.material;
+            Assert.IsNotNull(first);
+            Assert.IsTrue(controller.ConfigureMainCameraToInstrumentCamera(1));
+            var second = sky.material;
+            Assert.AreSame(first, second);
+            Assert.AreSame(first.mainTexture, second.mainTexture, "same path and unchanged image");
+        }
+        finally
+        {
+            (VizardGUISettings.CurrentSkybox, VizardGUISettings.SkyboxIsTexture) = old;
+            sky.material = null;
+            UnityEngine.Object.DestroyImmediate(texture);
+            System.IO.File.Delete(file);
+        }
+    }
+
+    [Test]
+    public void ChangingFileOrSwitchingBackgroundInvalidatesImport()
+    {
+        CreateCamera();
+        root.SetActive(true);
+        camera.enabled = true;
+        var sky = camera.gameObject.AddComponent<Skybox>();
+        string file = System.IO.Path.GetTempFileName();
+        var texture = new Texture2D(4, 4, TextureFormat.RGB24, false);
+        var old = (VizardGUISettings.CurrentSkybox, VizardGUISettings.SkyboxIsTexture, VizardGUISettings.SkyboxColor);
+        try
+        {
+            System.IO.File.WriteAllBytes(file, texture.EncodeToPNG());
+            var setter = controller.skyboxSetter;
+            setter.ApplyUserSkyboxSettings(file);
+            var first = sky.material;
+            var original = first.mainTexture;
+            System.IO.File.SetLastWriteTimeUtc(file, System.IO.File.GetLastWriteTimeUtc(file).AddMinutes(-1));
+            setter.ApplyUserSkyboxSettings(file);
+            var second = sky.material;
+            var replacement = second.mainTexture;
+            Assert.AreNotSame(original, replacement);
+            setter.SetSkyboxToBlack();
+            Assert.AreEqual(CameraClearFlags.SolidColor, camera.clearFlags);
+            setter.ApplyUserSkyboxSettings(file);
+            Assert.AreEqual(CameraClearFlags.Skybox, camera.clearFlags);
+            Assert.AreNotSame(second, sky.material);
+            Assert.AreNotSame(replacement, sky.material.mainTexture);
+        }
+        finally
+        {
+            (VizardGUISettings.CurrentSkybox, VizardGUISettings.SkyboxIsTexture, VizardGUISettings.SkyboxColor) = old;
+            sky.material = null;
+            Object.DestroyImmediate(texture);
+            System.IO.File.Delete(file);
+        }
+    }
 }
 #endif

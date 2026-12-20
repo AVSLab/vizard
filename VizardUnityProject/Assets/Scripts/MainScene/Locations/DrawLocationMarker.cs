@@ -67,6 +67,7 @@ public class DrawLocationMarker : MonoBehaviour
     public bool InitializeLocationMarker(VizMessage.Types.Location myMsg, int msgIndex, bool enableFullLocation)
     {
         myMsgs[msgIndex] = myMsg.Clone();
+        myMsgs[msgIndex].FieldOfView = MessageList.StationFieldOfView(myMsg.FieldOfView);
         firstIndex = msgIndex;
         currentAppliedMsgIndex = msgIndex;
         isFullLocation = enableFullLocation;

@@ -239,6 +239,14 @@ public static class MessageList
         return map;
     }
 
+    internal const double DefaultStationFieldOfView = 160; // [deg]
+
+    internal static double StationFieldOfView(double angle, double fallback = DefaultStationFieldOfView)
+    {
+        // Some senders convert the negative default sentinel from radians to degrees.
+        return angle >= 0.0001 && angle <= 179.9999 ? angle : fallback; // [deg]
+    }
+
     internal static Location MergeLocation(Location previous, Location update)
     {
         var station = update.Clone();
@@ -248,8 +256,7 @@ public static class MessageList
         if (station.Color.Count == 0) station.Color.Add(previous.Color);
         if (station.Label.Length == 0) station.Label = previous.Label;
         if (station.MarkerScale <= 0) station.MarkerScale = previous.MarkerScale;
-        float angle = (float)station.FieldOfView; // [deg]
-        if (angle < 0.0001f || angle > 179.9999f) station.FieldOfView = previous.FieldOfView;
+        station.FieldOfView = StationFieldOfView(station.FieldOfView, StationFieldOfView(previous.FieldOfView));
         return station;
     }
 

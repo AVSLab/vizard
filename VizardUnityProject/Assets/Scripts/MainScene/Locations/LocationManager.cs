@@ -162,7 +162,7 @@ public class LocationManager : MonoBehaviour
 
         float fov = (float) newStation.FieldOfView;
 
-        if ((fov < 0.0001f) || (fov > 179.9999f))
+        if (!float.IsFinite(fov) || (fov > 0 && fov < 0.0001f) || fov > 179.9999f)
         {
             VizardGUISettings.UpdateErrorMessages(
                 $"Location Field Of View must be within 0.0001 to 179.9999 degrees. {newStation}");

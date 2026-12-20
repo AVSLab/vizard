@@ -1387,5 +1387,22 @@ public class SpacecraftTransformTests : PlaybackTestFixture
             if (inRange) Assert.AreEqual(receiver.transform.position, full.antennasInRangeCoords[0]);
         });
     }
+
+    [TestCase(-1)]
+    [TestCase(-180 / System.Math.PI)]
+    [TestCase(0)]
+    public void DefaultStationAngleProducesAPositiveCone(double angle)
+    {
+        WithStation((site, full) =>
+        {
+            Assert.Greater(full.visibleCone.transform.localScale.x, 0);
+            Assert.AreEqual(160, site.GetCurrentLocationSettings().FieldOfView); // [deg]
+            site.ProcessLocationMessage(new VizMessage.Types.Location
+                { StationName = "Site", FieldOfView = 60, Range = 4 }, 1); // [deg], [m]
+            site.ProcessLocationMessage(new VizMessage.Types.Location
+                { StationName = "Site", FieldOfView = angle, Label = "Updated", Range = 4 }, 2);
+            Assert.AreEqual(60, site.GetCurrentLocationSettings().FieldOfView); // [deg]
+        }, angle);
+    }
 }
 #endif

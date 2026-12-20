@@ -35,7 +35,7 @@ public class FullLocationMethods : MonoBehaviour
     public GameObject invisibleCone;
     
 
-    private float FOV = 160;
+    private float FOV = (float)MessageList.DefaultStationFieldOfView; // [deg]
     private float stationRange = -1f;
 
     public List<GameObject> antennaInView = new List<GameObject>();
@@ -108,19 +108,8 @@ public class FullLocationMethods : MonoBehaviour
         }
         
         
-        float fov = (float) myMsg.FieldOfView;
-        float userRange = (float) myMsg.Range;
-        if ((fov < 0.0001) || (fov > 179.9999))
-        {
-            fov = FOV;
-        }
-        
-        if (userRange <= 0)
-        {
-            userRange = -1;
-        }
-        
-        SetFieldOfViewAndVisibleConeSize(fov, userRange, parentBodyRadius);
+        float fov = (float)MessageList.StationFieldOfView(myMsg.FieldOfView, FOV);
+        SetFieldOfViewAndVisibleConeSize(fov, (float)myMsg.Range, parentBodyRadius);
         SetInvisibleColliderConeSize();
 
         ToggleVisibleConeElements(VizardGUISettings.ShowStationCone);
@@ -131,7 +120,8 @@ public class FullLocationMethods : MonoBehaviour
         entireSpacecraftIsTarget = !targetAntennasOnly;
         parentLocation = transform.parent.GetComponent<DrawLocationMarker>();
         SetColor(stationColor);
-        SetFieldOfViewAndVisibleConeSize((float) myMsg.FieldOfView, (float) myMsg.Range, parentBodyRadius);
+        float fov = (float)MessageList.StationFieldOfView(myMsg.FieldOfView);
+        SetFieldOfViewAndVisibleConeSize(fov, (float)myMsg.Range, parentBodyRadius);
         SetInvisibleColliderConeSize();
         
 

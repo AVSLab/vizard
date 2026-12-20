@@ -29,13 +29,13 @@ public static class CameraMessageUtilities{
 	public static readonly int MaxTextureDimension = 8192; //global maximum texture size <- this is probably too big to actually be used.
 	public static readonly int DefaultCameraDepth = 24;
 	
-	// Keep the normal instrument range for ordinary vehicles. At larger scales,
-	// allow room for the projected bodies behind the wall and keep the depth
-	// range within the prefab's 10^7 ratio so the skybox stays behind them.
+	// A viewer focus change can rescale the scene. Keep the sensor near limit
+	// fixed in meters, independently of the configurable depth pass.
 	internal static void SetLocalColorClippingPlanes(Camera camera)
 	{
 		float far = Mathf.Max(1e6f, 4f * (float)MainCameraUtilities.DistanceToProjectionWallUnityUnits); // [Unity units]
-		float near = Mathf.Max(0.1f, 0.001f * (float)CelestialBodyStateUtilities.SpacecraftLocalViewScale); // [Unity units]
+		const float nearMeters = 0.001f; // [m]
+		float near = nearMeters * (float)CelestialBodyStateUtilities.SpacecraftLocalViewScale;
 		if (camera.farClipPlane != far) camera.farClipPlane = far;
 		if (camera.nearClipPlane != near) camera.nearClipPlane = near;
 	}

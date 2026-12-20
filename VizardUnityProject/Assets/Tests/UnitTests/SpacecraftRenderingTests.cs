@@ -712,5 +712,15 @@ public class SpacecraftRenderingTests : PlaybackTestFixture
         }
         finally { projection.RestoreDisplay(); }
     }
+
+    [TestCase(1f)]
+    [TestCase(4f)]
+    [TestCase(2000f)]
+    public void InstrumentColorNearPlaneUsesPhysicalDistance(float scale)
+    {
+        var camera = Instrument(scale);
+        CameraMessageUtilities.SetLocalColorClippingPlanes(camera);
+        Assert.AreEqual(0.001f, camera.nearClipPlane / scale, 1e-7f); // [m]
+    }
 }
 #endif

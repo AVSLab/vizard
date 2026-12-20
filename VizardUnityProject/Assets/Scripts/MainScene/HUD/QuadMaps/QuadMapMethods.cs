@@ -31,6 +31,9 @@ public class QuadMapMethods : MonoBehaviour
     private string parentBodyName;
     private bool parentIsSC;
     private GameObject myLabel;
+    private bool spriteMode;
+    private bool hidden;
+    private bool beforeCreation;
     public MeshFilter mf;
     public GameObject meshObject;
     public GameObject labelLocation;
@@ -53,14 +56,14 @@ public class QuadMapMethods : MonoBehaviour
     void FixedUpdate()
     {
         int currentIndex = MessageList.CurrentIndex;
-        if (currentIndex < firstIndex)
+        bool before = currentIndex < firstIndex;
+        if (beforeCreation != before)
         {
-            meshObject.SetActive(false);
-            if (myLabel != null)
-            {
-                myLabel.SetActive(false);
-            }
-        }else{
+            beforeCreation = before;
+            RefreshVisibility();
+        }
+        if (!before)
+        {
             int correctIndex = firstIndex;
             foreach (int msgIndex in myMessages.Keys)
             {
@@ -120,7 +123,8 @@ public class QuadMapMethods : MonoBehaviour
             InitializeLocationMarker();
             currentAppliedMsgIndex = msgIndex;
             SetLabel(myMapMsg.Label);
-            if (myMapMsg.IsHidden) ApplyQuadMapSettings(myMapMsg);
+            hidden = myMapMsg.IsHidden;
+            RefreshVisibility();
 
             return true;
         }
@@ -135,22 +139,9 @@ public class QuadMapMethods : MonoBehaviour
     }
     private void ApplyQuadMapSettings(VizMessage.Types.QuadMap myMapMsg)
     {
-        if (myMapMsg.IsHidden)
+        hidden = myMapMsg.IsHidden;
+        if (!hidden)
         {
-            meshObject.SetActive(false);
-            if (myLabel != null)
-            {
-                myLabel.SetActive(false);
-            }
-        }
-        else
-        {
-            meshObject.SetActive(true);
-            if (myLabel != null)
-            {
-                myLabel.SetActive(VizardGUISettings.ShowQuadMapLabels);
-            }
-
             if (myMapMsg.ParentBodyName != "")
             {
                 SetParentBody(myMapMsg.ParentBodyName);
@@ -173,7 +164,7 @@ public class QuadMapMethods : MonoBehaviour
                 UpdateLabel(newText);
             }
         }
-
+        RefreshVisibility();
     }
 
     private bool SetParentBody(string bodyName)
@@ -339,11 +330,17 @@ public class QuadMapMethods : MonoBehaviour
     /// <param name="spriteOn">True if attached spacecraft is in sprite mode</param>
     private void ConfigureHUDForSpriteMode(bool spriteOn)
     {
-        meshObject.SetActive(!spriteOn);
-        if (myLabel != null)
-        {
-            myLabel.SetActive(!spriteOn);
-        }
+        spriteMode = spriteOn;
+        RefreshVisibility();
+    }
+
+    private void RefreshVisibility()
+    {
+        bool visible = !beforeCreation && !spriteMode && !hidden;
+        meshObject.SetActive(visible);
+        if (myLabel)
+            myLabel.SetActive(visible && VizardGUISettings.ShowQuadMapLabels &&
+                !string.IsNullOrEmpty(myLabel.GetComponent<TextMeshProUGUI>().text));
     }
 
     private bool CheckLabelLocationVisibleInCamera()

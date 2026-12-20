@@ -792,5 +792,69 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         Assert.IsFalse(Bodies.LocationsDictionary.ContainsKey("Simulator"));
         Assert.AreSame(viewer, Bodies.LocationsDictionary["Viewer"].gameObject);
     }
+
+    [TestCase("control")]
+    [TestCase("rewind")]
+    [TestCase("sprite")]
+    public void StationVisibilityFollowsHistoryAndSpriteMode(string action)
+    {
+        var canvas = new GameObject("Canvas", typeof(RectTransform));
+        canvas.transform.SetParent(root.transform, false);
+        Settings.GUICanvas = LabelMaker.allLabelsHolder = canvas;
+        LabelMaker.labelHolders = new List<GameObject>();
+        var frame = MessageList.CurrentMessage.Clone();
+        frame.CurrentTime.FrameNumber = 2;
+        var station = new VizMessage.Types.Location {
+            StationName = "A", ParentBodyName = "chief", RGPP = { 1, 2, 3 },           GHatP = { 1, 0, 0 },
+            FieldOfView = 50,  MarkerScale = 1,          IsHidden = action == "sprite"
+        };
+        frame.Locations.Add(station);
+        MessageList.AddLiveMessage(frame);
+        MessageList.SetNextIndex(1);
+        var location = root.AddComponent<LocationManager>();
+        var obj = location.AddLocation(station, 1, false);
+        var marker = obj.transform.GetChild(0).gameObject;
+        var draw = obj.GetComponent<DrawLocationMarker>();
+        Assert.AreEqual(!station.IsHidden, marker.activeSelf, "Initial state");
+        if (action == "rewind")
+        {
+            MessageList.SetNextIndex(0);
+            draw.SendMessage("FixedUpdate");
+            Assert.IsFalse(marker.activeSelf);
+            MessageList.SetNextIndex(1);
+            draw.ProcessLocationMessage(station, 1);
+        }
+        if (action == "sprite")
+        {
+            obj.SendMessage("ConfigureHUDForSpriteMode", true);
+            obj.SendMessage("ConfigureHUDForSpriteMode", false);
+        }
+        draw.SendMessage("FixedUpdate");
+        Assert.AreEqual(!station.IsHidden, marker.activeSelf, "After transition");
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void HiddenMapSurvivesSpriteTransitions(bool sprite)
+    {
+        var canvas = new GameObject("Canvas", typeof(RectTransform));
+        canvas.transform.SetParent(root.transform, false);
+        Settings.GUICanvas = LabelMaker.allLabelsHolder = canvas;
+        LabelMaker.labelHolders = new List<GameObject>();
+        var map = new VizMessage.Types.QuadMap { ID = 7, ParentBodyName = "chief",
+                                                 Vertices = { 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0 },
+                                                 Color = { 255, 0, 0, 255 }, IsHidden = true };
+        var obj = Object.Instantiate(Resources.Load<GameObject>("Prefabs/QuadMap"), root.transform);
+        var draw = obj.GetComponent<QuadMapMethods>();
+        Assert.IsTrue(draw.InitializeQuadMap(map, 0));
+        Assert.IsFalse(draw.meshObject.activeSelf);
+        if (sprite)
+        {
+            obj.SendMessage("ConfigureHUDForSpriteMode", true);
+            obj.SendMessage("ConfigureHUDForSpriteMode", false);
+        }
+        draw.SendMessage("FixedUpdate");
+        Assert.IsFalse(draw.meshObject.activeSelf);
+    }
 }
 #endif

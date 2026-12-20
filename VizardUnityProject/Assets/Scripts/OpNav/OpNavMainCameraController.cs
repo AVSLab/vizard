@@ -115,7 +115,11 @@ public class OpNavMainCameraController : MonoBehaviour
         //Apply the instrument camera configuration to the main camera
         if (thisConfigMessage != null)
         {
-            skyboxSetter.ApplyUserSkyboxSettings(thisConfigMessage.Skybox);
+            // All instruments share one headless camera. Resolve the scene default
+            // every time so an empty setting never inherits another camera's choice.
+            string sky = thisConfigMessage.Skybox;
+            if (sky.Length == 0) sky = MessageList.FirstMessage.Settings?.Skybox;
+            skyboxSetter.ApplyUserSkyboxSettings(string.IsNullOrEmpty(sky) ? "NASA_SVS" : sky);
 
             //Set the camera field of view to what was requested
             fieldOfView = (float) thisConfigMessage.FieldOfView;

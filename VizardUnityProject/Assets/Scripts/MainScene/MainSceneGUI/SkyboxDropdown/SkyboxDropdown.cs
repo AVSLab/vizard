@@ -90,8 +90,7 @@ public class SkyboxDropdown : MonoBehaviour {
 	private void UseResourcesSkyboxTexture(string location)
 	{
 		Debug.Log("Trying to load " + location);
-		Material newMaterial =
-			Instantiate(Resources.Load(location) as Material);
+		var newMaterial = Resources.Load<Material>(location);
 
 		VizardGUISettings.SkyboxIsTexture = true;
 		foreach (Camera currentCamera in Camera.allCameras){
@@ -99,7 +98,7 @@ public class SkyboxDropdown : MonoBehaviour {
 			currentCamera.GetComponent<Skybox> ().material = newMaterial;
 		}
 
-		VizardGUISettings.CurrentSkybox = name;
+		VizardGUISettings.CurrentSkybox = skyboxNames[1];
 
 		ReleaseHandle();
 	}
@@ -111,8 +110,9 @@ public class SkyboxDropdown : MonoBehaviour {
 
 	}
 
-	private static void SkyboxHandleLoaded(AsyncOperationHandle<Material> operation)
+	private void SkyboxHandleLoaded(AsyncOperationHandle<Material> operation)
 	{
+		if (!skyboxHandle.IsValid() || !operation.Equals(skyboxHandle)) return;
 		if (operation.Status == AsyncOperationStatus.Succeeded)
 		{
 			foreach (Camera currentCamera in Camera.allCameras)
@@ -196,7 +196,8 @@ public class SkyboxDropdown : MonoBehaviour {
 			}
 			else
 			{
-				UseImportedSkyboxTexture(skyboxSetting);
+				if (UseImportedSkyboxTexture(skyboxSetting))
+					skyboxDropdown.SetValueWithoutNotify(skyboxNames.IndexOf(Path.GetFileName(skyboxSetting)));
 			}
 		}
 		dropdownTitle.text = "Skybox";
@@ -217,7 +218,9 @@ public class SkyboxDropdown : MonoBehaviour {
 	{
 		if (skyboxHandle.IsValid())
 		{
+			skyboxHandle.Completed -= SkyboxHandleLoaded;
 			Addressables.Release(skyboxHandle);
+			skyboxHandle = default;
 		}
 	}
 	private void OnDestroy()

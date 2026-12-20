@@ -119,6 +119,11 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
         controller = camera.gameObject.AddComponent<OpNavMainCameraController>();
         controller.SetWorldCenterObject_NoDisplayMode();
         controller.skyboxSetter = root.AddComponent<SkyboxDropdown>();
+        var dropdown = new GameObject("Background", typeof(RectTransform));
+        dropdown.transform.SetParent(root.transform);
+        var selection = controller.skyboxSetter.skyboxDropdown = dropdown.AddComponent<TMP_Dropdown>();
+        selection.AddOptions(new System.Collections.Generic.List<string> { "Skybox", "NASA", "ESO", "Black" });
+        selection.SetValueWithoutNotify(1);
         var title = new GameObject("Skybox title", typeof(RectTransform));
         title.transform.SetParent(root.transform);
         controller.skyboxSetter.dropdownTitle = title.AddComponent<TextMeshProUGUI>();
@@ -403,6 +408,23 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
         MessageList.CurrentIndex = 4;
         AssertImage(1, Color.green, 64, 32);
         AssertImage(3, Color.red, 16, 12);
+    }
+
+    [TestCase("")]
+    [TestCase("NASA_SVS")]
+    public void OpNavRestoresDefaultBackgroundAfterAnotherInstrumentRequestsBlack(string stars)
+    {
+        CreateCamera();
+        var configs = MessageList.CurrentMessage.Cameras;
+        configs[0].Skybox = stars;
+        configs[1].Skybox = "black";
+        var selection = controller.skyboxSetter.skyboxDropdown;
+        controller.ConfigureMainCameraToInstrumentCamera(1);
+        Assert.AreEqual(1, selection.value);
+        controller.ConfigureMainCameraToInstrumentCamera(3);
+        Assert.AreEqual(3, selection.value);
+        controller.ConfigureMainCameraToInstrumentCamera(1);
+        Assert.AreEqual(1, selection.value);
     }
 }
 #endif

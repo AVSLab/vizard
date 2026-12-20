@@ -332,9 +332,45 @@ public static class MessageList
 
     private static readonly OverlayState evictedOverlays = new();
 
+    // The active playback buffer can start after the last processed sample.
+    // Read only the indexed overlay commands in that gap, with one file handle
+    // per seek. Keep the original indices so rewinding reproduces their timing.
+    internal static void ReplayOverlays(int first, int last, Action<VizMessage, int> apply)
+    {
+        if (first > last) return;
+        if (!DataManager.IsLiveSim && filepath != null && first < FirstMessageIndexOfPlottedMessages)
+        {
+            int end = Math.Min(last, FirstMessageIndexOfPlottedMessages - 1);
+            int lo = 0, hi = overlayOffsets.Count;
+            while (lo < hi)
+            {
+                int mid = lo + (hi - lo) / 2;
+                if (overlayOffsets[mid].index < first) lo = mid + 1;
+                else hi = mid;
+            }
+            if (lo < overlayOffsets.Count && overlayOffsets[lo].index <= end)
+            {
+                using var input = File.OpenRead(filepath);
+                for (; lo < overlayOffsets.Count && overlayOffsets[lo].index <= end; lo++)
+                {
+                    var entry = overlayOffsets[lo];
+                    input.Position = entry.offset;
+                    apply(VizMessage.Parser.ParseDelimitedFrom(input), entry.index);
+                }
+            }
+            first = end + 1;
+        }
+        for (int index = first; index <= last; index++)
+        {
+            var sample = ReadOverlaySample(ref index, last);
+            if (sample != null) apply(sample, index);
+            else index = SkipMissingSample(index);
+        }
+    }
+
     // Each consumer owns its cursor. Fold a missed prefix into one update,
     // then let the consumer process every still-resident sample in order.
-    internal static VizMessage ReadOverlaySample(ref int index, int last)
+    private static VizMessage ReadOverlaySample(ref int index, int last)
     {
         if (!RollingHeadless) return GetMessageAtIndex(index);
         lock (liveHistoryLock)

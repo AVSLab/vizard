@@ -1632,5 +1632,49 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
             Object.DestroyImmediate(obj);
         }
     }
+
+    [TestCase(1)]
+    [TestCase(10000000)]
+    public void ForwardSeekReadsInterveningMapAndStationCommands(long bytes)
+    {
+        string path = System.IO.Path.GetTempFileName();
+        bool live = DataManager.IsLiveSim;
+        try
+        {
+            DataManager.IsLiveSim = false;
+            using (var output = System.IO.File.Create(path))
+            {
+                for (int i = 0; i <= 100; i++)
+                {
+                    var frame = Frame();
+                    frame.CurrentTime.FrameNumber = i + 1;
+                    if (i != 0) frame.Settings = null;
+                    if (i == 30) frame.QuadMaps.Add(new Types.QuadMap { ID = 11 });
+                    if (i == 45) frame.Locations.Add(new Types.Location { StationName = "Station" });
+                    frame.WriteDelimitedTo(output);
+                }
+            }
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(path, bytes));
+            MessageList.SetNextIndex(90, true);
+            if (MessageList.DesiredNextIndex != -1) MessageList.SetNextIndex(90, true);
+            int maps = 0, stations = 0;
+            MessageList.ReplayOverlays(1, 90, (sample, index) =>
+            {
+                if (sample.QuadMaps.Count != 0) Assert.AreEqual(30, index);
+                if (sample.Locations.Count != 0) Assert.AreEqual(45, index);
+                maps += sample.QuadMaps.Count;
+                stations += sample.Locations.Count;
+            });
+            Assert.AreEqual(1, maps);
+            Assert.AreEqual(1, stations);
+            Assert.AreEqual(90, MessageList.CurrentIndex);
+            Assert.AreEqual(91, MessageList.CurrentMessage.CurrentTime.FrameNumber);
+        }
+        finally
+        {
+            DataManager.IsLiveSim = live;
+            System.IO.File.Delete(path);
+        }
+    }
 }
 #endif

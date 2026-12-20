@@ -25,6 +25,7 @@ using VizProtobufferMessage;
 /// </summary>
 public class LocationManager : MonoBehaviour
 {
+    private System.Action<VizMessage, int> processSample;
     private int activeRun;
     private int lastProcessedIndex = -1;
     private bool firstUpdate = true;
@@ -74,12 +75,8 @@ public class LocationManager : MonoBehaviour
         }
 
         if (lastProcessedIndex == MessageList.CurrentIndex) return;
-        for (int index = lastProcessedIndex + 1; index <= MessageList.CurrentIndex; index++)
-        {
-            var sample = MessageList.ReadOverlaySample(ref index, MessageList.CurrentIndex);
-            if (sample != null) ProcessLocations(sample, index);
-            else index = MessageList.SkipMissingSample(index);
-        }
+        MessageList.ReplayOverlays(lastProcessedIndex + 1, MessageList.CurrentIndex,
+            processSample ??= ProcessLocations);
         lastProcessedIndex = MessageList.CurrentIndex;
     }
 

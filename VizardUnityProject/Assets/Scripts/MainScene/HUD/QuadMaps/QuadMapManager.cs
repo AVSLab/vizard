@@ -26,6 +26,7 @@ using VizProtobufferMessage;
 public class QuadMapManager : MonoBehaviour
 {
     private Dictionary<int, QuadMapMethods> allQuadMaps = new Dictionary<int, QuadMapMethods>();
+    private System.Action<VizMessage, int> processSample;
     private int activeRun;
     private int lastProcessedIndex=-1;
     private MessageLoggingPanelMethods msgPanel;
@@ -66,12 +67,8 @@ public class QuadMapManager : MonoBehaviour
             lastProcessedIndex = run - 1;
         }
         if (lastProcessedIndex == MessageList.CurrentIndex) return;
-        for (int index = lastProcessedIndex + 1; index <= MessageList.CurrentIndex; index++)
-        {
-            var sample = MessageList.ReadOverlaySample(ref index, MessageList.CurrentIndex);
-            if (sample != null) ProcessQuadMaps(sample, index);
-            else index = MessageList.SkipMissingSample(index);
-        }
+        MessageList.ReplayOverlays(lastProcessedIndex + 1, MessageList.CurrentIndex,
+            processSample ??= ProcessQuadMaps);
         lastProcessedIndex = MessageList.CurrentIndex;
     }
 

@@ -538,6 +538,65 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         Assert.AreEqual(5e9, warning.DurationOfDisplay);
     }
 
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(25)]
+    public void TrimIgnoresRejectedDialogReplacement(int followingFrames)
+    {
+        var old = (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit);
+        try
+        {
+            Advance("Accepted");
+            var invalid = Dialog("Duplicate");
+            invalid.UserOptions.Add("Acknowledge");
+            var frame = Frame();
+            frame.VizEventDialogs.Add(invalid);
+            MessageList.AddLiveMessage(frame);
+            MessageList.SetNextIndex(2);
+            manager.SendMessage("Update");
+            SinglePanel("Accepted");
+
+            // Cover the command on the cut, before the cut and outside the rolling window.
+            if (followingFrames > 20)
+            {
+                DataManager.InNoDisplayMode = true;
+                DataManager.SaveMsgFileOnQuit = false;
+            }
+            for (int i = 0; i < followingFrames; i++) MessageList.AddLiveMessage(Frame());
+            if (followingFrames > 20) Assert.Greater(MessageList.FirstMessageIndexOfPlottedMessages, 2);
+            int cut = MessageList.TimestepsTotal - 1;
+            var commands = MessageList.MessageForRecording(cut, cut).VizEventDialogs;
+            Assert.AreEqual(1, commands.Count);
+            Assert.AreEqual("Accepted", commands[0].DisplayString);
+            Assert.AreEqual("Duplicate", frame.VizEventDialogs[0].DisplayString);
+        }
+        finally { (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit) = old; }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TrimFiltersInvalidOptionsWithoutDroppingValidCommands(bool close)
+    {
+        Advance("First");
+        var invalid = Dialog("Invalid");
+        invalid.UserOptions.Add("Acknowledge");
+        var valid = Dialog("Next");
+        if (close)
+        {
+            valid.DurationOfDisplay = -1; // Explicit close ignores option labels.
+            valid.UserOptions.Add("Acknowledge");
+        }
+        var frame = Frame();
+        frame.VizEventDialogs.Add(invalid);
+        frame.VizEventDialogs.Add(valid);
+        frame.VizEventDialogs.Add(invalid);
+        MessageList.AddLiveMessage(frame);
+        var commands = MessageList.MessageForRecording(2, 2).VizEventDialogs;
+        Assert.AreEqual(1, commands.Count);
+        Assert.AreEqual(valid, commands[0]);
+        Assert.AreEqual(3, frame.VizEventDialogs.Count);
+    }
+
     [Test]
     public void TrimKeepsOnlyCurrentRunAndHonorsCommandsAtTheCut()
     {
@@ -856,6 +915,38 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         panel.SendMessage("Update");
         Assert.AreEqual(remaining, manager.CurrentEventDialogs.Count);
         Assert.AreEqual(remaining, MessageList.MessageForRecording(2, 2).VizEventDialogs.Count);
+    }
+
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    [TestCase(true, true)]
+    public void DuplicateChoicesDoNotReplaceValidControlsOrBlockLaterCommands(bool existing, bool trainer)
+    {
+        void SendDialog(VizEventDialog command)
+        {
+            if (trainer)
+                Advance(sync: new VizBroadcastSyncSettings { ForceTrainerSettings = true,
+                                                              CurrentEventDialogs = { command } });
+            else
+            {
+                var frame = Frame();
+                frame.VizEventDialogs.Add(command);
+                MessageList.AddLiveMessage(frame);
+                MessageList.SetNextIndex(MessageList.TimestepsTotal - 1);
+                manager.SendMessage("Update");
+            }
+        }
+
+        if (existing) SendDialog(Dialog("Current"));
+        var bad = Dialog("Invalid");
+        bad.UserOptions.Add("Acknowledge");
+        SendDialog(bad);
+        if (existing) SinglePanel("Current");
+        else Assert.IsEmpty(manager.CurrentEventDialogs);
+        SendDialog(Dialog("Recovered"));
+        SinglePanel("Recovered");
+        Assert.IsEmpty(manager.CurrentReplies);
     }
 }
 #endif

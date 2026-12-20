@@ -142,10 +142,31 @@ public class EventDialogManager : MonoBehaviour
         lastProcessedIndex = System.Math.Max(lastProcessedIndex, MessageList.CurrentIndex);
     }
 
+    internal static bool HasUniqueOptions(VizEventDialog dialog)
+    {
+        // Replies carry text, so two buttons with the same label cannot be
+        // distinguished. Validate before touching the panel or its snapshot.
+        if (dialog.DurationOfDisplay == -1) return true;
+        var options = dialog.UserOptions;
+        for (int i = 1; i < options.Count; ++i)
+            for (int j = 0; j < i; ++j)
+                if (options[i] == options[j]) return false;
+        return true;
+    }
+
+    private static bool ValidateOptions(VizEventDialog dialog)
+    {
+        if (HasUniqueOptions(dialog)) return true;
+        VizardGUISettings.UpdateErrorMessages(
+            $"Ignoring dialog {dialog.EventHandlerID} because option labels must be unique.");
+        return false;
+    }
+
     private void ProcessEventDialogs(VizMessage currentMessage)
     {
         foreach (VizEventDialog dialog in currentMessage.VizEventDialogs)
         {
+            if (!ValidateOptions(dialog)) continue;
             if (existingPanels.ContainsKey(dialog.EventHandlerID))
             {
                 UpdatePanel(existingPanels[dialog.EventHandlerID], dialog, currentMessage.CurrentTime.SimTimeElapsed);
@@ -174,7 +195,12 @@ public class EventDialogManager : MonoBehaviour
             var previous = CurrentEventDialogs;
             CurrentEventDialogs = new Dictionary<string, VizEventDialog>();
             foreach (var dialog in syncSettings.CurrentEventDialogs)
-                if (dialog.DurationOfDisplay != -1) CurrentEventDialogs[dialog.EventHandlerID] = dialog.Clone();
+            {
+                if (dialog.DurationOfDisplay == -1) continue;
+                string id = dialog.EventHandlerID;
+                if (ValidateOptions(dialog)) CurrentEventDialogs[id] = dialog.Clone();
+                else if (previous.TryGetValue(id, out var valid)) CurrentEventDialogs[id] = valid;
+            }
 
             // The snapshot is authoritative even after every transient close
             // reply has been lost. Retire missing panels without echoing input.

@@ -1205,17 +1205,17 @@ public static class MessageList
             foreach (string id in expiredDialogIds) evictedDialogs.Remove(id);
             expiredDialogIds.Clear();
         }
-        RememberDialogs(evictedDialogs, sample);
-        foreach (var command in sample.VizEventDialogs)
-            if (command.UseSimElapsedTimeForDuration && command.DurationOfDisplay > 0)
-                nextDialogExpiry = Math.Min(nextDialogExpiry, now + command.DurationOfDisplay);
+        RememberDialogs(evictedDialogs, sample, trackExpiry: true);
     }
 
     private static void RememberDialogs(Dictionary<string, (double time, VizEventDialog command)> state,
-        VizMessage sample)
+        VizMessage sample, bool trackExpiry = false)
     {
         foreach (var command in sample.VizEventDialogs)
         {
+            if (!EventDialogManager.HasUniqueOptions(command)) continue;
+            if (trackExpiry && command.UseSimElapsedTimeForDuration && command.DurationOfDisplay > 0)
+                nextDialogExpiry = Math.Min(nextDialogExpiry, sample.CurrentTime.SimTimeElapsed + command.DurationOfDisplay);
             if (command.DurationOfDisplay == -1) state.Remove(command.EventHandlerID);
             else state[command.EventHandlerID] = (sample.CurrentTime.SimTimeElapsed, command);
         }
@@ -1239,8 +1239,18 @@ public static class MessageList
             for (int i = start; i < index; i++) RememberDialogs(state, messages[i]);
         }
 
-        // Commands on the cut itself supersede earlier uses of the same ID.
-        foreach (var command in source.VizEventDialogs) state.Remove(command.EventHandlerID);
+        // Only accepted commands supersede a previous dialog. Filter the copy
+        // backwards to preserve command order and leave the source unchanged.
+        for (int i = source.VizEventDialogs.Count - 1; i >= 0; --i)
+        {
+            var command = source.VizEventDialogs[i];
+            if (EventDialogManager.HasUniqueOptions(command)) state.Remove(command.EventHandlerID);
+            else
+            {
+                if (ReferenceEquals(output, source)) output = source.Clone();
+                output.VizEventDialogs.RemoveAt(i);
+            }
+        }
         foreach (var entry in state.Values)
         {
             var command = entry.command;

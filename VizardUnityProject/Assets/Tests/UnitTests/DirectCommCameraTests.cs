@@ -266,5 +266,27 @@ public class DirectCommCameraTests : PlaybackTestFixture
         Assert.IsTrue(reply.Wait(2000));
         Assert.AreEqual(3, reply.Result[1].MessageSize);
     }
+
+    [Test]
+    public void DirectCommWaitsUntilTheSkyboxCallbackAppliesTheMaterial()
+    {
+        var material = Resources.Load<Material>("Materials/Skyboxes/NASA_SVS_StarMap");
+        var handle = UnityEngine.AddressableAssets.Addressables.ResourceManager
+            .CreateCompletedOperation(material, null);
+        const System.Reflection.BindingFlags flags =
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        typeof(InstrumentCameraMethods).GetField("skyboxHandle", flags).SetValue(instrument, handle);
+        Request();
+        controller.SendMessage("FixedUpdate");
+        RenderStep();
+        Assert.IsTrue(AtomicImageBuffer.IsRequestPending, "The old skybox was captured.");
+        typeof(InstrumentCameraMethods).GetMethod("SkyboxHandleLoaded", flags)
+            .Invoke(instrument, new object[] { handle });
+        controller.SendMessage("FixedUpdate");
+        RenderStep();
+        Assert.IsTrue(reply.Wait(2000));
+        Assert.AreEqual(2, reply.Result.FrameCount);
+        Assert.AreSame(material, instrument.myCamera.GetComponent<Skybox>().material);
+    }
 }
 #endif

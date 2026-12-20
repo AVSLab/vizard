@@ -108,7 +108,7 @@ public class OpNavMainCameraController : MonoBehaviour
     /// for the camera requested by cameraID in the AtomicImageBuffer image request
     /// </summary>
     /// <param name="instCameraID">camera ID of instrument camera for requested image</param>
-    internal void ConfigureMainCameraToInstrumentCamera(long instCameraID)
+    internal bool ConfigureMainCameraToInstrumentCamera(long instCameraID)
     {
         //Get the VizMessage.CameraConfig message for the requested instrument camera
         VizMessage.Types.CameraConfig thisConfigMessage = CameraMessageUtilities.GetCameraSetup(instCameraID);
@@ -120,6 +120,8 @@ public class OpNavMainCameraController : MonoBehaviour
             string sky = thisConfigMessage.Skybox;
             if (sky.Length == 0) sky = MessageList.FirstMessage.Settings?.Skybox;
             skyboxSetter.ApplyUserSkyboxSettings(string.IsNullOrEmpty(sky) ? "NASA_SVS" : sky);
+
+            if (thisConfigMessage.RenderMode != 1 && !skyboxSetter.SkyboxReady) return false;
 
             //Set the camera field of view to what was requested
             fieldOfView = (float) thisConfigMessage.FieldOfView;
@@ -252,6 +254,7 @@ public class OpNavMainCameraController : MonoBehaviour
 
         // Create a render texture of the desired dimensions
         InitializeOpNavCameraTexture();
+        return true;
     }
 
     /// <summary>

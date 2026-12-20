@@ -49,6 +49,9 @@ public class InstrumentCameraMethods : MonoBehaviour {
 	private readonly int minTextureDimension = 1;
 	
 	private AsyncOperationHandle<Material> skyboxHandle;
+	private bool skyboxApplied;
+	// A completed handle can still be waiting for its main-thread callback.
+	internal bool SkyboxReady => takeDepthImage || !skyboxHandle.IsValid() || skyboxApplied;
 	private string skyboxSetting;
 	private Material importedSkybox;
 	private Texture2D importedTexture;
@@ -309,6 +312,7 @@ public class InstrumentCameraMethods : MonoBehaviour {
 			myCamera.GetComponent<Skybox>().material = operation.Result;
 		else
 			Debug.LogWarning("Failed to load the instrument skybox. Using the NASA star map.");
+		skyboxApplied = true;
 	}
 
 	private void ReleaseSkybox()
@@ -318,6 +322,7 @@ public class InstrumentCameraMethods : MonoBehaviour {
 			skyboxHandle.Completed -= SkyboxHandleLoaded;
 			Addressables.Release(skyboxHandle);
 			skyboxHandle = default;
+			skyboxApplied = false;
 		}
 		if (importedSkybox) Destroy(importedSkybox);
 		if (importedTexture) Destroy(importedTexture);

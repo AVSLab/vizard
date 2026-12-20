@@ -324,6 +324,7 @@ public class DirectCommunicationController : MonoBehaviour
             {
                 if (!camera || !camera.TryGetComponent<InstrumentCameraMethods>(out var instrument) ||
                     !instrument.isActiveAndEnabled || instrument.cameraID != preparedRequest.CameraID) continue;
+                if (!instrument.SkyboxReady) return;
                 preparedRequest.Complete(instrument.CaptureImageFromOutputTexture(false));
                 return;
             }

@@ -426,5 +426,26 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
         controller.ConfigureMainCameraToInstrumentCamera(1);
         Assert.AreEqual(1, selection.value);
     }
+
+    [Test]
+    public void OpNavDefersExposureUntilTheSelectedSkyboxIsApplied()
+    {
+        CreateCamera();
+        MessageList.CurrentMessage.Cameras[0].Skybox = "ESO";
+        var setter = controller.skyboxSetter;
+        setter.skyboxDropdown.SetValueWithoutNotify(2);
+        var material = Resources.Load<Material>("Materials/Skyboxes/NASA_SVS_StarMap");
+        var handle = UnityEngine.AddressableAssets.Addressables.ResourceManager
+            .CreateCompletedOperation(material, null);
+        const System.Reflection.BindingFlags flags =
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        typeof(SkyboxDropdown).GetField("skyboxHandle", flags).SetValue(setter, handle);
+        camera.fieldOfView = 70; // [deg]
+        controller.ConfigureMainCameraToInstrumentCamera(1);
+        Assert.AreEqual(70, camera.fieldOfView, "The previous background is still active.");
+        typeof(SkyboxDropdown).GetMethod("SkyboxHandleLoaded", flags).Invoke(setter, new object[] { handle });
+        controller.ConfigureMainCameraToInstrumentCamera(1);
+        Assert.AreEqual(55, camera.fieldOfView);
+    }
 }
 #endif

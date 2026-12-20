@@ -193,7 +193,7 @@ public class ScenarioSceneManager : MonoBehaviour
 		{
 			string spacecraftName = CameraMessageUtilities.GetCameraParentName(request.CameraID);
 			opNavCameraController.SetSpacecraftAsWorldCenterTarget_NoDisplayMode(spacecraftName);
-			opNavCameraController.ConfigureMainCameraToInstrumentCamera(request.CameraID);
+			if (!opNavCameraController.ConfigureMainCameraToInstrumentCamera(request.CameraID)) return;
 			celestialBodyFactory.UpdateCelestialBodies();
 			spacecraftFactory.UpdateAllSpacecraft();
 			request.Complete(opNavCameraController.CaptureScreenshot(request.CameraID));

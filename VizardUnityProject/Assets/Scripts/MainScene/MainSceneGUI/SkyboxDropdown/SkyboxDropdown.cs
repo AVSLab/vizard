@@ -40,6 +40,9 @@ public class SkyboxDropdown : MonoBehaviour {
 		{"Black", "solid"}
 	};
 	private AsyncOperationHandle<Material> skyboxHandle;
+	private bool skyboxApplied;
+	// A completed handle can still be waiting for its main-thread callback.
+	internal bool SkyboxReady => !skyboxHandle.IsValid() || skyboxApplied;
 
 	void Start(){
 		
@@ -104,6 +107,7 @@ public class SkyboxDropdown : MonoBehaviour {
 	}
 	
 	private void UseAddressableSkyboxTexture(string address){
+		ReleaseHandle();
 		VizardGUISettings.SkyboxIsTexture = true;
 		skyboxHandle = Addressables.LoadAssetAsync<Material>(address);
 		skyboxHandle.Completed += SkyboxHandleLoaded;
@@ -113,19 +117,23 @@ public class SkyboxDropdown : MonoBehaviour {
 	private void SkyboxHandleLoaded(AsyncOperationHandle<Material> operation)
 	{
 		if (!skyboxHandle.IsValid() || !operation.Equals(skyboxHandle)) return;
-		if (operation.Status == AsyncOperationStatus.Succeeded)
+		var material = operation.Status == AsyncOperationStatus.Succeeded ? operation.Result : null;
+		if (!material)
 		{
-			foreach (Camera currentCamera in Camera.allCameras)
-			{
-				currentCamera.clearFlags = CameraClearFlags.Skybox;
-				currentCamera.GetComponent<Skybox>().material = Instantiate(operation.Result);
-			}
+			Debug.LogWarning("Failed to load the ESO skybox. Using the NASA star map.");
+			material = Resources.Load<Material>("Materials/Skyboxes/NASA_SVS_StarMap");
 		}
-		else
+		foreach (Camera currentCamera in Camera.allCameras)
 		{
-			Debug.Log($"Asset for skybox material failed to load.");
+			if (!currentCamera.TryGetComponent<Skybox>(out var sky)) continue;
+			if (currentCamera.TryGetComponent<InstrumentCameraMethods>(out var instrument)
+			    && instrument.usingCustomSkyboxForCamera) continue;
+			currentCamera.clearFlags = CameraClearFlags.Skybox;
+			sky.material = material;
 		}
+		skyboxApplied = true;
 	}
+
 	private void ChangeCameraBackgroundToSolidColor(Color newColor){
 		VizardGUISettings.SkyboxIsTexture = false;
 		VizardGUISettings.SkyboxColor = newColor;
@@ -221,6 +229,7 @@ public class SkyboxDropdown : MonoBehaviour {
 			skyboxHandle.Completed -= SkyboxHandleLoaded;
 			Addressables.Release(skyboxHandle);
 			skyboxHandle = default;
+			skyboxApplied = false;
 		}
 	}
 	private void OnDestroy()

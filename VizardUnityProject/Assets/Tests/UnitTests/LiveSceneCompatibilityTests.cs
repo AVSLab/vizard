@@ -1152,5 +1152,26 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         Assert.AreEqual(4, last.Spacecraft[0].GenericSensors[0].Position[0]);
         Assert.AreEqual(1, last.Spacecraft[0].GenericSensors[0].ActivityStatus);
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void LateBroadcastRestoresDevicesAndAcceptsRepeatedSetup(bool repeat)
+    {
+        MessageList.SettingsMessageReceived = false;
+        Broadcast(DeviceTelemetry());
+        var setup = DeviceSetup();
+        setup.CurrentTime.FrameNumber = 2;
+        Broadcast(setup);
+        Assert.IsTrue(MessageList.SettingsMessageReceived);
+        if (repeat)
+        {
+            setup.CurrentTime.FrameNumber = 3;
+            Broadcast(setup);
+            Assert.AreEqual(3, MessageList.TimestepsTotal);
+        }
+        CheckDeviceSnapshot(MessageList.FirstMessage.Spacecraft[0]);
+        CheckDeviceSnapshot(MessageList.MessageForRecording(0, 0).Spacecraft[0]);
+        Assert.IsEmpty(MessageList.GetMessageAtIndex(0).Spacecraft[0].GenericSensors[0].NormalVector);
+    }
 }
 #endif

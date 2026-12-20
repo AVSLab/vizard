@@ -908,6 +908,7 @@ public static class MessageList
                 if (firstMessage.Settings == null)
                 {
                     RestoreBodyMetadata(firstMessage, vizMessage);
+                    RestoreDeviceSetup(firstMessage, vizMessage);
                     firstMessage.Epoch ??= vizMessage.Epoch;
                     if (vizMessage.Epoch != null) epochHistory.FillInitialGap(vizMessage.Epoch);
                     foreach (var camera in vizMessage.Cameras)

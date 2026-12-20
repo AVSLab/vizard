@@ -248,7 +248,7 @@ public static class MessageList
             return changes[lo].value;
         }
 
-        public void Compress(int numerator, int denominator)
+        public void Compress(int[] retainedBefore)
         {
             // A discarded change takes effect on the next retained sample.
             // This also covers a pinned last exposure and a pending next append.
@@ -256,7 +256,7 @@ public static class MessageList
             for (int i = 0; i < changes.Count; i++)
             {
                 var (index, value) = changes[i];
-                int mapped = index / denominator * numerator + Math.Min(index % denominator, numerator);
+                int mapped = retainedBefore[index];
                 if (written > 0 && changes[written - 1].index == mapped) written--;
                 changes[written++] = (mapped, value);
             }
@@ -283,6 +283,15 @@ public static class MessageList
     // Publish a sorted snapshot only on a restart. Most sessions have no breaks.
     private static volatile int[] runStarts = Array.Empty<int>();
     private static VizMessage.Types.TimeStamp previousTime;
+
+    internal static int LatestRunStart
+    {
+        get
+        {
+            var starts = runStarts;
+            return starts.Length == 0 ? 0 : starts[starts.Length - 1];
+        }
+    }
 
     internal static bool IsRunStart(int index)
     {
@@ -988,25 +997,34 @@ public static class MessageList
             // A two-way client may request an image of the latest acknowledged frame
             // at any time before its next update, including just after compression.
             int pinned = PreserveCameraSample ? count - 1 : -1;
+            // A dropped index maps to the next retained frame. Map the end as well
+            // so a pending settings change or dialog cursor survives another compression.
+            var retainedBefore = new int[count + 1];
+            var dialogs = VizInputUtilities.eventDialogManager;
+            int unread = dialogs ? Math.Min(count, dialogs.NextUnreadIndex) : count;
             int selected = 0;
             for (int i = 0; i < count; i++)
             {
-                if (i != pinned && i % denominator >= numerator) continue;
+                retainedBefore[i] = retained;
+                if (i != pinned && i % denominator >= numerator &&
+                    (i < unread || messages[i].VizEventDialogs.Count == 0)) continue;
                 if (i <= CurrentIndex) selected = retained;
                 if (retained != i) messages[retained] = messages[i];
                 retained++;
             }
+            retainedBefore[count] = retained;
+            if (dialogs) dialogs.RemapAfterCompression(retainedBefore[unread]);
             for (int i = retained; i < count; i++) messages.TryRemove(i, out _);
 
             if (runStarts.Length > 0)
             {
                 // If the first frame was discarded, split at the next surviving sample.
-                runStarts = runStarts.Select(i => i / denominator * numerator + Math.Min(i % denominator, numerator))
+                runStarts = runStarts.Select(i => retainedBefore[i])
                     .Distinct().ToArray();
             }
-            sceneHistory.Compress(numerator, denominator);
-            epochHistory.Compress(numerator, denominator);
-            foreach (var history in cameraHistory.Values) history.Compress(numerator, denominator);
+            sceneHistory.Compress(retainedBefore);
+            epochHistory.Compress(retainedBefore);
+            foreach (var history in cameraHistory.Values) history.Compress(retainedBefore);
 
             // Stay on the selected sample, or the preceding retained sample if it was removed.
             CurrentIndex = selected;

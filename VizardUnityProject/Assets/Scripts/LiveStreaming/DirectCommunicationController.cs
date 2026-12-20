@@ -38,7 +38,7 @@ public class DirectCommunicationController : MonoBehaviour
     private CancellationTokenSource stopping = new CancellationTokenSource();
     private LiveSceneCompatibility liveScene;
     private VizMessage.Types.TimeStamp lastAcceptedTime;
-    private (int index, string keys)? pendingInputReset;
+    private string pendingInputReset;
     private readonly object inputLock = new object();
     private bool rejectedUpdate;
     private string pendingSceneError;
@@ -189,7 +189,7 @@ public class DirectCommunicationController : MonoBehaviour
                 lock (inputLock)
                 {
                     // An immediate poll may precede the Unity tick that retires the old UI.
-                    inputResponse = pendingInputReset.HasValue
+                    inputResponse = pendingInputReset != null
                         ? new VizInput
                         {
                             FrameNumber = MessageList.CurrentIndex + 1,
@@ -309,7 +309,7 @@ public class DirectCommunicationController : MonoBehaviour
         lastAcceptedTime = frame.CurrentTime;
         if (restart && !ReferenceEquals(vizInputs, null))
         {
-            lock (inputLock) pendingInputReset = (MessageList.TimestepsTotal - 1, frame.Settings.KeyboardLiveInput);
+            lock (inputLock) pendingInputReset = frame.Settings.KeyboardLiveInput;
         }
         liveScene ??= new LiveSceneCompatibility(MessageList.FirstMessage);
         return null;
@@ -366,7 +366,7 @@ public class DirectCommunicationController : MonoBehaviour
         {
             if (pendingInputReset is { } reset && vizInputs && vizInputs.eventDialogManager)
             {
-                vizInputs.StartRun(reset.index, DataManager.SocketIsReceiveOnly ? "" : reset.keys);
+                vizInputs.StartRun(MessageList.LatestRunStart, DataManager.SocketIsReceiveOnly ? "" : reset);
                 pendingInputReset = null;
             }
         }

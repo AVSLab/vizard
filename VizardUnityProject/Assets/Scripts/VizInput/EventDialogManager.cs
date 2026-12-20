@@ -67,6 +67,13 @@ public class EventDialogManager : MonoBehaviour
         panelInGridPosition.Add(new int[9]);
     }
 
+    internal int NextUnreadIndex => lastProcessedIndex + 1;
+
+    internal void RemapAfterCompression(int nextUnreadIndex)
+    {
+        lastProcessedIndex = nextUnreadIndex - 1;
+    }
+
     internal void StartRun(int index)
     {
         foreach (var panel in existingPanels.Values)

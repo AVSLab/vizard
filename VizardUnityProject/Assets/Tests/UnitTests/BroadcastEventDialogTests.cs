@@ -208,5 +208,32 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         }
         finally { Object.DestroyImmediate(obj); }
     }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void NewCommandIsProcessedWhenCompressionReusesIndices(bool compress)
+    {
+        Advance();
+        Advance();
+        Advance();
+        if (compress) MessageList.CompressLiveMessages(1, 2);
+        Advance("New command");
+        Assert.IsTrue(SinglePanel("New command").eventDialogPanel.activeInHierarchy);
+    }
+
+    [Test]
+    public void CompressionPreservesPendingDialogAndDoesNotRepeatConsumedCommands()
+    {
+        Advance("First");
+        Advance();
+        var pending = Frame();
+        pending.VizEventDialogs.Add(Dialog("Pending"));
+        MessageList.AddLiveMessage(pending);
+        MessageList.CompressLiveMessages(1, 2);
+        MessageList.SetNextIndex(MessageList.TimestepsTotal - 1);
+        manager.SendMessage("Update");
+        SinglePanel("Pending");
+        Assert.AreEqual(3, MessageList.TimestepsTotal);
+    }
 }
 #endif

@@ -306,6 +306,8 @@ public class OpNavMainCameraController : MonoBehaviour
         Destroy(cameraRenderTexture);
     }
 
+    private readonly InstrumentSceneProjection colorProjection = new InstrumentSceneProjection();
+
     /// <summary>Render and read back the configured instrument's image.</summary>
     internal byte[] RenderImage()
     {
@@ -313,6 +315,8 @@ public class OpNavMainCameraController : MonoBehaviour
         var screenshot = new Texture2D(desiredTextureWidth, desiredTextureHeight, TextureFormat.RGB24, false);
         try
         {
+            // EnableDepthLayer owns projection for depth requests.
+            if (!depthLayer || !depthLayer.enabled) colorProjection.Apply(transform, depth: false);
             mainCamera.Render();
             RenderTexture.active = cameraRenderTexture;
             screenshot.ReadPixels(new Rect(0, 0, desiredTextureWidth, desiredTextureHeight), 0, 0);
@@ -322,6 +326,7 @@ public class OpNavMainCameraController : MonoBehaviour
         {
             RenderTexture.active = previous;
             Destroy(screenshot);
+            colorProjection.RestoreDisplay();
         }
     }
 

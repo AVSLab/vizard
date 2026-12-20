@@ -677,5 +677,40 @@ public class SpacecraftRenderingTests : PlaybackTestFixture
         }
         finally { (VizardGUISettings.SkyboxIsTexture, VizardGUISettings.SkyboxColor, VizardGUISettings.CurrentSkybox) = old; }
     }
+
+    [TestCase(4, 800, true)]
+    [TestCase(4, 995, true)]
+    [TestCase(1, 1200, true)]
+    [TestCase(4, 15000, true)]
+    [TestCase(1, 14000000, false)]
+    public void InstrumentOrdersTargetAgainstNearSurface(float scale, double range, bool inFront)
+    {
+        var camera = Instrument(scale);
+        camera.transform.localPosition = Vector3.forward * 1.5f; // [m]
+        var target = Body("Target", Vector3.one);
+        var planet = new GameObject("Earth").AddComponent<PlanetController>();
+        planet.transform.SetParent(root.transform);
+        planet.planetRadius = 6378137; // [m]
+        Bodies.CelestialBodiesList.Add(planet.gameObject);
+        const double radius = 6700000; // [m]
+        MessageList.AddLiveMessage(new VizMessage
+        {
+            Spacecraft =
+            {
+                new VizMessage.Types.Spacecraft { Position = { radius, 0, 0 } },
+                new VizMessage.Types.Spacecraft { Position = { radius - range, 0, 0 } }
+            },
+            CelestialBodies = { new VizMessage.Types.CelestialBody { Position = { 0, 0, 0 } } }
+        });
+        var projection = new InstrumentSceneProjection();
+        try
+        {
+            projection.Apply(camera.transform, false);
+            float surface = planet.transform.position.z - planet.transform.localScale.z;
+            Assert.Greater(surface, camera.transform.position.z);
+            Assert.AreEqual(inFront, target.transform.position.z < surface);
+        }
+        finally { projection.RestoreDisplay(); }
+    }
 }
 #endif

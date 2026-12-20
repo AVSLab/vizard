@@ -43,8 +43,7 @@ internal sealed class InstrumentSceneProjection
     private Quaternion lightRotation;
     private float intensity;
 
-    private double3 eye;
-    private bool linear;
+    private double farthest; // [m]
 
     internal void Apply(Transform camera, bool depth)
     {
@@ -53,10 +52,9 @@ internal sealed class InstrumentSceneProjection
             host = MainCameraUtilities.CameraTarget.GetComponent<SpacecraftController>();
         if (!host || MessageList.TimestepsTotal == 0) return;
 
-        // Mounted cameras inherit a display scale from their parent. The local mount
-        // is in metres, so compute the eye before moving any scene transforms.
-        linear = depth;
-        eye = depth ? double3.zero : (double3)(float3)(host.transform.rotation * camera.localPosition);
+        // Both passes need one physical scale. Scaling a planet about its center
+        // independently from nearby spacecraft can put its surface in front of them.
+        farthest = 0;
         var origin = MainCameraUtilities.ObjectPositionBSK(host.spacecraftIndex, true);
         double scale = CelestialBodyStateUtilities.SpacecraftLocalViewScale;
         try
@@ -85,6 +83,11 @@ internal sealed class InstrumentSceneProjection
                         ApplySun(sun, delta);
                 }
             }
+            if (!depth && camera.TryGetComponent<Camera>(out var instrument))
+            {
+                float far = (float)(farthest * scale * 1.05 + camera.position.magnitude); // [Unity units]
+                if (far > instrument.farClipPlane) instrument.farClipPlane = far;
+            }
             if (source)
                 ApplyEclipses(origin, MainCameraUtilities.ObjectPositionBSK(source.msgIndex, false) - origin);
             RefreshAtmospheres();
@@ -99,20 +102,8 @@ internal sealed class InstrumentSceneProjection
     private void Place(Transform body, double3 delta, double scale, float radius, GameObject model, GameObject sprite,
         AtmosphereShaderHelper atmosphere = null)
     {
-        // Depth must remain linear. Color can compress long distances, provided
-        // the ray and angular size are preserved about this instrument's eye.
         double3 position = OrbitVectorMath.TransformFromBSKCStoUnity(delta);
-        double ratio = 1;
-        if (!linear && math.any(delta != 0))
-        {
-            double distance = math.length(position - eye); // [m]
-            const double wall = 1000; // [m]
-            if (distance > wall)
-            {
-                ratio = MainCameraUtilities.StackedDistanceMeters(distance, wall) / distance;
-                position = eye + (position - eye) * ratio;
-            }
-        }
+        farthest = math.max(farthest, math.length(delta) + radius);
         display.Add(new DisplayState
         {
             body = body, position = body.localPosition, scale = body.localScale,
@@ -121,7 +112,7 @@ internal sealed class InstrumentSceneProjection
             atmosphere = atmosphere
         });
         body.position = (float3)(position * scale);
-        body.localScale = Vector3.one * (float)(radius * scale * ratio);
+        body.localScale = Vector3.one * (float)(radius * scale);
         if (sprite && sprite.activeSelf) sprite.SetActive(false);
         if (model && !model.activeSelf) model.SetActive(true);
     }

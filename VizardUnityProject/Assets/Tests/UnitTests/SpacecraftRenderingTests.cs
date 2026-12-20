@@ -651,5 +651,31 @@ public class SpacecraftRenderingTests : PlaybackTestFixture
         Assert.AreEqual(3, light.intensity);
         Assert.AreEqual(eclipsed ? 11 : 7, chaser.gameObject.layer);
     }
+
+    [TestCase("NASA_SVS")]
+    [TestCase("black")]
+    public void ChangingTheDisplaySkyPreservesExplicitInstrumentSettings(string background)
+    {
+        var camera = Instrument(1);
+        var instrument = camera.GetComponent<InstrumentCameraMethods>();
+        var config = Reconfigure(32, 32);
+        config.Skybox = background;
+        instrument.ConfigureInstrumentCamera(config);
+        camera.enabled = true;
+        Assert.IsTrue(instrument.usingCustomSkyboxForCamera);
+        var expected = camera.clearFlags;
+        var dropdown = root.AddComponent<SkyboxDropdown>();
+        var old = (VizardGUISettings.SkyboxIsTexture, VizardGUISettings.SkyboxColor, VizardGUISettings.CurrentSkybox);
+        try
+        {
+            if (background == "black")
+                dropdown.SendMessage("UseResourcesSkyboxTexture", "Materials/Skyboxes/NASA_SVS_StarMap");
+            else
+                dropdown.SetSkyboxToBlack();
+            instrument.ConfigureInstrumentCamera(config.Clone());
+            Assert.AreEqual(expected, camera.clearFlags);
+        }
+        finally { (VizardGUISettings.SkyboxIsTexture, VizardGUISettings.SkyboxColor, VizardGUISettings.CurrentSkybox) = old; }
+    }
 }
 #endif

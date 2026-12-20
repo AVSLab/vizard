@@ -90,17 +90,29 @@ public class SkyboxDropdown : MonoBehaviour {
 		dropdownTitle.text = "Skybox";
 	}
 
+	private static bool UsesSceneBackground(Camera camera)
+	{
+		return !camera.TryGetComponent<InstrumentCameraMethods>(out var instrument) ||
+		       !instrument.usingCustomSkyboxForCamera;
+	}
+
+	private static void ApplySceneMaterial(Material material)
+	{
+		foreach (Camera camera in Camera.allCameras)
+		{
+			if (!UsesSceneBackground(camera) || !camera.TryGetComponent<Skybox>(out var sky)) continue;
+			camera.clearFlags = CameraClearFlags.Skybox;
+			sky.material = material;
+		}
+	}
+
 	private void UseResourcesSkyboxTexture(string location)
 	{
 		Debug.Log("Trying to load " + location);
 		var newMaterial = Resources.Load<Material>(location);
 
 		VizardGUISettings.SkyboxIsTexture = true;
-		foreach (Camera currentCamera in Camera.allCameras){
-			currentCamera.clearFlags = CameraClearFlags.Skybox;
-			if (currentCamera.TryGetComponent<Skybox>(out var sky)) sky.material = newMaterial;
-		}
-
+		ApplySceneMaterial(newMaterial);
 		VizardGUISettings.CurrentSkybox = skyboxNames[1];
 
 		ReleaseHandle();
@@ -123,14 +135,7 @@ public class SkyboxDropdown : MonoBehaviour {
 			Debug.LogWarning("Failed to load the ESO skybox. Using the NASA star map.");
 			material = Resources.Load<Material>("Materials/Skyboxes/NASA_SVS_StarMap");
 		}
-		foreach (Camera currentCamera in Camera.allCameras)
-		{
-			if (!currentCamera.TryGetComponent<Skybox>(out var sky)) continue;
-			if (currentCamera.TryGetComponent<InstrumentCameraMethods>(out var instrument)
-			    && instrument.usingCustomSkyboxForCamera) continue;
-			currentCamera.clearFlags = CameraClearFlags.Skybox;
-			sky.material = material;
-		}
+		ApplySceneMaterial(material);
 		skyboxApplied = true;
 	}
 
@@ -138,6 +143,7 @@ public class SkyboxDropdown : MonoBehaviour {
 		VizardGUISettings.SkyboxIsTexture = false;
 		VizardGUISettings.SkyboxColor = newColor;
 		foreach (Camera currentCamera in Camera.allCameras){
+			if (!UsesSceneBackground(currentCamera)) continue;
 			currentCamera.clearFlags = CameraClearFlags.SolidColor;
 			currentCamera.backgroundColor = newColor;
 		}
@@ -167,21 +173,7 @@ public class SkyboxDropdown : MonoBehaviour {
 			}
 
 			VizardGUISettings.SkyboxIsTexture = true;
-			foreach (Camera currentCamera in Camera.allCameras)
-			{
-				bool applyForThisCamera = true;
-				InstrumentCameraMethods instrumentCameraMethods = currentCamera.GetComponent<InstrumentCameraMethods>();
-				if ((instrumentCameraMethods != null)&&(instrumentCameraMethods.usingCustomSkyboxForCamera))
-				{
-					applyForThisCamera = false;
-				}
-				if (applyForThisCamera)
-				{
-					currentCamera.clearFlags = CameraClearFlags.Skybox;
-					currentCamera.GetComponent<Skybox>().material = newMaterial;
-				}
-			}
-
+			ApplySceneMaterial(newMaterial);
 			VizardGUISettings.CurrentSkybox = skyboxName;
 			ReleaseHandle();
 			return true;
@@ -215,16 +207,7 @@ public class SkyboxDropdown : MonoBehaviour {
 		dropdownTitle.text = "Skybox";
 	}
 
-	public void SetSkyboxToBlack(){
-		VizardGUISettings.SkyboxIsTexture = false;
-		VizardGUISettings.SkyboxColor = Color.black;
-		foreach (Camera currentCamera in Camera.allCameras){
-			currentCamera.clearFlags = CameraClearFlags.SolidColor;
-			currentCamera.backgroundColor = Color.black;
-		}
-
-		ReleaseHandle();
-	}
+	public void SetSkyboxToBlack() => ChangeCameraBackgroundToSolidColor(Color.black);
 
 	private void ReleaseHandle()
 	{

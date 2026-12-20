@@ -521,5 +521,58 @@ public class TestMessageList : PlaybackTestFixture
             File.Delete(path);
         }
     }
+
+    [TestCase(1, 1)]
+    [TestCase(1, 1000)]
+    [TestCase(1, 10000000)]
+    [TestCase(20, 1)]
+    public void RealTimePlaybackCrossesSeveralDueBuffers(int stepMs, int buffer)
+    {
+        var go = new UnityEngine.GameObject("Clock", typeof(UnityEngine.RectTransform));
+        bool old = DataManager.IsLiveSim;
+        string path = Path.GetTempFileName();
+        try
+        {
+            DataManager.IsLiveSim = false;
+            using (var output = File.Create(path))
+            {
+                for (int i = 0; i < 3500; i++)
+                {
+                    var frame = new VizMessage {
+                        CurrentTime = new VizMessage.Types.TimeStamp { FrameNumber = i + 1,
+                                                                       SimTimeElapsed = i * stepMs * 1e6 },
+                        Settings = i == 0 ? new VizMessage.Types.VizSettingsPb { MessageBufferSize = buffer } : null
+                    };
+                    frame.Spacecraft.Add(new VizMessage.Types.Spacecraft { SpacecraftName = "Vehicle",
+                                                                           Position = { 7000000, 100, 10 },
+                                                                           Velocity = { 3, 7500, 1 },
+                                                                           Rotation = { 0, 0, 0 } });
+                    Google.Protobuf.MessageExtensions.WriteDelimitedTo(frame, output);
+                }
+            }
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(path));
+            var clock = go.AddComponent<ItsAboutTime>();
+            var type = typeof(ItsAboutTime);
+            const System.Reflection.BindingFlags flags =
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            type.GetField("runInRealTimeMode", flags).SetValue(clock, true);
+            type.GetField("playbackControlMultiplier", flags).SetValue(clock, 1f);
+            clock.SendMessage("ResetSystemAndSimStartTimes");
+            for (int i = 1; i <= 150; i++)
+            {
+                type.GetField("systemRestartTime", flags)
+                    .SetValue(clock, System.DateTime.Now.AddTicks(-200000L * i));
+                clock.SendMessage("RealTimePlaybackUpdate");
+            }
+            Assert.AreEqual(3.0, MessageList.CurrentMessage.CurrentTime.SimTimeElapsed / 1e9, 0.05,
+                            "State after 150 ticks [s]");
+        }
+        finally
+        {
+            File.Delete(path);
+            DataManager.IsLiveSim = old;
+            UnityEngine.Object.DestroyImmediate(go);
+        }
+    }
 }
 #endif

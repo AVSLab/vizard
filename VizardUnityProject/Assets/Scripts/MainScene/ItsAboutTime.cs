@@ -243,7 +243,13 @@ public class ItsAboutTime : MonoBehaviour
                    MessageList.GetMessageAtIndex(next) != null &&
                    MessageList.PlaybackSecondsAt(next + 1) <= elapsed)
                 next++;
+            if (MessageList.GetMessageAtIndex(next) == null)
+                next = MessageList.LastDueFileIndex(next, elapsed);
             CheckForEndOfAvailableMessagesAndSetNextIndex(next);
+            // A synchronous refill leaves the selection pending. Finish it
+            // on this tick so small buffers do not throttle the playback clock.
+            if (MessageList.DesiredNextIndex != -1)
+                CheckForEndOfAvailableMessagesAndSetNextIndex(MessageList.DesiredNextIndex);
             return;
         }
         else

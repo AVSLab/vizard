@@ -54,6 +54,7 @@ public static class MessageList
 
     private static List<long> messageFilePositions = new List<long>();
     private static long secondSampleOffset;
+    private static readonly List<double> blockSeconds = new();
 
     private static int bufferStartIndex = -1;
     private static int bufferEndIndex = -1;
@@ -345,7 +346,11 @@ public static class MessageList
     {
         // Only accepted samples occupy a logical index. The first two may
         // have skipped empty envelopes, even within the same seek block.
-        if (timestepsTotal % countToNextMessagePositionIndex == 0) messageFilePositions.Add(offset);
+        if (timestepsTotal % countToNextMessagePositionIndex == 0)
+        {
+            messageFilePositions.Add(offset);
+            blockSeconds.Add(message.CurrentTime.SimTimeElapsed / 1e9);
+        }
         if (timestepsTotal == 1) secondSampleOffset = offset;
         if (message.VizEventDialogs.Count != 0)
         {
@@ -721,6 +726,7 @@ public static class MessageList
             InBufferLoad = true;
             ClearBuffer();
             messageFilePositions = new List<long>();
+            blockSeconds.Clear();
             timestepsTotal = 0;
             
             int messageReadAttempt = 0; // frames are indexed at 0
@@ -859,6 +865,38 @@ public static class MessageList
         lookaheadSeconds = sample.CurrentTime.SimTimeElapsed / 1e9;
         lookaheadIndex = index;
         return lookaheadSeconds;
+    }
+
+    // The first nonresident sample is due. Search only within this run,
+    // then decode at most one seek block regardless of the playback speed.
+    internal static int LastDueFileIndex(int first, double elapsed)
+    {
+        if (DataManager.IsLiveSim || filepath == null) return first;
+        var starts = runStarts;
+        int pos = Array.BinarySearch(starts, first);
+        int following = pos < 0 ? ~pos : pos + 1;
+        int end = following < starts.Length ? starts[following] : timestepsTotal;
+        int block = CalculatePositionIndex(first);
+        int high = CalculatePositionIndex(end - 1);
+        while (block < high)
+        {
+            int mid = block + (high - block + 1) / 2;
+            if (blockSeconds[mid] <= elapsed) block = mid;
+            else high = mid - 1;
+        }
+
+        int start = block * countToNextMessagePositionIndex;
+        int last = Math.Max(first, start);
+        using var input = File.OpenRead(filepath);
+        input.Position = messageFilePositions[block];
+        for (int i = start; i < end && i - start < countToNextMessagePositionIndex; ++i)
+        {
+            var sample = ReadIndexedSample(input, i);
+            if (i <= last) continue;
+            if (sample.CurrentTime.SimTimeElapsed / 1e9 > elapsed) break;
+            last = i;
+        }
+        return last;
     }
 
     private static void LoadNextBuffer(int targetIndex)
@@ -1627,6 +1665,7 @@ public static class MessageList
         ClearMessages();
         ResetFirstMessage();
         messageFilePositions.Clear();
+        blockSeconds.Clear();
         filepath = null;
         tempHoldMessage = null;
         InBufferLoad = false;

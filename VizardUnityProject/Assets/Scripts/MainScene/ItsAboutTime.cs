@@ -335,41 +335,13 @@ public class ItsAboutTime : MonoBehaviour
     private void UpdateSimElapsedTimeDisplay()
     {
         displayedMissionTime = null;
-        double currentSimElapsedSeconds =
-            MessageList.CurrentMessage.CurrentTime.SimTimeElapsed / (1e9); //Gets sim time in seconds
-
-        int simDays = (int) currentSimElapsedSeconds / 86400;
-        string simDayString = simDays.ToString();
-        if (simDays < 10)
-        {
-            simDayString = "0" + simDayString;
-        }
-
-        //Calculate how many hours in day fraction:
-        int simHours = (int) (currentSimElapsedSeconds - simDays * 86400) / 3600;
-        string simHourString = simHours.ToString();
-        if (simHours < 10)
-        {
-            simHourString = "0" + simHourString;
-        }
-
-        //Calculate how many minutes in hour fraction:
-        int simMins = (int) (currentSimElapsedSeconds - simDays * 86400 - simHours * 3600) / 60;
-        string simMinuteString = simMins.ToString();
-        if (simMins < 10)
-        {
-            simMinuteString = "0" + simMinuteString;
-        }
-
-        //Calculate how many seconds in minute fraction:
-        double simSecs = currentSimElapsedSeconds - simDays * 86400 - simHours * 3600 - simMins * 60;
-        string simSecondString = simSecs.ToString("F1");
-        if (simSecs < 10)
-        {
-            simSecondString = "0" + simSecondString;
-        }
-
-        simTimeElapsedText.text = $"Sim Time Elapsed: {simDayString}:{simHourString}:{simMinuteString}:{simSecondString}";
+        // Round once so the carry reaches minutes, hours and days.
+        double elapsed = MessageList.CurrentMessage.CurrentTime.SimTimeElapsed; // [ns]
+        long tenths = (long)Math.Round(Math.Abs(elapsed) / 1e8, MidpointRounding.AwayFromZero);
+        long seconds = tenths / 10; // [s]
+        string sign = elapsed < 0 && tenths > 0 ? "-" : "";
+        simTimeElapsedText.text = $"Sim Time Elapsed: {sign}{seconds / 86400:D2}:{seconds / 3600 % 24:D2}:" +
+                                  $"{seconds / 60 % 60:D2}:{seconds % 60:D2}.{tenths % 10}";
     }
 
     private void UpdateMissionDateTimeDisplay()

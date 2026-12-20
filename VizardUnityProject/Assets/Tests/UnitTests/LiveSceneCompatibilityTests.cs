@@ -1326,5 +1326,30 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         }
         finally { DataManager.IsLiveSim = wasLive; }
     }
+
+    [TestCase(0.0, "00:00:00:00.0")]
+    [TestCase(9.94, "00:00:00:09.9")]
+    [TestCase(9.99, "00:00:00:10.0")]
+    [TestCase(59.99, "00:00:01:00.0")]
+    [TestCase(60.0, "00:00:01:00.0")]
+    [TestCase(3599.99, "00:01:00:00.0")]
+    [TestCase(86399.99, "01:00:00:00.0")]
+    [TestCase(8640000.0, "100:00:00:00.0")]
+    [TestCase(-0.16, "-00:00:00:00.2")]
+    public void ElapsedTimeRoundsBeforeSplittingClockFields(double seconds, string expected)
+    {
+        var go = new GameObject("clock", typeof(RectTransform));
+        try
+        {
+            var clock = go.AddComponent<ItsAboutTime>();
+            clock.simTimeElapsedText = go.AddComponent<TMPro.TextMeshProUGUI>();
+            var frame = Frame(1);
+            frame.CurrentTime.SimTimeElapsed = seconds * 1e9; // [ns]
+            CheckReply(Send(frame));
+            clock.SendMessage("UpdateSimElapsedTimeDisplay");
+            Assert.AreEqual("Sim Time Elapsed: " + expected, clock.simTimeElapsedText.text);
+        }
+        finally { Object.DestroyImmediate(go); }
+    }
 }
 #endif

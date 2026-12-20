@@ -706,5 +706,22 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         Assert.AreEqual(controller.hillFrameAxes[0], radial);
         Assert.AreEqual(axes.axis2, velocity);
     }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void HeadlessInstrumentIgnoresDisplaySprites(bool headless)
+    {
+        bool previous = DataManager.InNoDisplayMode;
+        try
+        {
+            DataManager.InNoDisplayMode = headless;
+            Settings.ShowSpritesForSpacecraft = true;
+            MessageList.CurrentMessage.Spacecraft[1].Position[1] = 5000; // [m]
+            deputy.UpdateSpacecraftPose();
+            Assert.AreEqual(!headless, deputy.GetSpriteOnLastFrame());
+            Assert.AreEqual(headless, deputy.spacecraftModel.activeSelf);
+        }
+        finally { DataManager.InNoDisplayMode = previous; }
+    }
 }
 #endif

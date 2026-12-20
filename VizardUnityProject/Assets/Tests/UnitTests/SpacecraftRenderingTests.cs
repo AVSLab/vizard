@@ -440,5 +440,38 @@ public class SpacecraftRenderingTests : PlaybackTestFixture
         Assert.AreEqual(new Vector3(20, 50, 100), chaser.transform.position);
         Assert.AreEqual(Vector3.one * 5, chaser.transform.localScale);
     }
+
+    [Test]
+    public void InstrumentColorUsesMeshAndRestoresDisplaySprite()
+    {
+        var camera = Instrument(1);
+        var target = Body("Target", Vector3.one);
+        target.spacecraftModel = new GameObject("Model");
+        target.spacecraftModel.transform.SetParent(target.transform);
+        target.spacecraftModel.SetActive(false);
+        target.spacecraftSprite = new GameObject("Sprite");
+        target.spacecraftSprite.transform.SetParent(target.transform);
+        MessageList.AddLiveMessage(new VizMessage
+        {
+            Spacecraft =
+            {
+                new VizMessage.Types.Spacecraft { Position = { 0, 0, 0 } },
+                new VizMessage.Types.Spacecraft { Position = { -1200, 0, 0 } } // [m]
+            }
+        });
+        bool meshOnly = false;
+        void Measure(Camera rendering)
+        {
+            if (rendering == camera)
+                meshOnly = target.spacecraftModel.activeSelf && !target.spacecraftSprite.activeSelf;
+        }
+        Camera.onPreRender += Measure;
+        try { camera.Render(); }
+        finally { Camera.onPreRender -= Measure; }
+
+        Assert.IsTrue(meshOnly);
+        Assert.IsFalse(target.spacecraftModel.activeSelf);
+        Assert.IsTrue(target.spacecraftSprite.activeSelf);
+    }
 }
 #endif

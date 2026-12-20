@@ -1148,7 +1148,7 @@ public class SpacecraftController : MonoBehaviour {
         bool turnSpriteOnThisFrame = false;
 
         float distanceFromCamera = (transform.position-cameraToUse.transform.position).magnitude;
-        if (VizardGUISettings.ShowSpritesForSpacecraft)
+        if (!DataManager.InNoDisplayMode && VizardGUISettings.ShowSpritesForSpacecraft)
         {
             if (scBeyondThreshold)
             {

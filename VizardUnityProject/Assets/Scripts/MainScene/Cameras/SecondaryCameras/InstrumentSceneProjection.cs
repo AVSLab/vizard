@@ -100,11 +100,6 @@ internal sealed class InstrumentSceneProjection
                 position = eye + (position - eye) * ratio;
             }
         }
-        if (!linear)
-        {
-            sprite = null;
-            model = null;
-        }
         display.Add(new DisplayState
         {
             body = body, position = body.localPosition, scale = body.localScale,

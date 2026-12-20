@@ -925,5 +925,35 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         if (end == 0) CheckHyperbolicVertex(line.positionCount - 1, degrees, degrees);
         if (start == 0) CheckHyperbolicVertex(0, degrees, degrees);
     }
+
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void RotationHistoryStopsAtClockReset(bool rotating, bool sameBoundaryAttitude)
+    {
+        double angle = rotating ? meanMotion * SampleInterval / 4 : 0; // [rad]
+        AddFrame();
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        AddFrame(angle);
+        Draw();
+        CheckQuarterOrbit(rotating ? 3 * Math.PI / 8 : Math.PI / 2);
+        for (int i = 0; i < 2; ++i)
+        {
+            var next = MessageList.GetMessageAtIndex(i).Clone();
+            if (i == 0) next.Settings = new VizMessage.Types.VizSettingsPb();
+            next.CelestialBodies[0] = Body(earth.name, sameBoundaryAttitude ? angle : 0);
+            MessageList.AddLiveMessage(next);
+            MessageList.SetNextIndex(MessageList.TimestepsTotal - 1);
+            Draw();
+            CheckTrack();
+            CheckQuarterOrbit(Math.PI / 2);
+        }
+        MessageList.SetNextIndex(1);
+        Draw();
+        CheckQuarterOrbit(rotating ? 3 * Math.PI / 8 : Math.PI / 2);
+        MessageList.SetNextIndex(3);
+        Draw();
+        CheckQuarterOrbit(Math.PI / 2);
+    }
 }
 #endif

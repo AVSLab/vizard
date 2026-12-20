@@ -356,6 +356,12 @@ public class GroundTrackOsculating : MonoBehaviour
 	    return true;
     }
 
+    // History can contain several simulations. Never measure rotation across a
+    // clock reset, even when the two boundary attitudes are identical.
+    private static bool AdvancesTime(VizMessage before, VizMessage after) =>
+        before?.CurrentTime != null && after?.CurrentTime != null &&
+        after.CurrentTime.SimTimeElapsed > before.CurrentTime.SimTimeElapsed;
+
     private int FirstIndexOfAttitude(int index, int first)
     {
 	    VizMessage sample = MessageList.GetMessageAtIndex(index);
@@ -363,7 +369,8 @@ public class GroundTrackOsculating : MonoBehaviour
 	    while (index > first)
 	    {
 		    VizMessage earlier = MessageList.GetMessageAtIndex(index - 1);
-		    if (earlier == null || !SameParentRotation(earlier, sample)) break;
+		    if (!AdvancesTime(earlier, MessageList.GetMessageAtIndex(index)) ||
+		        !SameParentRotation(earlier, sample)) break;
 		    --index;
 		    // Reuse a known run of identical attitudes when live playback skips frames.
 		    if (index == lastHeldIndex) index = Math.Max(first, firstHeldIndex);
@@ -379,7 +386,9 @@ public class GroundTrackOsculating : MonoBehaviour
 
 	    // Prefer the next update in playback and the preceding pair at the live edge.
 	    // Cache the span of repeated samples so stationary bodies only need one scan.
-	    int start = Math.Min(lastIndex, last - 1);
+	    int start = lastIndex;
+	    if (start == last && AdvancesTime(MessageList.GetMessageAtIndex(start - 1), MessageList.CurrentMessage))
+		    --start;
 	    if (start < firstHeldIndex || start > lastHeldIndex)
 	    {
 		    firstHeldIndex = FirstIndexOfAttitude(start, first);
@@ -392,7 +401,7 @@ public class GroundTrackOsculating : MonoBehaviour
 	    while (lastHeldIndex < last)
 	    {
 		    VizMessage next = MessageList.GetMessageAtIndex(lastHeldIndex + 1);
-		    if (next == null) return;
+		    if (!AdvancesTime(MessageList.GetMessageAtIndex(lastHeldIndex), next)) break;
 		    if (!SameParentRotation(from, next))
 		    {
 			    EstimateParentRate(from, next, lastHeldIndex + 1);
@@ -403,7 +412,12 @@ public class GroundTrackOsculating : MonoBehaviour
 
 	    // A redraw can skip the update that began this hold. Reuse the cached rate
 	    // only if it was measured up to that update, including after a parent change.
-	    if (fromIndex > first && rateEndIndex != fromIndex)
+	    if (fromIndex == first || !AdvancesTime(MessageList.GetMessageAtIndex(fromIndex - 1), from))
+	    {
+		    parentAngularVelocity = null;
+		    rateEndIndex = -1;
+	    }
+	    else if (rateEndIndex != fromIndex)
 	    {
 		    int previous = FirstIndexOfAttitude(fromIndex - 1, first);
 		    VizMessage earlier = MessageList.GetMessageAtIndex(previous);

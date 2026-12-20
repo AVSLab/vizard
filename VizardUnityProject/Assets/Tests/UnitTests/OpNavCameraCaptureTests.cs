@@ -562,5 +562,25 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
             System.IO.File.Delete(file);
         }
     }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void SpacecraftOnlyCaptureIgnoresTheOriginMarker(bool defaultTarget)
+    {
+        var bodies = CelestialBodyStateUtilities.CelestialBodiesList;
+        var marker = new GameObject("OriginCameraTarget") { tag = "OriginTarget" };
+        try
+        {
+            CelestialBodyStateUtilities.CelestialBodiesList = new System.Collections.Generic.List<GameObject>();
+            if (defaultTarget) CelestialBodyStateUtilities.CelestialBodiesList.Add(marker);
+            var factory = root.AddComponent<CelestialBodyFactory>();
+            Assert.DoesNotThrow(factory.UpdateCelestialBodies);
+        }
+        finally
+        {
+            CelestialBodyStateUtilities.CelestialBodiesList = bodies;
+            Object.DestroyImmediate(marker);
+        }
+    }
 }
 #endif

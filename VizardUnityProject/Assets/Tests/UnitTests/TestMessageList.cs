@@ -17,7 +17,9 @@
 
  */
 #if UNITY_INCLUDE_TESTS
+using System.IO;
 using NUnit.Framework;
+using VizProtobufferMessage;
 
 public class TestMessageList : PlaybackTestFixture
 {
@@ -132,6 +134,65 @@ public class TestMessageList : PlaybackTestFixture
         Assert.AreEqual(end - 2, MessageList.FirstMessageIndexOfPlottedMessages);
         Assert.AreEqual(end, MessageList.LastMessageIndexOfPlottedMessages);
         Assert.AreEqual(version + 2, MessageList.VisibleHistoryUpdateCount);
+    }
+
+    [TestCase(0, 594, 0)]
+    [TestCase(103, 123, 0)]
+    [TestCase(0, 594, FullBufferSize)]
+    [TestCase(0, 10, 0)]
+    public void ExportIncludesEveryRequestedFrameWithoutMovingPlayback(int first, int last, long bufferSize)
+    {
+        LoadRecording(BufferRecording, bufferSize);
+        int count = MessageList.NumberOfMessagesInBuffer();
+        var current = MessageList.CurrentMessage;
+        string filename = $"export-{System.Guid.NewGuid():N}.bin";
+        string path = MessageList.SaveMessageSubset(filename, first, last);
+        try
+        {
+            Assert.AreSame(current, MessageList.CurrentMessage);
+            Assert.AreEqual(count, MessageList.NumberOfMessagesInBuffer());
+            using var original = File.OpenRead(Path.Combine(UnityEngine.Application.dataPath,
+                "Tests", "TestMessageFiles", BufferRecording));
+            using var saved = File.OpenRead(path);
+            for (int i = 0; i <= last; ++i)
+            {
+                var expected = VizMessage.Parser.ParseDelimitedFrom(original);
+                if (i < first) continue;
+                Assert.Less(saved.Position, saved.Length, $"Missing sample {i}");
+                var sample = VizMessage.Parser.ParseDelimitedFrom(saved);
+                Assert.AreEqual(expected.CurrentTime, sample.CurrentTime);
+                Assert.AreEqual(expected.Spacecraft[0].Position, sample.Spacecraft[0].Position);
+            }
+            Assert.AreEqual(saved.Length, saved.Position);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Test]
+    public void FailedBufferedExportPreservesExistingRecording()
+    {
+        string source = Path.GetTempFileName();
+        string filename = $"export-{System.Guid.NewGuid():N}.bin";
+        string saved = null;
+        try
+        {
+            File.Copy(Path.Combine(UnityEngine.Application.dataPath, "Tests", "TestMessageFiles",
+                BufferRecording), source, true);
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(source));
+            saved = MessageList.SaveMessageSubset(filename, 0, 10);
+            var original = File.ReadAllBytes(saved);
+            File.WriteAllBytes(source, System.Array.Empty<byte>());
+            Assert.Throws<EndOfStreamException>(() => MessageList.SaveMessageSubset(filename, 0, 594));
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(saved));
+            File.Delete(source);
+            Assert.Throws<FileNotFoundException>(() => MessageList.SaveMessageSubset(filename, 0, 594));
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(saved));
+        }
+        finally
+        {
+            File.Delete(source);
+            if (saved != null) File.Delete(saved);
+        }
     }
 }
 #endif

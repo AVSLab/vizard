@@ -570,9 +570,7 @@ public static class MessageList
 
     private static int CalculatePositionIndex(int targetIndex)
     {
-        float messagePositionIndex = (float) targetIndex / countToNextMessagePositionIndex;
-        int positionIndex = (Mathf.FloorToInt(messagePositionIndex));
-        return positionIndex;
+        return targetIndex / countToNextMessagePositionIndex;
     }
 
     private static void LoadNextBuffer(int targetIndex)
@@ -671,7 +669,16 @@ public static class MessageList
         {
             Debug.Log("In -noDisplay mode, only the twenty most recently received messages are retained in memory. Saving these remaining messages to file.");
         }
-        SaveMessageSubset(filename, 0, MessageList.TimestepsTotal - 1); //indexing using frame number
+        if (TimestepsTotal == 0) return;
+        try
+        {
+            SaveMessageSubset(filename, 0, TimestepsTotal - 1);
+        }
+        catch (Exception error)
+        {
+            // A failed automatic save must not interrupt socket cleanup on exit.
+            Debug.LogError($"Could not save {filename}. {error.Message}");
+        }
     }
 
     // Restore sparse metadata if compression removed its original frame.
@@ -702,12 +709,12 @@ public static class MessageList
         }
     }
 
-    internal static VizMessage MessageForRecording(int index, int start)
+    internal static VizMessage MessageForRecording(int index, int start, VizMessage source = null)
     {
         lock (liveHistoryLock)
         {
             if (RollingHeadless) start = Math.Max(start, FirstMessageIndexOfPlottedMessages);
-            var source = messages[index];
+            source ??= messages[index];
             var output = source;
             // A late broadcast setup is attached to FirstMessage, not the stored telemetry.
             // A trimmed or compressed range may also begin in a later run.
@@ -748,41 +755,53 @@ public static class MessageList
         }
     }
 
+    // Read buffered files independently of the active playback window. Only
+    // the short prefix before the requested range needs to be discarded.
+    private static void WriteSubset(Stream output, int start, int end)
+    {
+        bool buffered = !DataManager.IsLiveSim && filepath != null && messages.Count < timestepsTotal;
+        using var input = buffered ? File.OpenRead(filepath) : null;
+        if (input != null)
+        {
+            int block = CalculatePositionIndex(start);
+            input.Position = messageFilePositions[block];
+            for (int i = block * countToNextMessagePositionIndex; i < start; i++)
+                VizMessage.Parser.ParseDelimitedFrom(input);
+        }
+
+        for (int i = start; i <= end; i++)
+        {
+            if (input != null && input.Position >= input.Length)
+                throw new EndOfStreamException($"Recording ended before sample {i}.");
+            var frame = input == null ? null : VizMessage.Parser.ParseDelimitedFrom(input);
+            Google.Protobuf.MessageExtensions.WriteDelimitedTo(MessageForRecording(i, start, frame), output);
+        }
+    }
+
     public static string SaveMessageSubset(string filename, int startingFrame, int endingFrame)
     {
-        int startID = Math.Max(startingFrame, RollingHeadless ? FirstMessageIndexOfPlottedMessages : 0);
+        int start = Math.Max(startingFrame, RollingHeadless ? FirstMessageIndexOfPlottedMessages : 0);
+        int end = Math.Min(endingFrame, timestepsTotal - 1);
+        if (end < start) throw new ArgumentException("There are no messages in the selected range.");
 
-        int endID = endingFrame;
-        if (endID >= timestepsTotal)
+        string path = $"{Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)}/VizardData/{filename}";
+        if (!DataManager.IsLiveSim && filepath != null &&
+            string.Equals(Path.GetFullPath(filepath), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Choose a different filename from the open recording.");
+
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
         {
-            endID = timestepsTotal - 1;
-        }
+            using (var output = File.Open(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                WriteSubset(output, start, end);
 
-        string saveFilepath = $"{Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)}/VizardData/{filename}";
-        if (!Directory.Exists(Path.GetDirectoryName(saveFilepath)))
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(saveFilepath));
+            // Publish only after all frames and the final flush succeeded.
+            if (File.Exists(path)) File.Replace(temporary, path, null);
+            else File.Move(temporary, path);
+            return path;
         }
-
-        using (var output = File.Create(saveFilepath))
-        {
-            for (int i = startID; i <= endID; i++)
-            {
-                try
-                {
-                    Google.Protobuf.MessageExtensions.WriteDelimitedTo(MessageForRecording(i, startID), output);
-                }
-                catch
-                {
-                    if (!DataManager.InNoDisplayMode)
-                    {
-                        Debug.Log($"Message at index {i} was not found. Going to next index.");
-                    }
-                }
-            }
-        }
-
-        return saveFilepath;
+        finally { File.Delete(temporary); }
     }
 
     internal static bool TryExpireBroadcastSettings()

@@ -50,7 +50,7 @@ public class QuadMapManager : MonoBehaviour
                      desiredIndex <= MessageList.CurrentIndex;
                      desiredIndex++)
                 {
-                    VizMessage messageToProcess = MessageList.GetMessageAtIndex(desiredIndex);
+                    VizMessage messageToProcess = MessageList.ReadOverlaySample(ref desiredIndex, MessageList.CurrentIndex);
                     if (messageToProcess != null)
                     {
                         ProcessQuadMaps(messageToProcess, desiredIndex);

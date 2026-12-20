@@ -69,7 +69,7 @@ public class LocationManager : MonoBehaviour
                      desiredIndex <= MessageList.CurrentIndex;
                      desiredIndex++)
                 {
-                    VizMessage messageToProcess = MessageList.GetMessageAtIndex(desiredIndex);
+                    VizMessage messageToProcess = MessageList.ReadOverlaySample(ref desiredIndex, MessageList.CurrentIndex);
                     if (messageToProcess != null)
                     {
                         ProcessLocations(messageToProcess, desiredIndex);

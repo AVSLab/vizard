@@ -25,6 +25,8 @@ using System.Linq;
 using System.Text;
 using UnityEngine;
 using VizProtobufferMessage;
+using Location = VizProtobufferMessage.VizMessage.Types.Location;
+using QuadMap = VizProtobufferMessage.VizMessage.Types.QuadMap;
 using LineColor = Google.Protobuf.Collections.RepeatedField<int>;
 
 /// <summary>
@@ -214,8 +216,89 @@ public static class MessageList
             firstMessageAdded = true;
         }
         
-        if (RollingHeadless && messageIndex >= HeadlessHistoryLength)
-            messages.TryRemove(messageIndex - HeadlessHistoryLength, out _);
+        int expired = messageIndex - HeadlessHistoryLength;
+        if (RollingHeadless && expired >= 0 && messages.TryRemove(expired, out var sample))
+            evictedOverlays.Apply(expired, sample, false);
+    }
+
+    // Keep only the last effective definition per object outside the rolling
+    // window. A visibility or label update need not repeat the original mesh.
+    private sealed class OverlayState
+    {
+        private readonly Dictionary<int, (int index, QuadMap map)> maps = new();
+        private readonly Dictionary<string, (int index, Location station)> stations = new();
+
+        internal void Clear()
+        {
+            maps.Clear();
+            stations.Clear();
+        }
+
+        internal void Apply(int index, VizMessage sample, bool restart)
+        {
+            if (restart) Clear();
+            foreach (var update in sample.QuadMaps)
+            {
+                var map = update;
+                if (maps.TryGetValue(update.ID, out var previous))
+                {
+                    var old = previous.map;
+                    if (old.Equals(update)) continue;
+                    map = update.Clone();
+                    if (map.ParentBodyName.Length == 0) map.ParentBodyName = old.ParentBodyName;
+                    if (map.Vertices.Count == 0) map.Vertices.Add(old.Vertices);
+                    if (map.Color.Count == 0) map.Color.Add(old.Color);
+                    if (map.Label.Length == 0) map.Label = old.Label;
+                }
+                maps[update.ID] = (index, map);
+            }
+            foreach (var update in sample.Locations)
+            {
+                var station = update;
+                if (stations.TryGetValue(update.StationName, out var previous))
+                {
+                    var old = previous.station;
+                    if (old.Equals(update)) continue;
+                    station = update.Clone();
+                    if (station.ParentBodyName.Length == 0) station.ParentBodyName = old.ParentBodyName;
+                    if (station.RGPP.Count == 0) station.RGPP.Add(old.RGPP);
+                    if (station.GHatP.Count == 0) station.GHatP.Add(old.GHatP);
+                    if (station.Color.Count == 0) station.Color.Add(old.Color);
+                    if (station.Label.Length == 0) station.Label = old.Label;
+                    if (station.MarkerScale <= 0) station.MarkerScale = old.MarkerScale;
+                }
+                stations[update.StationName] = (index, station);
+            }
+        }
+
+        internal VizMessage Since(int first, int last)
+        {
+            VizMessage result = null;
+            foreach (var entry in maps.Values)
+                if (entry.index >= first && entry.index <= last)
+                    (result ??= new VizMessage()).QuadMaps.Add(entry.map);
+            foreach (var entry in stations.Values)
+                if (entry.index >= first && entry.index <= last)
+                    (result ??= new VizMessage()).Locations.Add(entry.station);
+            return result;
+        }
+    }
+
+    private static readonly OverlayState evictedOverlays = new();
+
+    // Each consumer owns its cursor. Fold a missed prefix into one update,
+    // then let the consumer process every still-resident sample in order.
+    internal static VizMessage ReadOverlaySample(ref int index, int last)
+    {
+        if (!RollingHeadless) return GetMessageAtIndex(index);
+        lock (liveHistoryLock)
+        {
+            int first = timestepsTotal - HeadlessHistoryLength;
+            if (index >= first) return GetMessageAtIndex(index);
+            int start = index;
+            index = Math.Min(last, first - 1);
+            return evictedOverlays.Since(start, index);
+        }
     }
 
     // The first file scan and live reception both visit samples in order. Keep
@@ -436,6 +519,8 @@ public static class MessageList
                 foreach (var history in lineColors.Values) history.TrimBefore(first);
                 epochHistory.TrimBefore(first);
                 foreach (var history in cameraHistory.Values) history.TrimBefore(first);
+                // Forget the previous run when its successor leaves the resident window.
+                if (IsRunStart(first - 1)) evictedOverlays.Clear();
                 if (runStarts.Length > 0 && runStarts[0] < first)
                     runStarts = runStarts.SkipWhile(start => start < first).ToArray();
             }
@@ -713,6 +798,7 @@ public static class MessageList
         {
             liveCameraSettings.Clear();
             cameraHistory.Clear();
+            evictedOverlays.Clear();
             epochHistory.Clear();
             sceneHistory.Clear();
             restartSetups.Clear();
@@ -1309,6 +1395,7 @@ public static class MessageList
         endMsgIndexToPlot =0;
         VisibleHistoryUpdateCount = 0;
         cameraHistory.Clear();
+        evictedOverlays.Clear();
         epochHistory.Clear();
         sceneHistory.Clear();
         restartSetups.Clear();

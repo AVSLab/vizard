@@ -582,5 +582,38 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
             Object.DestroyImmediate(marker);
         }
     }
+
+    [TestCase(20, 1)]
+    [TestCase(21, 1)]
+    [TestCase(50, 7)]
+    public void DelayedOpNavStartupAppliesMapCommandsOnce(int count, int command)
+    {
+        // Pre-register a mesh so the real manager can dispatch the command without a HUD scene.
+        var manager = root.AddComponent<QuadMapManager>();
+        var map = root.AddComponent<QuadMapMethods>();
+        map.meshObject = new GameObject("Solar cell");
+        map.meshObject.transform.SetParent(root.transform);
+        var field = typeof(QuadMapManager).GetField("allQuadMaps",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        var maps = (System.Collections.Generic.Dictionary<int, QuadMapMethods>)field.GetValue(manager);
+        maps.Add(3, map);
+        for (int i = 1; i <= count; i++)
+        {
+            var frame = new VizMessage { CurrentTime = new VizMessage.Types.TimeStamp { FrameNumber = i } };
+            if (i == command) frame.QuadMaps.Add(new VizMessage.Types.QuadMap { ID = 3, IsHidden = true });
+            MessageList.AddLiveMessage(frame);
+        }
+        MessageList.CurrentIndex = count - 1;
+        var tick = typeof(QuadMapManager).GetMethod("FixedUpdate",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        tick.Invoke(manager, null);
+        Assert.IsFalse(map.meshObject.activeSelf, "Lost map update before first exposure");
+        map.meshObject.SetActive(true);
+        MessageList.AddLiveMessage(new VizMessage { CurrentTime = new VizMessage.Types.TimeStamp { FrameNumber = count + 1 } });
+        MessageList.CurrentIndex = count;
+        tick.Invoke(manager, null);
+        Assert.IsTrue(map.meshObject.activeSelf, "Repeated a consumed command");
+        Assert.AreEqual(20, MessageList.LoadedMessagesCount);
+    }
 }
 #endif

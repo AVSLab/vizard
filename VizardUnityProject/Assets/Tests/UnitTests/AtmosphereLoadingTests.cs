@@ -40,7 +40,7 @@ public class AtmosphereLoadingTests : PlaybackTestFixture
     private sealed class OpNavScene : ScenarioSceneManager
     {
         public int Captures;
-        internal override void CaptureOpNavImage() => Captures++;
+        internal override void CaptureOpNavImage(AtomicImageBuffer request) => Captures++;
     }
 
     private OpNavScene scene;

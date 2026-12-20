@@ -61,6 +61,8 @@ public class ScenarioSceneManager : MonoBehaviour
 	private GameObject worldCenterObject; //Parent to main camera in -NoDisplay Mode
 	private OpNavMainCameraController opNavCameraController; //Controls main camera in -NoDisplay mode
 
+	private QuadMapManager quadMaps;
+	private LocationManager locations;
 	private readonly CameraAtmosphereWait atmosphereWait = new CameraAtmosphereWait();
 
 /// <summary>
@@ -182,27 +184,33 @@ public class ScenarioSceneManager : MonoBehaviour
 		{
 			MessageList.CurrentIndex = latest;
 		}
-		CaptureOpNavImage();
-	}
-
-	internal virtual void CaptureOpNavImage()
-	{
 		var request = AtomicImageBuffer.Pending;
-		if (request == null) return;
 		try
 		{
-			string spacecraftName = CameraMessageUtilities.GetCameraParentName(request.CameraID);
-			opNavCameraController.SetSpacecraftAsWorldCenterTarget_NoDisplayMode(spacecraftName);
-			if (!opNavCameraController.ConfigureMainCameraToInstrumentCamera(request.CameraID)) return;
-			celestialBodyFactory.UpdateCelestialBodies();
-			spacecraftFactory.UpdateAllSpacecraft();
-			request.Complete(opNavCameraController.CaptureScreenshot(request.CameraID));
+			// A request can select a sample after FixedUpdate has run. Advance
+			// the same command cursors before exposure, including at startup.
+			if (!quadMaps) quadMaps = GetComponentInChildren<QuadMapManager>(true);
+			if (!locations) locations = GetComponentInChildren<LocationManager>(true);
+			if (quadMaps) quadMaps.ApplyThroughCurrentFrame();
+			if (locations) locations.ApplyThroughCurrentFrame();
+			CaptureOpNavImage(request);
 		}
 		catch (Exception error)
 		{
-			request.Complete(null);
+			request?.Complete(null);
 			Debug.LogException(error);
 		}
+	}
+
+	internal virtual void CaptureOpNavImage(AtomicImageBuffer request)
+	{
+		if (request == null) return;
+		string spacecraftName = CameraMessageUtilities.GetCameraParentName(request.CameraID);
+		opNavCameraController.SetSpacecraftAsWorldCenterTarget_NoDisplayMode(spacecraftName);
+		if (!opNavCameraController.ConfigureMainCameraToInstrumentCamera(request.CameraID)) return;
+		celestialBodyFactory.UpdateCelestialBodies();
+		spacecraftFactory.UpdateAllSpacecraft();
+		request.Complete(opNavCameraController.CaptureScreenshot(request.CameraID));
 	}
 
 	private void OnDestroy ()

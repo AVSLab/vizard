@@ -28,7 +28,7 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
     private sealed class CaptureScene : ScenarioSceneManager
     {
         public VizMessage Captured;
-        internal override void CaptureOpNavImage() => Captured = MessageList.CurrentMessage;
+        internal override void CaptureOpNavImage(AtomicImageBuffer request) => Captured = MessageList.CurrentMessage;
     }
 
     private GameObject root;
@@ -614,6 +614,33 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
         tick.Invoke(manager, null);
         Assert.IsTrue(map.meshObject.activeSelf, "Repeated a consumed command");
         Assert.AreEqual(20, MessageList.LoadedMessagesCount);
+    }
+
+    [Test]
+    public void OpNavAppliesMapBeforeImmediateCapture()
+    {
+        VizardGUISettings.UseAtmosphereShaderIfAvailable = false;
+        var scene = root.AddComponent<CaptureScene>();
+        var manager = root.AddComponent<QuadMapManager>();
+        var map = root.AddComponent<QuadMapMethods>();
+        map.meshObject = new GameObject("Map");
+        map.meshObject.transform.SetParent(root.transform);
+        var field = typeof(QuadMapManager).GetField("allQuadMaps",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        var maps = (System.Collections.Generic.Dictionary<int, QuadMapMethods>)field.GetValue(manager);
+        maps.Add(3, map);
+        MessageList.AddLiveMessage(new VizMessage());
+        foreach (bool hide in new[] { true, false, true })
+        {
+            MessageList.AddLiveMessage(new VizMessage
+            {
+                QuadMaps = { new VizMessage.Types.QuadMap { ID = 3, IsHidden = hide } }
+            });
+            scene.TryCaptureOpNavImage(0);
+            Assert.AreEqual(!hide, map.meshObject.activeSelf);
+            scene.TryCaptureOpNavImage(0);
+            Assert.AreEqual(!hide, map.meshObject.activeSelf);
+        }
     }
 }
 #endif

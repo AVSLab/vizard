@@ -52,26 +52,17 @@ public class QuadMapManager : MonoBehaviour
         }
     }
     
-    void FixedUpdate()
-    {
-        if (lastProcessedIndex != MessageList.CurrentIndex)
-        {
-                for (int desiredIndex = lastProcessedIndex + 1;
-                     desiredIndex <= MessageList.CurrentIndex;
-                     desiredIndex++)
-                {
-                    VizMessage messageToProcess = MessageList.ReadOverlaySample(ref desiredIndex, MessageList.CurrentIndex);
-                    if (messageToProcess != null)
-                    {
-                        ProcessQuadMaps(messageToProcess, desiredIndex);
-                    }
-                    else
-                    {
-                        desiredIndex = MessageList.SkipMissingSample(desiredIndex);
-                    }
-                }
-        }
+    private void FixedUpdate() => ApplyThroughCurrentFrame();
 
+    internal void ApplyThroughCurrentFrame()
+    {
+        if (lastProcessedIndex == MessageList.CurrentIndex) return;
+        for (int index = lastProcessedIndex + 1; index <= MessageList.CurrentIndex; index++)
+        {
+            var sample = MessageList.ReadOverlaySample(ref index, MessageList.CurrentIndex);
+            if (sample != null) ProcessQuadMaps(sample, index);
+            else index = MessageList.SkipMissingSample(index);
+        }
         lastProcessedIndex = MessageList.CurrentIndex;
     }
 

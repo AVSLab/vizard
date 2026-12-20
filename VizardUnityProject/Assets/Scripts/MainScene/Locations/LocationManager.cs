@@ -50,8 +50,9 @@ public class LocationManager : MonoBehaviour
         }
     }
 
-    // Update is called once per frame
-    void FixedUpdate()
+    private void FixedUpdate() => ApplyThroughCurrentFrame();
+
+    internal void ApplyThroughCurrentFrame()
     {
 
         if (firstUpdate)
@@ -71,27 +72,16 @@ public class LocationManager : MonoBehaviour
             }
 
             firstUpdate = false;
-        }else{
-            if (lastProcessedIndex != MessageList.CurrentIndex)
-            {
-
-                for (int desiredIndex = lastProcessedIndex + 1;
-                     desiredIndex <= MessageList.CurrentIndex;
-                     desiredIndex++)
-                {
-                    VizMessage messageToProcess = MessageList.ReadOverlaySample(ref desiredIndex, MessageList.CurrentIndex);
-                    if (messageToProcess != null)
-                    {
-                        ProcessLocations(messageToProcess, desiredIndex);
-                    }
-                    else
-                    {
-                        desiredIndex = MessageList.SkipMissingSample(desiredIndex);
-                    }
-                }
-                lastProcessedIndex = MessageList.CurrentIndex;
-            }
         }
+
+        if (lastProcessedIndex == MessageList.CurrentIndex) return;
+        for (int index = lastProcessedIndex + 1; index <= MessageList.CurrentIndex; index++)
+        {
+            var sample = MessageList.ReadOverlaySample(ref index, MessageList.CurrentIndex);
+            if (sample != null) ProcessLocations(sample, index);
+            else index = MessageList.SkipMissingSample(index);
+        }
+        lastProcessedIndex = MessageList.CurrentIndex;
     }
 
     private void ProcessLocations(VizMessage msg, int msgIndex)

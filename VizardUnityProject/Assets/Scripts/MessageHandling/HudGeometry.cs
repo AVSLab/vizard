@@ -26,6 +26,17 @@ internal static class HudGeometry
         values.Count == 3 && float.IsFinite((float)values[0]) &&
         float.IsFinite((float)values[1]) && float.IsFinite((float)values[2]);
 
+    internal static bool ValidDirection(RepeatedField<double> axis)
+    {
+        if (!FiniteVector3(axis)) return false;
+        float x = (float)axis[0], y = (float)axis[1], z = (float)axis[2];
+        float squared = x * x + y * y + z * z;
+        return squared > 0 && float.IsFinite(squared);
+    }
+
+    internal static bool ValidMount(RepeatedField<double> position, RepeatedField<double> axis) =>
+        FiniteVector3(position) && ValidDirection(axis);
+
     internal static string SensorError(VizMessage.Types.GenericSensor sensor)
     {
         if (!FiniteVector3(sensor.Position)) return "requires a three-component position.";

@@ -123,7 +123,7 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
     {
         var frame = Frame(2);
         frame.Spacecraft[1].ParentSpacecraftName = "sat0";
-        frame.Spacecraft[0].ReactionWheels.Add(new Types.ReactionWheel());
+        frame.Spacecraft[0].ReactionWheels.Add(new Types.ReactionWheel { SpinAxisVector = { 0, 0, 1 } });
         CheckReply(Send(frame));
         var next = frame.Clone();
         next.Settings = null;
@@ -1397,6 +1397,44 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
             VizardGUISettings.ConsoleMsgText = console;
             System.IO.File.Delete(path);
         }
+    }
+
+    [TestCase("reaction wheel", "short")]
+    [TestCase("reaction wheel", "zero")]
+    [TestCase("thruster", "position")]
+    [TestCase("thruster", "short")]
+    [TestCase("thruster", "zero")]
+    [TestCase("sun sensor", "position")]
+    [TestCase("sun sensor", "short")]
+    [TestCase("sun sensor", "zero")]
+    [TestCase("light", "position")]
+    [TestCase("light", "short")]
+    [TestCase("light", "zero")]
+    [TestCase("transceiver", "position")]
+    [TestCase("transceiver", "short")]
+    [TestCase("transceiver", "zero")]
+    [TestCase("transceiver", "nonfinite")]
+    public void LiveDeviceMountMustBeUsableBeforeSceneCreation(string kind, string issue)
+    {
+        var broken = DeviceSetup();
+        var sc = broken.Spacecraft[0];
+        var (position, axis) = kind switch
+        {
+            "reaction wheel" => (sc.ReactionWheels[0].Position, sc.ReactionWheels[0].SpinAxisVector),
+            "thruster" => (sc.Thrusters[0].Position, sc.Thrusters[0].ThrustVector),
+            "sun sensor" => (sc.CSS[0].Position, sc.CSS[0].NormalVector),
+            "light" => (sc.Lights[0].Position, sc.Lights[0].NormalVector),
+            _ => (sc.Transceivers[0].Position, sc.Transceivers[0].NormalVector)
+        };
+        if (issue == "position") position.RemoveAt(2);
+        if (issue == "short") axis.RemoveAt(2);
+        if (issue == "zero") axis[0] = axis[1] = axis[2] = 0;
+        if (issue == "nonfinite") position[0] = double.PositiveInfinity;
+        CheckReply(Send(broken), kind);
+        Assert.AreEqual(0, MessageList.TimestepsTotal);
+        CheckReply(Send(DeviceSetup()));
+        CheckReply(Send(DeviceTelemetry()));
+        Assert.AreEqual(2, MessageList.TimestepsTotal);
     }
 
     private static VizMessage DeviceSetup()

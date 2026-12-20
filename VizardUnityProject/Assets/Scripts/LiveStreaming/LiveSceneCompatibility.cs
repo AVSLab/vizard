@@ -46,6 +46,23 @@ internal sealed class LiveSceneCompatibility
                 return $"Spacecraft {i} requires three finite components each for position, velocity and rotation.";
             if (requireSensorSetup)
             {
+                // The HUD reads these vectors once. Subsequent samples may contain
+                // only the measurements and actuator states.
+                for (int j = 0; j < craft.ReactionWheels.Count; j++)
+                    if (!HudGeometry.ValidDirection(craft.ReactionWheels[j].SpinAxisVector))
+                        return $"Invalid reaction wheel {j} on spacecraft {i}. Supply a nonzero XYZ spin axis.";
+                for (int j = 0; j < craft.Thrusters.Count; j++)
+                    if (!HudGeometry.ValidMount(craft.Thrusters[j].Position, craft.Thrusters[j].ThrustVector))
+                        return MountError("thruster", j, i);
+                for (int j = 0; j < craft.CSS.Count; j++)
+                    if (!HudGeometry.ValidMount(craft.CSS[j].Position, craft.CSS[j].NormalVector))
+                        return MountError("coarse sun sensor", j, i);
+                for (int j = 0; j < craft.Transceivers.Count; j++)
+                    if (!HudGeometry.ValidMount(craft.Transceivers[j].Position, craft.Transceivers[j].NormalVector))
+                        return MountError("transceiver", j, i);
+                for (int j = 0; j < craft.Lights.Count; j++)
+                    if (!HudGeometry.ValidMount(craft.Lights[j].Position, craft.Lights[j].NormalVector))
+                        return MountError("light", j, i);
                 for (int j = 0; j < craft.GenericSensors.Count; j++)
                 {
                     string problem = HudGeometry.SensorError(craft.GenericSensors[j]);
@@ -70,6 +87,9 @@ internal sealed class LiveSceneCompatibility
         }
         return null;
     }
+
+    private static string MountError(string type, int index, int spacecraft) =>
+        $"Invalid {type} {index} on spacecraft {spacecraft}. Supply a finite XYZ position and a nonzero XYZ direction.";
 
     private static string CheckCameraParameters(VizMessage.Types.CameraConfig camera)
     {

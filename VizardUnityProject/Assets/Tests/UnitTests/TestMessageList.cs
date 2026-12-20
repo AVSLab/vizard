@@ -194,5 +194,64 @@ public class TestMessageList : PlaybackTestFixture
             if (saved != null) File.Delete(saved);
         }
     }
+
+    [TestCase("forward")]
+    [TestCase("backward")]
+    [TestCase("restart")]
+    [TestCase("normal")]
+    [TestCase("buffered")]
+    [TestCase("slider")]
+    public void RealTimePlaybackRebasesAfterDiscontinuousChanges(string action)
+    {
+        var go = new UnityEngine.GameObject("Playback clock");
+        var old = (DataManager.IsLiveSim, MessageList.PlaybackPaused);
+        try
+        {
+            DataManager.IsLiveSim = false;
+            MessageList.PlaybackPaused = action == "backward";
+            if (action == "buffered" || action == "slider") LoadRecording(BufferRecording);
+            else
+            {
+                foreach (int seconds in new[] { 0, 100, 200, 0, 10, 20, 30 }) // [s]
+                    MessageList.AddLiveMessage(new VizMessage
+                    {
+                        CurrentTime = new VizMessage.Types.TimeStamp
+                        {
+                            FrameNumber = seconds + 1, SimTimeElapsed = seconds * 1e9 // [ns]
+                        },
+                        Settings = seconds == 0 ? new VizMessage.Types.VizSettingsPb() : null
+                    });
+            }
+            var clock = go.AddComponent<ItsAboutTime>();
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic;
+            typeof(ItsAboutTime).GetField("runInRealTimeMode", flags).SetValue(clock, true);
+            MessageList.SetNextIndex(action == "restart" ? 2 : 1);
+            clock.SendMessage("ResetSystemAndSimStartTimes");
+            if (action == "restart" || action == "normal")
+            {
+                clock.SendMessage("RealTimePlaybackUpdate");
+                int expected = action == "restart" ? 3 : 2;
+                Assert.AreEqual(expected, MessageList.CurrentIndex);
+                for (int i = 0; i < 3; i++) clock.SendMessage("RealTimePlaybackUpdate");
+                Assert.LessOrEqual(MessageList.CurrentIndex, expected + 1);
+                return;
+            }
+
+            int index = action == "backward" ? 0 : action == "forward" ? 2 : 100;
+            if (action == "slider") clock.SetArchiveFraction((index + 0.5f) / MessageList.TimestepsTotal);
+            else clock.GoToMessage((index + 1).ToString());
+            Assert.AreEqual(index, MessageList.CurrentIndex);
+            Assert.AreEqual(-1, MessageList.DesiredNextIndex);
+            Assert.AreEqual(action == "backward", MessageList.PlaybackPaused);
+            double anchor = (double)typeof(ItsAboutTime).GetField("simRestartSeconds", flags).GetValue(clock);
+            Assert.AreEqual(MessageList.CurrentMessage.CurrentTime.SimTimeElapsed / 1e9, anchor);
+        }
+        finally
+        {
+            (DataManager.IsLiveSim, MessageList.PlaybackPaused) = old;
+            UnityEngine.Object.DestroyImmediate(go);
+        }
+    }
 }
 #endif

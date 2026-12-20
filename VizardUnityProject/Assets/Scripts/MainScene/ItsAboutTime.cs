@@ -69,7 +69,6 @@ public class ItsAboutTime : MonoBehaviour
     //Real time playback calculation variables
     private DateTime systemTimeAtCurrentMsgDisplayStart;
     private double simTimeOfCurrentMsg;
-    private bool archiveFractionSet;
 
     // Start is called before the first frame update
     void Start()
@@ -229,12 +228,6 @@ public class ItsAboutTime : MonoBehaviour
         {
             CheckForEndOfAvailableMessagesAndSetNextIndex(MessageList.CurrentIndex + 1);
             missionMsgRolloverSystemTime = DateTime.Now;
-        }
-
-        if (archiveFractionSet)
-        {
-            ResetSystemAndSimStartTimes();
-            archiveFractionSet = false;
         }
     }
 
@@ -473,6 +466,7 @@ public class ItsAboutTime : MonoBehaviour
 
     private void CheckForEndOfAvailableMessagesAndSetNextIndex(int proposedNextIndex)
     {
+        int previous = MessageList.CurrentIndex;
         if (proposedNextIndex >= MessageList.TimestepsTotal)
         {
             if (DataManager.IsLiveSim)
@@ -484,17 +478,20 @@ public class ItsAboutTime : MonoBehaviour
             else
             {
                 MessageList.SetNextIndex(0);
-                if (runInRealTimeMode)
-                {
-                    //Reset the system and sim reference times
-                    ResetSystemAndSimStartTimes();
-                }
             }
         }
         else
         {
             MessageList.SetNextIndex(proposedNextIndex);
         }
+
+        // A buffered selection can take two calls. Rebase only when the
+        // new run's frame is actually selected, never on the held sample.
+        int selected = MessageList.CurrentIndex;
+        if (runInRealTimeMode && MessageList.DesiredNextIndex == -1 &&
+            ((selected != previous && MessageList.IsRunStart(selected)) || selected < previous ||
+             (!DataManager.IsLiveSim && MessageList.TimestepsTotal == 1)))
+            ResetSystemAndSimStartTimes();
     }
 
     private void ResetSystemAndSimStartTimes()
@@ -516,14 +513,15 @@ public class ItsAboutTime : MonoBehaviour
             nextIndex = 0;
         }
 
-        MessageList.SetNextIndex(nextIndex, true);
-        if (runInRealTimeMode)
-        {
-            archiveFractionSet = true;
+        SeekToIndex(nextIndex);
+    }
+
+    private void SeekToIndex(int index)
+    {
+        MessageList.SetNextIndex(index, true);
+        if (MessageList.DesiredNextIndex != -1) MessageList.SetNextIndex(index, true);
+        if (runInRealTimeMode && MessageList.CurrentIndex == index && MessageList.DesiredNextIndex == -1)
             ResetSystemAndSimStartTimes();
-        }
-        
-        MessageList.SetNextIndex(nextIndex, true);
     }
 
     public float GetArchiveFraction()
@@ -655,11 +653,7 @@ public class ItsAboutTime : MonoBehaviour
         int messageID = int.Parse(goToID);
         if ((messageID > 0) && (messageID <= MessageList.TimestepsTotal))
         {
-            MessageList.SetNextIndex(messageID - 1, true);
-            if (MessageList.PlaybackPaused)
-            {
-                MessageList.SetNextIndex(messageID - 1, true);
-            }
+            SeekToIndex(messageID - 1);
         }
     }
 

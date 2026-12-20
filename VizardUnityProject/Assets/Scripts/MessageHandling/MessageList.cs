@@ -594,6 +594,16 @@ public static class MessageList
     private static readonly LineColor defaultColor = new();
     private static bool pendingColors;
 
+    // Match the actual ground track and subset writer when frames omit an unchanged color.
+    internal static LineColor CurrentGroundTrackColor(int spacecraftIndex)
+    {
+        var sample = CurrentMessage.Spacecraft[spacecraftIndex].GroundTrackLineColor;
+        if (sample.Count >= 3) return sample;
+        lock (liveHistoryLock)
+            return lineColors.TryGetValue((spacecraftIndex, false), out var history)
+                ? history.At(CurrentIndex, sample) : sample;
+    }
+
     private static void RecordColor(int index, int craft, bool orbit, LineColor color)
     {
         if (color.Count < 3) return;

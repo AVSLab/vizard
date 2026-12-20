@@ -776,6 +776,48 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         CheckQuarterOrbit(rotating ? 3 * Math.PI / 8 : Math.PI / 2);
     }
 
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
+    public void OsculatingTrackMatchesRecordedColorAcrossSparseFrames(int components)
+    {
+        AddFrame();
+        AddFrame();
+        var command = MessageList.CurrentMessage.Clone();
+        command.CurrentTime.FrameNumber = 3;
+        command.CurrentTime.SimTimeElapsed = 2 * SampleInterval * 1e9; // [ns]
+        command.Spacecraft[0].GroundTrackLineColor.Add(new[] { 255, 0, 0, 51 });
+        MessageList.AddLiveMessage(command);
+        var sparse = command.Clone();
+        sparse.CurrentTime.FrameNumber = 4;
+        sparse.CurrentTime.SimTimeElapsed = 3 * SampleInterval * 1e9; // [ns]
+        var color = sparse.Spacecraft[0].GroundTrackLineColor;
+        color.Clear();
+        for (int i = 0; i < components; i++) color.Add(0);
+        MessageList.AddLiveMessage(sparse);
+        MessageList.SetNextIndex(3);
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        var saved = MessageList.MessageForRecording(3, 3).Spacecraft[0];
+        var expected = SpacecraftStateUtilities.GetGroundTrackColorFromMessage(saved, Color.white);
+        Assert.AreEqual(new Color(1, 0, 0, 0.2f), expected);
+        foreach (int index in new[] { 3, 1, 2, 3 })
+        {
+            MessageList.SetNextIndex(index, true);
+            Draw();
+            CheckTrack();
+            Assert.AreEqual(index == 1 ? Color.white : expected, line.startColor);
+            Assert.AreEqual(line.startColor, line.endColor);
+        }
+        Assert.AreEqual(components, color.Count);
+
+        var restart = MessageList.GetMessageAtIndex(0).Clone();
+        restart.Settings = new VizMessage.Types.VizSettingsPb();
+        MessageList.AddLiveMessage(restart);
+        MessageList.SetNextIndex(4);
+        Draw();
+        Assert.AreEqual(Color.white, line.startColor);
+    }
+
     [Test]
     public void PausedTrackFollowsZoomAndStyleWithoutRebuildingVertices()
     {

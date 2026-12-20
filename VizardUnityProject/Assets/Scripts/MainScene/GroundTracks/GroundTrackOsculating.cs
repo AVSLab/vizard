@@ -198,8 +198,7 @@ public class GroundTrackOsculating : MonoBehaviour
 
     private void UpdateColor()
     {
-	    Color newColor = VizardGUISettings.CreateColorFromIntArray(MessageList.CurrentMessage
-		    .Spacecraft[spacecraftIndex].GroundTrackLineColor);
+	    Color newColor = VizardGUISettings.CreateColorFromIntArray(MessageList.CurrentGroundTrackColor(spacecraftIndex));
 	    if (lastColor is { } color && color.Equals(newColor)) return;
 	    lastColor = newColor;
 	    groundTrackLine.startColor = newColor;

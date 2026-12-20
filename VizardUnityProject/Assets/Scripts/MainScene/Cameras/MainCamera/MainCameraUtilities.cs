@@ -56,6 +56,12 @@ public static class MainCameraUtilities
         if (distance <= wall) return distance;
         if (distance <= TrueCameraDistanceToTargetMeters) return wall;
 
+        return StackedDistanceMeters(distance, wall);
+    }
+
+    // The viewer can clamp its own zoom, but that must never change an instrument's rays.
+    internal static double StackedDistanceMeters(double distance, double wall)
+    {
         // Below e meters use the tangent to log10(x) that passes through zero.
         // This preserves the distant projection and joins it with matching slope.
         double excess = distance - wall; // [m]

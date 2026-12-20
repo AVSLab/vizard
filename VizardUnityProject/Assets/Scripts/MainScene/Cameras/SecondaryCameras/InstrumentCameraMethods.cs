@@ -93,17 +93,16 @@ public class InstrumentCameraMethods : MonoBehaviour {
 		{
 			CameraMessageUtilities.SetDepthClippingPlanes(myCamera, nearClipPlane, farClipPlane);
 		}
-		else if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
+		else
 		{
 			CameraMessageUtilities.SetLocalColorClippingPlanes(myCamera);
-		}
-		else if (MainCameraUtilities.MainCamera)
-		{
-			// Restore the main camera range even if the view changed without a zoom step.
-			myCamera.farClipPlane = MainCameraUtilities.MainCamera.farClipPlane;
-			myCamera.nearClipPlane = MainCameraUtilities.MainCamera.nearClipPlane;
+			colorProjection.Apply(transform, depth: false);
 		}
 	}
+
+	private readonly InstrumentSceneProjection colorProjection = new InstrumentSceneProjection();
+	private void OnPostRender() => colorProjection.RestoreDisplay();
+	private void OnDisable() => colorProjection.RestoreDisplay();
 
 	void Update()
 	{

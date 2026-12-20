@@ -398,5 +398,47 @@ public class SpacecraftRenderingTests : PlaybackTestFixture
         Assert.AreEqual(id, camera.cameraID);
         Assert.AreEqual($"InstrumentCamera{id}", camera.name);
     }
+
+    [TestCase(0f, false)]
+    [TestCase(50f, false)]
+    [TestCase(50f, true)]
+    public void InstrumentColorProjectsFromMountAndRestoresViewer(float offset, bool planetView)
+    {
+        const float scale = 4; // [Unity units/m]
+        const double center = 1.5e11; // [m]
+        var camera = Instrument(scale);
+        camera.transform.localPosition = new Vector3(offset, 0, 0.4f); // [m]
+        var target = Body("Target", Vector3.one);
+        Cameras.CameraTarget = target.gameObject;
+        Bodies.ViewIsSpacecraftLocal = !planetView;
+        chaser.transform.position = new Vector3(20, 50, 100);
+        chaser.transform.localScale = Vector3.one * 5;
+        target.transform.position = Vector3.right * 800;
+        MessageList.AddLiveMessage(new VizMessage
+        {
+            Spacecraft =
+            {
+                new VizMessage.Types.Spacecraft { Position = { center, 0, 0 } },
+                new VizMessage.Types.Spacecraft { Position = { center - 1200, offset, 0 } }
+            }
+        });
+        var observed = Vector3.zero;
+        void Measure(Camera rendering)
+        {
+            if (rendering == camera) observed = camera.WorldToViewportPoint(target.transform.position);
+        }
+
+        Camera.onPreRender += Measure;
+        try { camera.Render(); }
+        finally { Camera.onPreRender -= Measure; }
+
+        Assert.AreEqual(0.5f, observed.x, 1e-5f);
+        Assert.AreEqual(0.5f, observed.y, 1e-5f);
+        Assert.Greater(observed.z, camera.nearClipPlane);
+        Assert.Less(observed.z, camera.farClipPlane);
+        Assert.AreEqual(Vector3.right * 800, target.transform.position);
+        Assert.AreEqual(new Vector3(20, 50, 100), chaser.transform.position);
+        Assert.AreEqual(Vector3.one * 5, chaser.transform.localScale);
+    }
 }
 #endif

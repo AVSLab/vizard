@@ -40,6 +40,7 @@ public class InstrumentCameraMethods : MonoBehaviour {
 	private Quaternion cameraOrientation;
 
 	private double renderRate;
+	private VizMessage.Types.TimeStamp lastScheduledSample;
 
 	public Camera myCamera;
 	public GameObject myPanelTexture;
@@ -142,20 +143,20 @@ public class InstrumentCameraMethods : MonoBehaviour {
 				takeTestImage = false;
 			}
 
-			if (!DataManager.InNoDisplayMode)
-			{
-				//Don't use the render rate in op-nav mode, even if it's set - this may need to be readdressed later
-				if (renderRate > 0)
-				{
-					if (MessageList.CurrentMessage.CurrentTime.SimTimeElapsed % renderRate == 0)
-					{
-						CaptureImageFromOutputTexture(true); //Time to take a picture
-						takeTestImage = false;
-					}
-				}
-			}
-
+			if (!DataManager.InNoDisplayMode && renderRate > 0 &&
+			    ScheduleImage(MessageList.CurrentMessage.CurrentTime, renderRate))
+				CaptureImageFromOutputTexture(true);
 		}
+	}
+
+	// The same sample can remain selected for many render frames. A new
+	// run can reuse both the elapsed time and frame number, but not the
+	// timestamp object. Retain only the timestamp, never the scene payload.
+	internal bool ScheduleImage(VizMessage.Types.TimeStamp sample, double interval)
+	{
+		if (ReferenceEquals(lastScheduledSample, sample)) return false;
+		lastScheduledSample = sample;
+		return sample != null && interval > 0 && sample.SimTimeElapsed % interval == 0;
 	}
 
 	public byte[] CaptureImageFromOutputTexture(bool saveToFile, bool isDepthTestImage = false)

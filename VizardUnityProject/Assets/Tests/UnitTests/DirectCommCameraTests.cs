@@ -288,5 +288,19 @@ public class DirectCommCameraTests : PlaybackTestFixture
         Assert.AreEqual(2, reply.Result.FrameCount);
         Assert.AreSame(material, instrument.myCamera.GetComponent<Skybox>().material);
     }
+
+    [Test]
+    public void ScheduledCameraSavesOncePerVisitToADueSample()
+    {
+        const double interval = 2e9; // [ns]
+        var due = new VizMessage.Types.TimeStamp { FrameNumber = 2, SimTimeElapsed = interval };
+        Assert.IsTrue(instrument.ScheduleImage(due, interval));
+        Assert.IsFalse(instrument.ScheduleImage(due, interval), "Idle render tick");
+        Assert.IsTrue(instrument.ScheduleImage(due.Clone(), interval), "New run at the same time");
+        var next = new VizMessage.Types.TimeStamp { FrameNumber = 3, SimTimeElapsed = 3e9 }; // [ns]
+        Assert.IsFalse(instrument.ScheduleImage(next, interval));
+        Assert.IsTrue(instrument.ScheduleImage(due, interval), "Deliberate rewind");
+        Assert.IsFalse(instrument.ScheduleImage(due, interval));
+    }
 }
 #endif

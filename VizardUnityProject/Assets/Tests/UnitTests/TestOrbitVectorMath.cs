@@ -489,5 +489,29 @@ public class TestOrbitVectorMath : PlaybackTestFixture
         CollectionAssert.AreEqual(identity, OrbitVectorMath.CalculateHillFrame(position, velocity));
         CollectionAssert.AreEqual(identity, OrbitVectorMath.CalculateVelocityFrame(position, velocity));
     }
+
+    [TestCase(1, 0.000001)]
+    [TestCase(-1, 0.000001)]
+    [TestCase(1, 0.001)]
+    [TestCase(-1, 0.001)]
+    [TestCase(11, 0.01)]
+    [TestCase(-11, 0.01)]
+    [TestCase(1, 1000)]
+    public void NearRadialDeputyStaysCloseToMeasuredState(double radialKmPerSec, double transverseMetersPerSec)
+    {
+        var r = new Unity.Mathematics.double3(7000, 0, 0); // [km]
+        var v = new Unity.Mathematics.double3(radialKmPerSec, transverseMetersPerSec / 1000, 0); // [km/s]
+        var elements = new double[10];
+        Assert.IsTrue(OrbitalMotion.TryWriteElements(EarthMu, r, v, elements));
+        var deputy = new OrbitalMotion.PropagatedOrbit(elements, EarthMu);
+        // The first omitted Taylor term is below a micrometer at these short intervals.
+        var acceleration = -EarthMu / (r.x * r.x * r.x) * r; // [km/s^2]
+        foreach (double dt in new[] { -0.01, 0, 0.01 }) // [s]
+        {
+            var expected = r + dt * v + 0.5 * dt * dt * acceleration;
+            double error = Unity.Mathematics.math.distance(deputy.PositionAt(dt), expected); // [km]
+            Assert.Less(error, 1e-5, $"Position error in km at {dt} s");
+        }
+    }
 }
 #endif

@@ -142,19 +142,32 @@ public static class OrbitalMotion
 			e = elements[1];
 			double current = elements[5]; // [rad]
 			double pScale = a; // [km] signed for a hyperbola
-			double qScale = Abs(a) * Sqrt(Abs(1 - e * e)); // [km]
+			// For almost radial motion 1 - e can round away. Use the measured
+			// radius and angular-momentum-derived periapsis instead of dividing
+			// by that difference. Element-only callers may omit the radius.
+			double periapsis = elements.Length > 8 ? elements[8] : 0; // [km]
+			double radius = elements.Length > 6 ? elements[6] : 0; // [km]
+			double qScale = periapsis > 0 ? Sqrt(Abs(a) * periapsis * (1 + e))
+				: Abs(a) * Sqrt(Abs(1 - e * e)); // [km]
+			bool useRadius = periapsis > 0 && radius > 2 * periapsis && Abs(1 - e) < 1e-6;
 			timeScale = Sqrt(Abs(a * a * a) / mu);
 			if (a > 0)
 			{
 				// Keep inbound anomalies near zero. Near periapsis, subtracting
 				// small increments from a full revolution can erase the flight time.
 				if (current > PI) current -= 2 * PI;
-				double E = CalculateEccentricAnomaly(current, e);
+				// r - rp = 2 a e sin²(E/2). True anomaly supplies the direction.
+				double E = useRadius
+					? (current < 0 ? -2 : 2) * Asin(Sqrt(Min(1, (radius - periapsis) / (2 * a * e))))
+					: CalculateEccentricAnomaly(current, e);
 				initialMeanAnomaly = E - e * Sin(E);
 			}
 			else if (a < 0)
 			{
-				double H = CalculateHyperbolicAnomaly(current, e);
+				// r - rp = 2 |a| e sinh²(H/2).
+				double H = useRadius
+					? (current < 0 ? -2 : 2) * System.Math.Asinh(Sqrt((radius - periapsis) / (-2 * a * e)))
+					: CalculateHyperbolicAnomaly(current, e);
 				initialMeanAnomaly = e * Sinh(H) - H;
 			}
 			else

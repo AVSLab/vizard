@@ -1676,5 +1676,26 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
             System.IO.File.Delete(path);
         }
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TrimInheritsLastValidStationFieldOfView(bool change)
+    {
+        var frame = Frame(1);
+        frame.Locations.Add(new Types.Location { StationName = "A", ParentBodyName = "sat0", RGPP = { 1, 2, 3 },
+                                                 GHatP = { 1, 0, 0 }, FieldOfView = 75, Range = 2000 });
+        MessageList.AddLiveMessage(frame);
+        var hide = Frame(1);
+        hide.Settings = null;
+        hide.Locations.Add(new Types.Location { StationName = "A", IsHidden = true });
+        MessageList.AddLiveMessage(hide);
+        var show = Frame(1);
+        show.Settings = null;
+        show.Locations.Add(new Types.Location { StationName = "A", Label = "Visible", FieldOfView = change ? 50 : 0 });
+        MessageList.AddLiveMessage(show);
+        var restored = MessageList.MessageForRecording(2, 2).Locations[0];
+        Assert.AreEqual(3, restored.RGPP.Count);
+        Assert.AreEqual(change ? 50 : 75, restored.FieldOfView, "FOV inherited by FullLocationMethods");
+    }
 }
 #endif

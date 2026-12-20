@@ -225,6 +225,22 @@ public static class MessageList
         }
     }
 
+    // Both the live marker and a standalone recording need a complete
+    // definition when a command only changes visibility or the label.
+    internal static Location MergeLocation(Location previous, Location update)
+    {
+        var station = update.Clone();
+        if (station.ParentBodyName.Length == 0) station.ParentBodyName = previous.ParentBodyName;
+        if (station.RGPP.Count == 0) station.RGPP.Add(previous.RGPP);
+        if (station.GHatP.Count == 0) station.GHatP.Add(previous.GHatP);
+        if (station.Color.Count == 0) station.Color.Add(previous.Color);
+        if (station.Label.Length == 0) station.Label = previous.Label;
+        if (station.MarkerScale <= 0) station.MarkerScale = previous.MarkerScale;
+        float angle = (float)station.FieldOfView; // [deg]
+        if (angle < 0.0001f || angle > 179.9999f) station.FieldOfView = previous.FieldOfView;
+        return station;
+    }
+
     // Keep only the last effective definition per object outside the rolling
     // window. A visibility or label update need not repeat the original mesh.
     private sealed class OverlayState
@@ -262,13 +278,7 @@ public static class MessageList
                 {
                     var old = previous.station;
                     if (old.Equals(update)) continue;
-                    station = update.Clone();
-                    if (station.ParentBodyName.Length == 0) station.ParentBodyName = old.ParentBodyName;
-                    if (station.RGPP.Count == 0) station.RGPP.Add(old.RGPP);
-                    if (station.GHatP.Count == 0) station.GHatP.Add(old.GHatP);
-                    if (station.Color.Count == 0) station.Color.Add(old.Color);
-                    if (station.Label.Length == 0) station.Label = old.Label;
-                    if (station.MarkerScale <= 0) station.MarkerScale = old.MarkerScale;
+                    station = MergeLocation(old, update);
                 }
                 stations[update.StationName] = (index, station);
             }

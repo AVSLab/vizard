@@ -148,18 +148,15 @@ public class DrawLocationMarker : MonoBehaviour
 
     public void ProcessLocationMessage(VizMessage.Types.Location locMsg, int msgIndex)
     {
-        //Note that only messages that have never been processed before will be forwarded here by LocationManager
-        //First check that the new msg is different from the last received old message (because we were sending
-        //lots of duplicate messages the old way
-        VizMessage.Types.Location currentLocConfig = myMsgs[currentAppliedMsgIndex];
-        if (!locMsg.Equals(currentLocConfig))
-        {
-            myMsgs[msgIndex] = locMsg.Clone();
-            currentAppliedMsgIndex = msgIndex;
-            ApplyLocationSettings(locMsg);  
-        }
+        var previous = myMsgs[currentAppliedMsgIndex];
+        if (previous.Equals(locMsg)) return;
+        var next = MessageList.MergeLocation(previous, locMsg);
+        if (previous.Equals(next)) return;
+        myMsgs[msgIndex] = next;
+        currentAppliedMsgIndex = msgIndex;
+        ApplyLocationSettings(next);
     }
-    
+
     public void ApplyLocationSettings(VizMessage.Types.Location locMsg, bool fromPanel=false){
         if (fromPanel) myMsgs[0] = locMsg.Clone();
         hidden = locMsg.IsHidden;

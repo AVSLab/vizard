@@ -856,5 +856,29 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         draw.SendMessage("FixedUpdate");
         Assert.IsFalse(draw.meshObject.activeSelf);
     }
+
+    [Test]
+    public void SparseStationUpdatePreservesGeometryAndAngleInTheScene()
+    {
+        var canvas = new GameObject("Canvas", typeof(RectTransform));
+        canvas.transform.SetParent(root.transform, false);
+        Settings.GUICanvas = LabelMaker.allLabelsHolder = canvas;
+        LabelMaker.labelHolders = new List<GameObject>();
+        var manager = root.AddComponent<LocationManager>();
+        var station = new VizMessage.Types.Location
+        {
+            StationName = "Station", ParentBodyName = "chief", RGPP = { 1, 2, 3 }, // [m]
+            GHatP = { 1, 0, 0 }, FieldOfView = 75 // [deg]
+        };
+        var marker = manager.AddLocation(station, 0, false).GetComponent<DrawLocationMarker>();
+        marker.ProcessLocationMessage(new VizMessage.Types.Location { StationName = "Station", IsHidden = true }, 1);
+        var update = new VizMessage.Types.Location { StationName = "Station", Label = "New name" };
+        marker.ProcessLocationMessage(update, 2);
+        var current = marker.GetCurrentLocationSettings();
+        Assert.AreEqual(75, current.FieldOfView);
+        Assert.AreEqual(station.RGPP, current.RGPP);
+        Assert.AreEqual("New name", current.Label);
+        Assert.IsEmpty(update.RGPP);
+    }
 }
 #endif

@@ -186,6 +186,12 @@ public class DirectCommunicationController : MonoBehaviour
                 }
                 break;
             case "REQUEST_INPUT":
+                // A rejected peer must not drain commands belonging to the accepted scene.
+                if (rejectedUpdate)
+                {
+                    response.Append("ERROR");
+                    break;
+                }
                 //Send all listened for user input that occurred since last request
                 VizInput inputResponse;
                 lock (inputLock)
@@ -244,6 +250,7 @@ public class DirectCommunicationController : MonoBehaviour
     /// <param name="message">NetMQ image request message</param>
     private byte[] RequestImage(NetMQMessage message)
     {
+        if (rejectedUpdate) return null;
         const string prefix = "REQUEST_IMAGE_";
         string command = message[0].ConvertToString();
         if (!command.StartsWith(prefix, StringComparison.Ordinal) ||

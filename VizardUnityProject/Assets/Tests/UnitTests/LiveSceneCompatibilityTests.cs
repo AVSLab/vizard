@@ -1752,5 +1752,61 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         CheckReply(Send(frame));
         Assert.AreEqual(2, MessageList.TimestepsTotal);
     }
+
+    [Test]
+    public void RejectedPeerCannotConsumePendingInput()
+    {
+        var old = (VizInputUtilities.eventDialogManager, DataManager.SocketIsReceiveOnly);
+        try
+        {
+            DataManager.SocketIsReceiveOnly = false;
+            var input = controller.gameObject.AddComponent<VizInputAccumulator>();
+            controller.SendMessage("Awake");
+            var setup = Frame(1);
+            CheckReply(Send(setup));
+            var dialogs = controller.gameObject.AddComponent<EventDialogManager>();
+            controller.ConnectEventDialogManager(dialogs);
+            dialogs.ReceiveEventReply(new VizEventReply { EventHandlerID = "run", Reply = "Abort" });
+            input.QueueKey("x");
+            CheckReply(Send(Frame(2)), "Expected 1 spacecraft");
+            var request = new NetMQMessage();
+            request.Append("REQUEST_INPUT");
+            Assert.AreEqual("ERROR", controller.RequestCallback(request)[0].ConvertToString());
+            setup.CurrentTime.FrameNumber++;
+            CheckReply(Send(setup));
+            var result = VizInput.Parser.ParseFrom(controller.RequestCallback(request)[1].ToByteArray());
+            Assert.AreEqual("x", result.KeyInputs.Keys);
+            Assert.AreEqual("Abort", result.Replies[0].Reply);
+        }
+        finally
+        {
+            (VizInputUtilities.eventDialogManager, DataManager.SocketIsReceiveOnly) = old;
+        }
+    }
+
+    [Test]
+    public void RejectedPeerCannotCaptureTheOldScene()
+    {
+        var setup = Frame(1);
+        setup.Cameras.Add(CameraSetup(7, "sat0"));
+        CheckReply(Send(setup));
+        CheckReply(Send(Frame(2)), "Expected 1 spacecraft");
+        var request = new NetMQMessage();
+        request.Append("REQUEST_IMAGE_7");
+        NetMQMessage Capture(bool expectCamera)
+        {
+            var reply = System.Threading.Tasks.Task.Run(() => controller.RequestCallback(request));
+            Assert.IsTrue(System.Threading.SpinWait.SpinUntil(
+                () => reply.IsCompleted || AtomicImageBuffer.IsRequestPending, 2000)); // [ms]
+            var pending = AtomicImageBuffer.Pending;
+            pending?.Complete(new byte[] { 1 });
+            Assert.IsTrue(reply.Wait(2000)); // [ms]
+            Assert.AreEqual(expectCamera, pending != null);
+            return reply.Result;
+        }
+        Assert.AreEqual("IMAGE_ERROR", Capture(false)[0].ConvertToString());
+        CheckReply(Send(setup));
+        Assert.AreEqual(1, Capture(true)[1].MessageSize);
+    }
 }
 #endif

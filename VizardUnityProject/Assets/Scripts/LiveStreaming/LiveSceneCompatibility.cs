@@ -26,6 +26,23 @@ internal sealed class LiveSceneCompatibility
     private readonly Dictionary<long, string> cameraParents = new Dictionary<long, string>();
     private readonly HashSet<long> seenCameras = new HashSet<long>();
 
+    private static string CheckCameraParameters(VizMessage.Types.CameraConfig camera)
+    {
+        if (camera.Resolution.Count != 2 || camera.Resolution[0] <= 0 || camera.Resolution[1] <= 0 ||
+            camera.Resolution[0] > int.MaxValue || camera.Resolution[1] > int.MaxValue)
+            return $"Camera {camera.CameraID} requires a positive width and height.";
+        if (camera.CameraPosB.Count != 3 || camera.CameraDirB.Count != 3)
+            return $"Camera {camera.CameraID} requires three position and three orientation components.";
+        for (int axis = 0; axis < 3; axis++)
+        {
+            if (!float.IsFinite((float)camera.CameraPosB[axis]) || !float.IsFinite((float)camera.CameraDirB[axis]))
+                return $"Camera {camera.CameraID} has an invalid position or orientation.";
+        }
+        if (!float.IsFinite((float)camera.FieldOfView))
+            return $"Camera {camera.CameraID} has an invalid field of view.";
+        return null;
+    }
+
     internal static string CheckInitialCameras(VizMessage frame)
     {
         if (frame.Cameras.Count == 0) return null;
@@ -43,6 +60,8 @@ internal sealed class LiveSceneCompatibility
             }
             else if (!mounts.Contains(camera.ParentName))
                 return $"Camera {camera.CameraID} refers to unknown spacecraft parent '{camera.ParentName}'.";
+            string error = CheckCameraParameters(camera);
+            if (error != null) return error;
         }
         return null;
     }
@@ -161,6 +180,8 @@ internal sealed class LiveSceneCompatibility
                 return $"Unexpected or repeated camera ID {camera.CameraID}.";
             if (parent != camera.ParentName)
                 return $"The parent of camera {camera.CameraID} changed.";
+            string error = CheckCameraParameters(camera);
+            if (error != null) return error;
         }
 
         return null;

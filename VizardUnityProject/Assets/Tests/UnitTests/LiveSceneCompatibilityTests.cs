@@ -55,6 +55,13 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         return frame;
     }
 
+    private static Types.CameraConfig CameraSetup(long id, string parent) => new Types.CameraConfig
+    {
+        CameraID = id, ParentName = parent, FieldOfView = 50, // [deg]
+        Resolution = { 512, 512 }, // [pixels]
+        CameraPosB = { 0, 0, 0 }, CameraDirB = { 0, 0, 0 }
+    };
+
     private NetMQMessage Send(VizMessage frame)
     {
         var request = new NetMQMessage();
@@ -146,7 +153,7 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
     public void CheckCameraIdentityAndParentWhileAllowingParameterChanges()
     {
         var frame = Frame();
-        var camera = new Types.CameraConfig { CameraID = 7, ParentName = "sat0" };
+        var camera = CameraSetup(7, "sat0");
         frame.Cameras.Add(camera);
         CheckReply(Send(frame));
         camera.FieldOfView = 12; // [deg]
@@ -247,8 +254,8 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
     public void AcceptReorderedCamerasAndOmittedConfigurationButRejectDuplicateIds()
     {
         var frame = Frame();
-        frame.Cameras.Add(new Types.CameraConfig { CameraID = 3, ParentName = "sat0" });
-        frame.Cameras.Add(new Types.CameraConfig { CameraID = 7, ParentName = "sat1" });
+        frame.Cameras.Add(CameraSetup(3, "sat0"));
+        frame.Cameras.Add(CameraSetup(7, "sat1"));
         CheckReply(Send(frame));
         (frame.Cameras[0], frame.Cameras[1]) = (frame.Cameras[1], frame.Cameras[0]);
         CheckReply(Send(frame));
@@ -280,7 +287,7 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
     public void MatchingFleetComparisonDoesNotAllocate()
     {
         var first = Frame(500);
-        first.Cameras.Add(new Types.CameraConfig { CameraID = 3, ParentName = "sat0" });
+        first.Cameras.Add(CameraSetup(3, "sat0"));
         var scene = new LiveSceneCompatibility(first);
         var next = first.Clone();
         next.Settings = null;
@@ -408,13 +415,13 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
     public void InvalidInitialCameraIdentityIsRejectedBeforeAdmittingTelemetry(long id, bool duplicate)
     {
         var frame = Frame(1);
-        frame.Cameras.Add(new Types.CameraConfig { CameraID = id, ParentName = "sat0" });
+        frame.Cameras.Add(CameraSetup(id, "sat0"));
         if (duplicate) frame.Cameras.Add(frame.Cameras[0].Clone());
         CheckReply(Send(frame), "camera ID");
         Assert.Zero(MessageList.TimestepsTotal);
         frame.Cameras.Clear();
-        frame.Cameras.Add(new Types.CameraConfig { CameraID = 0, ParentName = "sat0" });
-        frame.Cameras.Add(new Types.CameraConfig { CameraID = 1L << 32, ParentName = "sat0" });
+        frame.Cameras.Add(CameraSetup(0, "sat0"));
+        frame.Cameras.Add(CameraSetup(1L << 32, "sat0"));
         CheckReply(Send(frame));
         CheckReply(Send(frame));
         Assert.AreEqual(2, MessageList.TimestepsTotal);
@@ -505,7 +512,7 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
     public void InitialCameraMountRejectsMissingParentBeforeAdmittingFrame(string parent, int count)
     {
         var frame = Frame(count);
-        frame.Cameras.Add(new Types.CameraConfig { CameraID = 17, ParentName = parent });
+        frame.Cameras.Add(CameraSetup(17, parent));
         var reply = Send(frame);
         CheckReply(reply, "17");
         if (parent.Length != 0) StringAssert.Contains(parent, reply[1].ConvertToString());
@@ -513,7 +520,7 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
 
         var corrected = Frame(2);
         corrected.Spacecraft[1].ParentSpacecraftName = "sat0";
-        corrected.Cameras.Add(new Types.CameraConfig { CameraID = 17, ParentName = "sat1" });
+        corrected.Cameras.Add(CameraSetup(17, "sat1"));
         CheckReply(Send(corrected));
         Assert.AreEqual(1, MessageList.TimestepsTotal);
         Assert.AreEqual("sat1", CameraMessageUtilities.GetCameraParentName(17));
@@ -527,7 +534,7 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
     {
         var frame = Frame(1);
         frame.Spacecraft[0].SpacecraftName = name;
-        frame.Cameras.Add(new Types.CameraConfig { CameraID = 4, ParentName = parent });
+        frame.Cameras.Add(CameraSetup(4, parent));
         CheckReply(Send(frame));
         Assert.AreEqual(expected, CameraMessageUtilities.GetCameraParentName(4));
     }
@@ -722,6 +729,41 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         next.Settings = null;
         next.Spacecraft[0].ReactionWheels[0] = new Types.ReactionWheel { WheelSpeed = 5 }; // [rad/s]
         CheckReply(Send(next));
+    }
+
+    [TestCase("resolution", true)]
+    [TestCase("position", true)]
+    [TestCase("orientation", true)]
+    [TestCase("resolution", false)]
+    [TestCase("position", false)]
+    [TestCase("orientation", false)]
+    [TestCase("nonfinite", false)]
+    public void IncompleteInstrumentSetupDoesNotReplaceLastValidSample(string missing, bool initial)
+    {
+        var frame = Frame(1);
+        frame.Cameras.Add(CameraSetup(4, "sat0"));
+        if (!initial) CheckReply(Send(frame));
+        var invalid = frame.Clone();
+        var camera = invalid.Cameras[0];
+        if (!initial)
+        {
+            invalid.Settings = null;
+            camera.UpdateCameraParameters = true;
+        }
+        camera.Resolution[0] = 180; // [pixels]
+        switch (missing)
+        {
+            case "resolution": camera.Resolution.RemoveAt(1); break;
+            case "position": camera.CameraPosB.Clear(); break;
+            case "orientation": camera.CameraDirB.Clear(); break;
+            case "nonfinite": camera.CameraDirB[2] = double.NaN; break;
+        }
+        CheckReply(Send(invalid), "Camera 4");
+        Assert.AreEqual(initial ? 0 : 1, MessageList.TimestepsTotal);
+        if (!initial) Assert.AreEqual(512, MessageList.CurrentMessage.Cameras[0].Resolution[0]);
+        frame.Cameras[0].Resolution[0] = 160; // [pixels]
+        CheckReply(Send(frame));
+        Assert.AreEqual(160, MessageList.GetMessageAtIndex(MessageList.TimestepsTotal - 1).Cameras[0].Resolution[0]);
     }
 }
 #endif

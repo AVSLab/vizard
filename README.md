@@ -51,7 +51,9 @@ bodies in the same order with the same names, model keys and parent relationship
 of each device and shape type on each spacecraft, along with the camera IDs and their parents.
 Keep reaction wheels in the same order with the same mounting positions, spin axes, speed limits
 and torque limits. You can change initial conditions, telemetry (including wheel speeds and torques)
-and camera parameters.
+and camera parameters. Telemetry may omit cameras between setups. Each supplied camera must
+include a positive width and height in pixels, three position components and three orientation
+components. If a camera update is rejected, the last valid camera configuration stays active.
 
 Vizard rejects incompatible updates before adding them to playback history and shows the reason in
 the console. DirectComm also sends the reason to Basilisk. A broadcast viewer waits for a compatible

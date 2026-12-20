@@ -1682,5 +1682,24 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         draw();
         CheckStrips((count + 1) / 2, 1);
     }
+
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    public void RelativeFrameFromSetupMatchesMenuSelection(int mode)
+    {
+        var old = PersistentUserSettings.persistentSettingsFromLastSave;
+        try
+        {
+            PersistentUserSettings.persistentSettingsFromLastSave = new VizProtobufferMessage.VizMessage.Types.VizSettingsPb();
+            root.AddComponent<UserGUISettings>().ApplyOrbitLinesAndCSSettings(
+                new VizProtobufferMessage.VizMessage.Types.VizSettingsPb
+                {
+                    RelativeOrbitFrame = mode, TrueTrajectoryLinesOn = 2, OrbitLineSegments = 180
+                });
+            Assert.AreEqual(mode, Settings.SpacecraftRelativeOrbitMode);
+        }
+        finally { PersistentUserSettings.persistentSettingsFromLastSave = old; }
+    }
 }
 #endif

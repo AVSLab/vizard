@@ -1381,5 +1381,24 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         Assert.AreEqual(1f, future.startColor.g);
         Assert.AreEqual(1f, future.startColor.b);
     }
+
+    [Test]
+    public void SwitchingFromVelocityToInertialPreservesUnrotatedDeputyOffsets()
+    {
+        SetUpFormation(0);
+        Settings.SpacecraftRelativeOrbitMode = 2;
+        updateOrbit();
+        int quarter = Segments / 4;
+        Vector3 velocity = future.GetPosition(quarter);
+        Settings.SpacecraftRelativeOrbitMode = 3;
+        updateOrbit();
+        float radius = (float)(Periapsis * 1000 / Bodies.LocalPlanetViewScale); // [Unity units]
+        // At a quarter orbit the chief is on +Y and the deputy is on +Z.
+        var expected = radius * new Vector3(-1, 1, -1);
+        Assert.Less(Vector3.Distance(expected, future.GetPosition(quarter)), 1e-4f);
+        Settings.SpacecraftRelativeOrbitMode = 2;
+        updateOrbit();
+        Assert.AreEqual(velocity, future.GetPosition(quarter));
+    }
 }
 #endif

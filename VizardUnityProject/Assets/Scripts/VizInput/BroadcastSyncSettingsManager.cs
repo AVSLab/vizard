@@ -103,11 +103,27 @@ public class BroadcastSyncSettingsManager : MonoBehaviour
 
 		int mode = syncSettings.TrueTrajectoryLinesOn;
 		var indices = syncSettings.TruePathBodySetting;
+		int requested = indices.Count >= 2 ? indices[1] : -2;
+		int spacecraftCount = SpacecraftStateUtilities.SpacecraftList.Count;
+		int bodyCount = CelestialBodyStateUtilities.CelestialBodiesList.Count;
+		int chief = requested;
+		if (requested == -1)
+		{
+			// Planet and spacecraft indices belong to different lists.
+			chief = MainCameraUtilities.CameraTargetIsSpacecraftOrEffector
+				? MainCameraUtilities.CameraTargetIndex : VizardGUISettings.ChiefSpacecraftIndex;
+			if (chief < 0 || chief >= spacecraftCount) chief = 0;
+		}
+
 		// Keep the last good selection if a trainer sends an incomplete frame.
 		bool valid = mode switch
 		{
 			4 => indices.Count >= 3 && CelestialBodyStateUtilities.ValidRotatingPair(indices[1], indices[2]),
-			2 or 3 or 5 => indices.Count >= 2,
+			2 => chief >= 0 && chief < spacecraftCount,
+			3 => bodyCount > 0 && requested >= -1 && requested < bodyCount,
+			5 => indices.Count >= 2 && (indices[0] == 1
+				? requested >= 0 && requested < spacecraftCount
+				: indices[0] == -1 && bodyCount > 0 && requested >= -1 && requested < bodyCount),
 			_ => mode <= 1
 		};
 		if (valid)
@@ -116,8 +132,7 @@ public class BroadcastSyncSettingsManager : MonoBehaviour
 			{
 				case 2:
 					VizardGUISettings.SetChiefToCamTgt = indices[1] == -1;
-					VizardGUISettings.ChiefSpacecraftIndex = VizardGUISettings.SetChiefToCamTgt
-						? MainCameraUtilities.CameraTargetIndex : indices[1];
+					VizardGUISettings.ChiefSpacecraftIndex = chief;
 					break;
 				case 3:
 					VizardGUISettings.UseSpacecraftParentBodyForRelativeTraj = indices[1] == -1;

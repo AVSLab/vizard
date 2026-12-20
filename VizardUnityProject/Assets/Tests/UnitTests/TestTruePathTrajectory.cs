@@ -1701,5 +1701,49 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         }
         finally { PersistentUserSettings.persistentSettingsFromLastSave = old; }
     }
+
+    [TestCase(2, -1)]
+    [TestCase(2, 0)]
+    [TestCase(3, 99)]
+    [TestCase(5, 99)]
+    public void TrainerResolvesTargetsWithinTheSelectedBodyList(int mode, int selected)
+    {
+        var old = (DataManager.SocketIsReceiveOnly, DataManager.FirstMessageDisplayed,
+            VizInputUtilities.ForceBroadcastSyncSettings);
+        try
+        {
+            DataManager.SocketIsReceiveOnly = true;
+            DataManager.FirstMessageDisplayed = false;
+            VizInputUtilities.ForceBroadcastSyncSettings = true;
+            Settings.TruePathLineMode = 1;
+            Settings.ChiefSpacecraftIndex = 0;
+            var frames = StartLiveTrajectory();
+            MessageList.ResetForTests();
+            for (int i = 0; i < 2; i++)
+            {
+                frames[i].Spacecraft.RemoveAt(1);
+                MessageList.AddLiveMessage(frames[i]);
+            }
+            MessageList.CurrentIndex = 1;
+            SpacecraftStateUtilities.SpacecraftList.RemoveAt(1);
+            MainCameraUtilities.CameraTarget = Bodies.CelestialBodiesList[1];
+            MainCameraUtilities.CameraTargetIndex = 1;
+            MainCameraUtilities.CameraTargetIsSpacecraftOrEffector = false;
+            var manager = root.AddComponent<BroadcastSyncSettingsManager>();
+            var sync = new VizProtobufferMessage.VizBroadcastSyncSettings
+                { TrueTrajectoryLinesOn = mode, ForceTrainerSettings = true };
+            sync.TruePathBodySetting.Add(new[] { mode == 2 ? 1 : -1, selected });
+            MessageList.LatestBroadcastSyncSettings = sync;
+            manager.SendMessage("FixedUpdate");
+            Assert.DoesNotThrow(() => line1.CallTruePathUpdate());
+            Assert.AreEqual(mode == 2 ? 2 : 1, Settings.TruePathLineMode);
+            if (mode == 2) Assert.AreEqual(0, Settings.ChiefSpacecraftIndex);
+        }
+        finally
+        {
+            (DataManager.SocketIsReceiveOnly, DataManager.FirstMessageDisplayed,
+                VizInputUtilities.ForceBroadcastSyncSettings) = old;
+        }
+    }
 }
 #endif

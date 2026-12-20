@@ -424,5 +424,52 @@ public class TestMessageList : PlaybackTestFixture
             UnityEngine.Object.DestroyImmediate(go);
         }
     }
+
+    [TestCase(100, 1)]
+    [TestCase(20, 1)]
+    [TestCase(10, 1)]
+    [TestCase(10, 2)]
+    public void RealTimePlaybackSelectsLatestDueState(int stepMs, int multiplier)
+    {
+        var go = new UnityEngine.GameObject("Clock", typeof(UnityEngine.RectTransform));
+        var was = (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage, MessageList.PlaybackPaused);
+        try
+        {
+            DataManager.IsLiveSim = false;
+            MessageList.PlaybackPaused = false;
+            for (int i = 0; i < 1500; i++)
+            {
+                MessageList.AddLiveMessage(new VizMessage { CurrentTime = new VizMessage.Types.TimeStamp {
+                    FrameNumber = i + 1, SimTimeElapsed = i * stepMs * 1e6
+                } });
+            }
+            var clock = go.AddComponent<ItsAboutTime>();
+            clock.simTimeElapsedText = go.AddComponent<TMPro.TextMeshProUGUI>();
+            const System.Reflection.BindingFlags flags =
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var type = typeof(ItsAboutTime);
+            type.GetField("runInRealTimeMode", flags).SetValue(clock, true);
+            type.GetField("playbackControlMultiplier", flags).SetValue(clock, (float)multiplier);
+            MessageList.SetNextIndex(0);
+            clock.SendMessage("ResetSystemAndSimStartTimes");
+            int calls = (int)System.Math.Round(3 / UnityEngine.Time.fixedDeltaTime);
+            for (int k = 1; k <= calls; k++)
+            {
+                type.GetField("systemRestartTime", flags)
+                    .SetValue(clock, System.DateTime.Now.AddTicks(-(long)(3e7 * k / calls) - 20000));
+                clock.SendMessage("RealTimePlaybackUpdate");
+            }
+            clock.SendMessage("UpdateMissionDateTimeDisplay");
+            double state = MessageList.CurrentMessage.CurrentTime.SimTimeElapsed / 1e9;
+            Assert.AreEqual(
+                3.0 * multiplier, state, stepMs * 0.001 + 0.000001,
+                $"After {calls} FixedUpdates at {multiplier}x. {clock.simTimeElapsedText.text}. Selected state in s");
+        }
+        finally
+        {
+            (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage, MessageList.PlaybackPaused) = was;
+            UnityEngine.Object.DestroyImmediate(go);
+        }
+    }
 }
 #endif

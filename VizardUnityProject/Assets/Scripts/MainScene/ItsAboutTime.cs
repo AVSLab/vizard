@@ -235,7 +235,16 @@ public class ItsAboutTime : MonoBehaviour
         double deadline;
         if (next < MessageList.TimestepsTotal && !MessageList.IsRunStart(next))
         {
-            deadline = MessageList.PlaybackSecondsAt(next);
+            // Multiple samples can fall within one physics tick. Select the
+            // last one due, leaving command consumers to replay the whole span.
+            double elapsed = PlaybackSeconds;
+            if (MessageList.PlaybackSecondsAt(next) > elapsed) return;
+            while (next + 1 < MessageList.TimestepsTotal && !MessageList.IsRunStart(next + 1) &&
+                   MessageList.GetMessageAtIndex(next) != null &&
+                   MessageList.PlaybackSecondsAt(next + 1) <= elapsed)
+                next++;
+            CheckForEndOfAvailableMessagesAndSetNextIndex(next);
+            return;
         }
         else
         {

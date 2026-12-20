@@ -248,6 +248,14 @@ public static class MessageList
             return changes[lo].value;
         }
 
+        public void TrimBefore(int first)
+        {
+            // Keep the last change at or before the first retained sample.
+            int discard = 0;
+            while (discard + 1 < changes.Count && changes[discard + 1].index <= first) discard++;
+            if (discard > 0) changes.RemoveRange(0, discard);
+        }
+
         public void Compress(int[] retainedBefore)
         {
             // A discarded change takes effect on the next retained sample.
@@ -299,7 +307,7 @@ public static class MessageList
         return starts.Length != 0 && Array.BinarySearch(starts, index) >= 0;
     }
 
-    private static void RecordPlaybackSettings(int index, VizMessage message)
+    private static void RecordPlaybackSettings(int index, VizMessage message, bool opNav = false)
     {
         if (StartsNewRun(previousTime, message) && !IsRunStart(index))
         {
@@ -313,7 +321,7 @@ public static class MessageList
         // Basilisk sends a fresh epoch separately from ordinary telemetry.
         if (message.Epoch != null) epochHistory.Record(index, message.Epoch);
         if (message.Cameras.Count == 0) return;
-        bool setup = index == 0 || message.Settings != null;
+        bool setup = opNav || index == 0 || message.Settings != null;
         foreach (var camera in message.Cameras)
         {
             if (!setup && !camera.UpdateCameraParameters) continue;
@@ -359,11 +367,20 @@ public static class MessageList
         {
             if (DataManager.InNoDisplayMode)
             {
-                // OpNav applies each supplied definition, with no display history.
+                // OpNav applies each supplied definition, including unflagged updates.
                 if (timestepsTotal == 0 || message.Settings != null) liveCameraSettings.Clear();
                 foreach (var camera in message.Cameras) liveCameraSettings[camera.CameraID] = camera;
             }
-            else RecordPlaybackSettings(timestepsTotal, message);
+            RecordPlaybackSettings(timestepsTotal, message, DataManager.InNoDisplayMode);
+            if (RollingHeadless && timestepsTotal >= HeadlessHistoryLength)
+            {
+                int first = timestepsTotal + 1 - HeadlessHistoryLength;
+                sceneHistory.TrimBefore(first);
+                epochHistory.TrimBefore(first);
+                foreach (var history in cameraHistory.Values) history.TrimBefore(first);
+                if (runStarts.Length > 0 && runStarts[0] < first)
+                    runStarts = runStarts.SkipWhile(start => start < first).ToArray();
+            }
             AddMessage(timestepsTotal, message);
             DataManager.DisplayMostRecentMessage = true;
             timestepsTotal++;
@@ -644,7 +661,7 @@ public static class MessageList
 
     public static void SaveMessages(string filename)
     {
-        if (DataManager.InNoDisplayMode)
+        if (RollingHeadless)
         {
             Debug.Log("In -noDisplay mode, only the twenty most recently received messages are retained in memory. Saving these remaining messages to file.");
         }
@@ -657,6 +674,7 @@ public static class MessageList
     {
         lock (liveHistoryLock)
         {
+            if (RollingHeadless) start = Math.Max(start, FirstMessageIndexOfPlottedMessages);
             var source = messages[index];
             var output = source;
             // A late broadcast setup is attached to FirstMessage, not the stored telemetry.
@@ -695,11 +713,7 @@ public static class MessageList
 
     public static string SaveMessageSubset(string filename, int startingFrame, int endingFrame)
     {
-        int startID = startingFrame;
-        if (startID < 0)
-        {
-            startID = 0;
-        }
+        int startID = Math.Max(startingFrame, RollingHeadless ? FirstMessageIndexOfPlottedMessages : 0);
 
         int endID = endingFrame;
         if (endID >= timestepsTotal)

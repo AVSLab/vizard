@@ -466,5 +466,32 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
         }
         finally { (VizardGUISettings.CurrentSkybox, VizardGUISettings.SkyboxIsTexture) = old; }
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RetainedRecordingStartsWithItsOwnEffectiveSetup(bool saveAll)
+    {
+        DataManager.SaveMsgFileOnQuit = saveAll;
+        for (int i = 0; i < 40; i++)
+        {
+            var frame = new VizMessage { CurrentTime = new VizMessage.Types.TimeStamp { FrameNumber = i + 1 } };
+            if (i == 0 || i == 5 || i == 30)
+            {
+                frame.Settings = new VizMessage.Types.VizSettingsPb { KeyboardLiveInput = i.ToString() };
+                frame.Epoch = new VizMessage.Types.EpochDateTime { Year = 2020 + i };
+                frame.Cameras.Add(Instrument(1, 32 + i, 24));
+            }
+            MessageList.AddLiveMessage(frame);
+        }
+        int start = MessageList.FirstMessageIndexOfPlottedMessages;
+        Assert.AreEqual(saveAll ? 0 : 20, start);
+        var first = MessageList.MessageForRecording(start, 0);
+        int setup = saveAll ? 0 : 5;
+        Assert.AreEqual(setup.ToString(), first.Settings?.KeyboardLiveInput);
+        Assert.AreEqual(2020 + setup, first.Epoch?.Year);
+        Assert.AreEqual(32 + setup, first.Cameras[0].Resolution[0]);
+        Assert.IsNull(MessageList.GetMessageAtIndex(start + 1).Settings);
+        Assert.AreEqual(1, MessageList.FirstMessage.CurrentTime.FrameNumber);
+    }
 }
 #endif

@@ -1808,5 +1808,64 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         CheckReply(Send(setup));
         Assert.AreEqual(1, Capture(true)[1].MessageSize);
     }
+
+    [TestCase("model")]
+    [TestCase("mount")]
+    [TestCase("duplicate")]
+    [TestCase("telemetry")]
+    public void SparseUpdateChecksStructureDespiteInvalidTelemetry(string change)
+    {
+        var setup = Frame(2);
+        setup.Spacecraft[1].ModelDictionaryKey = "CUBE";
+        setup.Cameras.Add(CameraSetup(1, "sat0"));
+        setup.Cameras.Add(CameraSetup(2, "sat0"));
+        CheckReply(Send(setup));
+
+        var invalid = setup.Clone();
+        invalid.Settings = null;
+        if (change == "model")
+        {
+            invalid.Spacecraft[0].Position[0] = double.NaN;
+            invalid.Spacecraft[1].ModelDictionaryKey = "SPHERE";
+        }
+        else
+        {
+            invalid.Cameras[0].Resolution.Clear();
+            if (change == "mount") invalid.Cameras[1].ParentName = "sat1";
+            if (change == "duplicate") invalid.Cameras[1].CameraID = 1;
+        }
+        Assert.AreEqual("SCENE_MISMATCH", Send(invalid)[0].ConvertToString());
+
+        var sparse = Frame(2);
+        sparse.Settings = null;
+        sparse.CurrentTime.FrameNumber = 2;
+        if (change != "telemetry")
+        {
+            CheckReply(Send(sparse), "setup");
+            Assert.AreEqual(1, MessageList.TimestepsTotal);
+            CheckReply(Send(setup));
+        }
+        CheckReply(Send(sparse));
+        Assert.AreEqual(change == "telemetry" ? 2 : 3, MessageList.TimestepsTotal);
+    }
+
+    [Test]
+    public void InvalidSetupCannotHideAModelChange()
+    {
+        var a = Frame(1);
+        a.Spacecraft[0].ModelDictionaryKey = "CUBE";
+        CheckReply(Send(a));
+        var b = Frame(1);
+        b.Spacecraft[0].ModelDictionaryKey = "SPHERE";
+        b.Spacecraft[0].Position[0] = double.NaN;
+        CheckReply(Send(b), "finite");
+        var sparse = Frame(1);
+        sparse.Settings = null;
+        sparse.CurrentTime.FrameNumber = 2;
+        CheckReply(Send(sparse), "setup");
+        Assert.AreEqual(1, MessageList.TimestepsTotal);
+        CheckReply(Send(a));
+        CheckReply(Send(sparse));
+    }
 }
 #endif

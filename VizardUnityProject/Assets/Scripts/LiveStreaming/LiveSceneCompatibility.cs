@@ -295,6 +295,8 @@ internal sealed class LiveSceneCompatibility
         // CameraMessageUtilities looks up cameras by ID and can reuse first-frame configuration.
         if (initial && first.Cameras.Count != frame.Cameras.Count)
             return $"Expected {first.Cameras.Count} cameras, received {frame.Cameras.Count}.";
+        // Finish checking IDs and mounts even if an earlier camera has bad telemetry.
+        string parameterError = null;
         seenCameras.Clear();
         for (int i = 0; i < frame.Cameras.Count; i++)
         {
@@ -303,15 +305,10 @@ internal sealed class LiveSceneCompatibility
                 return $"Unexpected or repeated camera ID {camera.CameraID}.";
             if (parent != camera.ParentName)
                 return $"The parent of camera {camera.CameraID} changed.";
-            string error = CheckCameraParameters(camera);
-            if (error != null)
-            {
-                structural = false;
-                return error;
-            }
+            parameterError ??= CheckCameraParameters(camera);
         }
 
         structural = false;
-        return null;
+        return parameterError;
     }
 }

@@ -299,18 +299,15 @@ public class DirectCommunicationController : MonoBehaviour
     private string CheckLiveUpdate(VizMessage frame, bool completingBroadcast)
     {
         string error = LiveSceneCompatibility.CheckState(frame);
-        if (error != null) return error;
-        if (liveScene == null) return LiveSceneCompatibility.CheckInitialCameras(frame);
+        if (liveScene == null) return error ?? LiveSceneCompatibility.CheckInitialCameras(frame);
         if (!completingBroadcast)
         {
             // Sparse telemetry cannot prove that a previously incompatible
             // model or mount has been restored. Bad sample data is transient.
+            // A bad sample can also carry an explicit change to the scene.
             string mismatch = liveScene.GetMismatch(frame, out bool structural);
-            if (mismatch != null)
-            {
-                if (structural) waitingForSetup = true;
-                return mismatch;
-            }
+            if (structural) waitingForSetup = true;
+            if (error != null || mismatch != null) return error ?? mismatch;
             if (waitingForSetup && frame.Settings == null)
                 return "Send a compatible scene setup before resuming telemetry.";
             return null;
@@ -318,7 +315,7 @@ public class DirectCommunicationController : MonoBehaviour
 
         // Before startup the first packet may be sparse. Validate that packet
         // against the complete setup, including every already known mount.
-        return LiveSceneCompatibility.CheckInitialCameras(frame) ??
+        return error ?? LiveSceneCompatibility.CheckInitialCameras(frame) ??
             new LiveSceneCompatibility(frame).GetMismatch(MessageList.FirstMessage);
     }
 
@@ -327,6 +324,9 @@ public class DirectCommunicationController : MonoBehaviour
         string mismatch = CheckLiveUpdate(frame, completingBroadcast);
         if (mismatch != null)
         {
+            // A broken setup may also change the model or mounts. A later sparse
+            // sample cannot establish compatibility, even if its telemetry is valid.
+            if (liveScene != null && frame.Settings != null) waitingForSetup = true;
             // A broadcast publisher can send many incompatible frames before the user intervenes.
             if (!rejectedUpdate)
                 Interlocked.Exchange(ref pendingSceneError, mismatch);

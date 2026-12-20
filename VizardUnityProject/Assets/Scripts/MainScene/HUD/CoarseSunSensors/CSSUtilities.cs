@@ -25,6 +25,10 @@ using UnityEngine;
 /// </summary>
 public class CSSUtilities : MonoBehaviour
 {
+	internal static bool WithinLimits(double value, double minimum, double maximum) =>
+		double.IsFinite(minimum) && double.IsFinite(maximum) && maximum > minimum &&
+		value >= minimum && value <= maximum;
+
 	public static Dictionary<int, List<int>> GetCSSGroups(int spacecraftIndex){
 		Dictionary<int, List<int>> cssGroups = new Dictionary<int,List<int>>();
 		for(int i = 0; i < MessageList.FirstMessage.Spacecraft[spacecraftIndex].CSS.Count; i++){

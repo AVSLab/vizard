@@ -94,5 +94,61 @@ public class DeviceDisplayTests : PlaybackTestFixture
         Assert.IsTrue(hover.gameObject.activeSelf);
         Assert.AreEqual(8, bar.sizeDelta.y);
     }
+
+    [TestCase(-0.5)]
+    [TestCase(double.NaN)]
+    public void SunSensorPanelKeepsInvalidReadingsWithinBarBounds(double reading)
+    {
+        AddSensorFrame(reading, true);
+        var group = Object.Instantiate(Resources.Load<CSSGroupPanelData>(
+            "Prefabs/SpacecraftPanels/CSSGroupPanel"), root.transform);
+        group.BuildSubpanel(0, new List<int> { 0 });
+        var bar = group.GetComponentInChildren<HoveringLabel>(true).transform.GetChild(0);
+        Assert.AreEqual(0, bar.GetComponent<RectTransform>().sizeDelta.y);
+        Assert.AreEqual(0.453f, bar.GetComponent<Image>().color.g, 1e-5f);
+    }
+
+    [TestCase(0.25, true)]
+    [TestCase(2.25, true)]
+    [TestCase(2.00000001, true)]
+    [TestCase(double.NaN, true)]
+    [TestCase(0.5, false)]
+    [TestCase(2, false)]
+    [TestCase(1.25, false)]
+    public void SunSensorHudDistinguishesAlertsFromValidEndpoints(double reading, bool alert)
+    {
+        AddSensorFrame(1, true);
+        AddSensorFrame(reading, false);
+        var previousCraft = SpacecraftStateUtilities.SpacecraftList;
+        var lighting = VizardGUISettings.UseShellLighting;
+        try
+        {
+            SpacecraftStateUtilities.SpacecraftList = new List<GameObject>();
+            VizardGUISettings.UseShellLighting = true;
+            var hud = Object.Instantiate(Resources.Load<CSSHUDMethods>(
+                "Prefabs/SpacecraftHUD/CoarseSunSensorHUD"), root.transform);
+            hud.InitializeCSSHUDUnit(0, 0, 1, true, true, true);
+            var coverage = hud.cssCoverageMesh.GetComponent<MeshRenderer>();
+            var axis = hud.boresight.transform.GetChild(0).GetComponent<MeshRenderer>();
+            foreach (int index in new[] { 1, 0 })
+            {
+                MessageList.CurrentIndex = index;
+                hud.SendMessage("FixedUpdate");
+                var value = index == 0 ? 1 : reading;
+                var expected = index == 1 && alert ? new Color(1, 0.453f, 0.102f, 0.1f)
+                    : Color.Lerp(new Color(0.608f, 0, 1, 0.1f), new Color(1, 1, 0, 0.1f),
+                        (float)((value - 0.5) / 1.5));
+                Assert.AreEqual((Color32)expected, (Color32)coverage.sharedMaterial.color);
+                expected.a = 1;
+                Assert.AreEqual((Color32)expected, (Color32)axis.sharedMaterial.color);
+            }
+        }
+        finally
+        {
+            VizardGUISettings.UseShellLighting = lighting;
+            SpacecraftStateUtilities.SpacecraftList = previousCraft;
+        }
+    }
+
 }
 #endif

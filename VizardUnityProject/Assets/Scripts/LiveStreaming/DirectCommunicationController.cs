@@ -41,6 +41,7 @@ public class DirectCommunicationController : MonoBehaviour
     private string pendingInputReset;
     private readonly object inputLock = new object();
     private bool rejectedUpdate;
+    private bool waitingForSetup;
     private string pendingSceneError;
 
     //Timing data for measuring livestreaming metrics
@@ -94,6 +95,7 @@ public class DirectCommunicationController : MonoBehaviour
         }
         liveScene = null;
         rejectedUpdate = false;
+        waitingForSetup = false;
         pendingSceneError = null;
         if (DataManager.SocketIsReceiveOnly) //Set up receive only socket
         {
@@ -292,7 +294,20 @@ public class DirectCommunicationController : MonoBehaviour
         string error = LiveSceneCompatibility.CheckState(frame);
         if (error != null) return error;
         if (liveScene == null) return LiveSceneCompatibility.CheckInitialCameras(frame);
-        if (!completingBroadcast) return liveScene.GetMismatch(frame);
+        if (!completingBroadcast)
+        {
+            // Sparse telemetry cannot prove that a previously incompatible
+            // model or mount has been restored. Bad sample data is transient.
+            string mismatch = liveScene.GetMismatch(frame, out bool structural);
+            if (mismatch != null)
+            {
+                if (structural) waitingForSetup = true;
+                return mismatch;
+            }
+            if (waitingForSetup && frame.Settings == null)
+                return "Send a compatible scene setup before resuming telemetry.";
+            return null;
+        }
 
         // Before startup the first packet may be sparse. Validate that packet
         // against the complete setup, including every already known mount.
@@ -313,6 +328,7 @@ public class DirectCommunicationController : MonoBehaviour
         }
 
         rejectedUpdate = false;
+        waitingForSetup = false;
         bool restart = MessageList.StartsNewRun(lastAcceptedTime, frame);
         // Clear on the receiver thread, before a sync for the new run can arrive.
         if (restart) MessageList.LatestBroadcastSyncSettings = null;

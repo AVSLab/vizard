@@ -265,10 +265,13 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         CheckReply(Send(frame));
         (frame.Cameras[0], frame.Cameras[1]) = (frame.Cameras[1], frame.Cameras[0]);
         CheckReply(Send(frame));
+        var setup = frame.Clone();
         frame.Cameras[0] = frame.Cameras[1].Clone();
         CheckReply(Send(frame), "camera");
         frame.Settings = null;
         frame.Cameras.Clear();
+        CheckReply(Send(frame), "setup");
+        CheckReply(Send(setup));
         CheckReply(Send(frame));
     }
 
@@ -412,8 +415,9 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         Assert.AreEqual(1, MessageList.TimestepsTotal);
         body.Mu = body.RadiusEq = body.RadiusRatio = 0;
         body.Position[0] = 42; // [m]
-        CheckReply(Send(other));
+        CheckReply(Send(other), "setup");
         CheckReply(Send(frame));
+        CheckReply(Send(other));
     }
 
     [TestCase(-1L, false)]
@@ -446,8 +450,9 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         CheckReply(Send(next), "atmosphere");
         Assert.AreEqual(1, MessageList.TimestepsTotal);
         next.Settings = null;
-        CheckReply(Send(next));
+        CheckReply(Send(next), "setup");
         CheckReply(Send(frame));
+        CheckReply(Send(next));
     }
 
     [Test]
@@ -1712,6 +1717,40 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         if (what == "logo") next.Spacecraft[0].LogoTexture = "team.png";
         if (what == "sprite") next.Spacecraft[0].SpacecraftSprite = "Circle 255 0 0 255";
         Assert.AreEqual(what == "same" ? "OK" : "SCENE_MISMATCH", Send(next)[0].ConvertToString());
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void StructuralMismatchRequiresCompatibleSetup(bool restoreSetup)
+    {
+        var start = Frame(1);
+        start.Spacecraft[0].ModelDictionaryKey = "CUBE";
+        CheckReply(Send(start));
+        var different = start.Clone();
+        different.Spacecraft[0].ModelDictionaryKey = "SPHERE";
+        CheckReply(Send(different), "model");
+        var next = start.Clone();
+        next.CurrentTime.FrameNumber = 2;
+        if (!restoreSetup)
+        {
+            next.Settings = null;
+            next.Spacecraft[0].ModelDictionaryKey = "";
+        }
+        var reply = Send(next);
+        Assert.AreEqual(restoreSetup ? "OK" : "SCENE_MISMATCH", reply[0].ConvertToString());
+    }
+
+    [Test]
+    public void InvalidTelemetryCanRecoverWithoutSetup()
+    {
+        var frame = Frame(1);
+        CheckReply(Send(frame));
+        frame.Settings = null;
+        frame.Spacecraft[0].Position[1] = double.NaN;
+        CheckReply(Send(frame), "finite");
+        frame.Spacecraft[0].Position[1] = 1; // [m]
+        CheckReply(Send(frame));
+        Assert.AreEqual(2, MessageList.TimestepsTotal);
     }
 }
 #endif

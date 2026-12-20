@@ -112,8 +112,11 @@ internal sealed class LiveSceneCompatibility
 
     // Return a short ASCII diagnostic suitable for both the console and the SIM_UPDATE reply.
     // Compare the ordered arrays directly to avoid allocating a second snapshot on each frame.
-    internal string GetMismatch(VizMessage frame)
+    internal string GetMismatch(VizMessage frame) => GetMismatch(frame, out _);
+
+    internal string GetMismatch(VizMessage frame, out bool structural)
     {
+        structural = true;
         if (first.Spacecraft.Count != frame.Spacecraft.Count)
             return $"Expected {first.Spacecraft.Count} spacecraft, received {frame.Spacecraft.Count}.";
         if (first.CelestialBodies.Count != frame.CelestialBodies.Count)
@@ -301,9 +304,14 @@ internal sealed class LiveSceneCompatibility
             if (parent != camera.ParentName)
                 return $"The parent of camera {camera.CameraID} changed.";
             string error = CheckCameraParameters(camera);
-            if (error != null) return error;
+            if (error != null)
+            {
+                structural = false;
+                return error;
+            }
         }
 
+        structural = false;
         return null;
     }
 }

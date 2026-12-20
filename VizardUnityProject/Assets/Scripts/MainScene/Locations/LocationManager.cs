@@ -25,6 +25,7 @@ using VizProtobufferMessage;
 /// </summary>
 public class LocationManager : MonoBehaviour
 {
+    private int activeRun;
     private int lastProcessedIndex = -1;
     private bool firstUpdate = true;
     private bool useFullLocations;
@@ -35,6 +36,7 @@ public class LocationManager : MonoBehaviour
 
     private void RemapAfterCompression(int[] retainedBefore)
     {
+        activeRun = retainedBefore[activeRun];
         lastProcessedIndex = retainedBefore[lastProcessedIndex + 1] - 1;
         foreach (var marker in CelestialBodyStateUtilities.LocationsDictionary.Values)
             if (marker) marker.RemapAfterCompression(retainedBefore);
@@ -54,23 +56,20 @@ public class LocationManager : MonoBehaviour
 
     internal void ApplyThroughCurrentFrame()
     {
+        int run = MessageList.OverlayRunAt(MessageList.CurrentIndex);
+        if (run != activeRun)
+        {
+            ClearRun();
+            activeRun = run;
+            lastProcessedIndex = run - 1;
+        }
 
         if (firstUpdate)
         {
-            useFullLocations = MessageList.FirstMessage.Locations.Count <= 100;
-				    
-            if (MessageList.FirstMessage.Settings != null)
-            {
-                if (MessageList.FirstMessage.Settings.UseSimpleLocationMarkers == 1)
-                {
-                    useFullLocations = false;
-                }
-                else if (MessageList.FirstMessage.Settings.UseSimpleLocationMarkers == -1)
-                {
-                    useFullLocations = true;
-                }
-            }
-
+            var setup = MessageList.GetMessageAtIndex(activeRun) ?? MessageList.FirstMessage;
+            useFullLocations = setup.Locations.Count <= 100;
+            if (setup.Settings?.UseSimpleLocationMarkers == 1) useFullLocations = false;
+            if (setup.Settings?.UseSimpleLocationMarkers == -1) useFullLocations = true;
             firstUpdate = false;
         }
 
@@ -82,6 +81,24 @@ public class LocationManager : MonoBehaviour
             else index = MessageList.SkipMissingSample(index);
         }
         lastProcessedIndex = MessageList.CurrentIndex;
+    }
+
+    // Stations added by the viewer belong to the session, not to a simulator run.
+    private readonly System.Collections.Generic.List<GameObject> runStations = new();
+
+    private void ClearRun()
+    {
+        var stations = CelestialBodyStateUtilities.LocationsDictionary;
+        foreach (var obj in runStations)
+        {
+            if (!obj) continue;
+            if (stations.TryGetValue(obj.name, out var station) && station.gameObject == obj)
+                stations.Remove(obj.name);
+            obj.SetActive(false);
+            Destroy(obj);
+        }
+        runStations.Clear();
+        firstUpdate = true;
     }
 
     private void ProcessLocations(VizMessage msg, int msgIndex)
@@ -97,7 +114,8 @@ public class LocationManager : MonoBehaviour
             {
                 if (CheckLocationMessage(station))
                 {
-                    AddLocation(station, msgIndex, useFullLocations);
+                    var obj = AddLocation(station, msgIndex, useFullLocations);
+                    if (obj) runStations.Add(obj);
                 }
             }
         }

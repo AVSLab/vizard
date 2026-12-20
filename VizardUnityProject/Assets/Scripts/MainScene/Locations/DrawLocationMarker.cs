@@ -360,7 +360,9 @@ public class DrawLocationMarker : MonoBehaviour
 
     void OnDestroy()
     {
-        CelestialBodyStateUtilities.LocationsDictionary.Remove(this.name);
+        // Unity can destroy the old station after a new run reused its name.
+        var stations = CelestialBodyStateUtilities.LocationsDictionary;
+        if (stations.TryGetValue(name, out var station) && station == this) stations.Remove(name);
         Destroy(myLabel);
     }
 

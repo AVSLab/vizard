@@ -293,6 +293,12 @@ public static class MessageList
     private static readonly List<int> dialogIndices = new();
     private static readonly List<VizMessage> recordedDialogs = new();
 
+    // Keep the last evicted boundary for scene consumers which may not run
+    // until the producer has already advanced past the entire headless window.
+    private static volatile int evictedRunStart;
+    internal static int OverlayRunAt(int index) =>
+        index >= evictedRunStart ? Math.Max(evictedRunStart, RunStartAt(index)) : RunStartAt(index);
+
     internal static int RunStartAt(int index)
     {
         var starts = runStarts;
@@ -562,7 +568,11 @@ public static class MessageList
                 epochHistory.TrimBefore(first);
                 foreach (var history in cameraHistory.Values) history.TrimBefore(first);
                 // Forget the previous run when its successor leaves the resident window.
-                if (IsRunStart(first - 1)) evictedOverlays.Clear();
+                if (IsRunStart(first - 1))
+                {
+                    evictedOverlays.Clear();
+                    evictedRunStart = first - 1;
+                }
                 if (runStarts.Length > 0 && runStarts[0] < first)
                     runStarts = runStarts.SkipWhile(start => start < first).ToArray();
             }
@@ -872,6 +882,7 @@ public static class MessageList
             pendingColors = false;
             previousTime = null;
             runStarts = Array.Empty<int>();
+            evictedRunStart = 0;
             timestepsTotal = 0;
             ClearBuffer();
         }
@@ -1541,6 +1552,7 @@ public static class MessageList
         pendingColors = false;
         previousTime = null;
         runStarts = Array.Empty<int>();
+        evictedRunStart = 0;
         firstMessageAdded=false;
         DesiredNextIndex = -1;
         timestepsTotal=0;

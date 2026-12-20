@@ -26,6 +26,7 @@ using VizProtobufferMessage;
 public class QuadMapManager : MonoBehaviour
 {
     private Dictionary<int, QuadMapMethods> allQuadMaps = new Dictionary<int, QuadMapMethods>();
+    private int activeRun;
     private int lastProcessedIndex=-1;
     private MessageLoggingPanelMethods msgPanel;
 
@@ -34,6 +35,7 @@ public class QuadMapManager : MonoBehaviour
 
     private void RemapAfterCompression(int[] retainedBefore)
     {
+        activeRun = retainedBefore[activeRun];
         lastProcessedIndex = retainedBefore[lastProcessedIndex + 1] - 1;
         foreach (var map in allQuadMaps.Values)
             if (map) map.RemapAfterCompression(retainedBefore);
@@ -56,6 +58,13 @@ public class QuadMapManager : MonoBehaviour
 
     internal void ApplyThroughCurrentFrame()
     {
+        int run = MessageList.OverlayRunAt(MessageList.CurrentIndex);
+        if (run != activeRun)
+        {
+            ClearRun();
+            activeRun = run;
+            lastProcessedIndex = run - 1;
+        }
         if (lastProcessedIndex == MessageList.CurrentIndex) return;
         for (int index = lastProcessedIndex + 1; index <= MessageList.CurrentIndex; index++)
         {
@@ -64,6 +73,17 @@ public class QuadMapManager : MonoBehaviour
             else index = MessageList.SkipMissingSample(index);
         }
         lastProcessedIndex = MessageList.CurrentIndex;
+    }
+
+    private void ClearRun()
+    {
+        foreach (var map in allQuadMaps.Values)
+        {
+            if (!map) continue;
+            map.gameObject.SetActive(false);
+            Destroy(map.gameObject);
+        }
+        allQuadMaps.Clear();
     }
 
     private void ProcessQuadMaps(VizMessage msg, int msgIndex)

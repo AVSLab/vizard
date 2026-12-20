@@ -309,6 +309,11 @@ public class QuadMapMethods : MonoBehaviour
         }
     }
 
+    private void OnDestroy()
+    {
+        if (myLabel) Destroy(myLabel);
+    }
+
     private void InitializeLocationMarker()
     {
         Bounds myBounds = SpacecraftStateUtilities.CalculateModelBounds(meshObject);

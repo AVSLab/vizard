@@ -723,5 +723,74 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         }
         finally { DataManager.InNoDisplayMode = previous; }
     }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void NewRunClearsOldMapEvenWhenSetupIsSkipped(bool skipSetup)
+    {
+        var manager = root.AddComponent<QuadMapManager>();
+        var map = new GameObject("Old map").AddComponent<QuadMapMethods>();
+        map.transform.SetParent(root.transform);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var field = typeof(QuadMapManager).GetField("allQuadMaps", flags);
+        var maps = (System.Collections.Generic.Dictionary<int, QuadMapMethods>)field.GetValue(manager);
+        maps.Add(7, map);
+        var tick = typeof(QuadMapManager).GetMethod("FixedUpdate", flags);
+        tick.Invoke(manager, null);
+        var frame = MessageList.CurrentMessage.Clone();
+        frame.CurrentTime.FrameNumber = 30;
+        MessageList.AddLiveMessage(frame);
+        MessageList.SetNextIndex(1);
+        tick.Invoke(manager, null);
+        Assert.IsTrue(map.gameObject.activeSelf);
+        frame = frame.Clone();
+        frame.CurrentTime.FrameNumber = 1;
+        frame.Settings = new VizMessage.Types.VizSettingsPb();
+        MessageList.AddLiveMessage(frame);
+        MessageList.AddLiveMessage(new VizMessage());
+        MessageList.SetNextIndex(skipSetup ? 3 : 2);
+        tick.Invoke(manager, null);
+        Assert.IsFalse(map.gameObject.activeSelf);
+        Assert.IsFalse(maps.ContainsKey(7));
+    }
+
+    [Test]
+    public void RunChangeClearsSimulatorStationButKeepsViewerStation()
+    {
+        var canvas = new GameObject("Canvas", typeof(RectTransform));
+        canvas.transform.SetParent(root.transform, false);
+        Settings.GUICanvas = LabelMaker.allLabelsHolder = canvas;
+        LabelMaker.labelHolders = new List<GameObject>();
+        var settings = new VizMessage.Types.VizSettingsPb { UseSimpleLocationMarkers = 1 };
+        MessageList.FirstMessage.Settings = settings;
+        MessageList.CurrentMessage.Settings = settings;
+        var manager = root.AddComponent<LocationManager>();
+        var station = new VizMessage.Types.Location
+        {
+            StationName = "Viewer", ParentBodyName = "chief", RGPP = { 1, 2, 3 }, // [m]
+            GHatP = { 1, 0, 0 }, FieldOfView = 50 // [deg]
+        };
+        var viewer = manager.AddLocation(station, 0, false);
+        var frame = MessageList.CurrentMessage.Clone();
+        frame.CurrentTime.FrameNumber = 20;
+        frame.Settings = new VizMessage.Types.VizSettingsPb { UseSimpleLocationMarkers = 1 };
+        station.StationName = "Simulator";
+        frame.Locations.Add(station);
+        MessageList.AddLiveMessage(frame);
+        MessageList.SetNextIndex(1);
+        var tick = typeof(LocationManager).GetMethod("FixedUpdate",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        tick.Invoke(manager, null);
+        tick.Invoke(manager, null);
+        Assert.IsTrue(Bodies.LocationsDictionary.ContainsKey("Simulator"));
+        var restart = frame.Clone();
+        restart.CurrentTime.FrameNumber = 1;
+        restart.Locations.Clear();
+        MessageList.AddLiveMessage(restart);
+        MessageList.SetNextIndex(2);
+        tick.Invoke(manager, null);
+        Assert.IsFalse(Bodies.LocationsDictionary.ContainsKey("Simulator"));
+        Assert.AreSame(viewer, Bodies.LocationsDictionary["Viewer"].gameObject);
+    }
 }
 #endif

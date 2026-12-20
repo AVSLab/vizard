@@ -634,15 +634,16 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         finally { System.IO.File.Delete(path); }
     }
 
-    [Test]
-    public void CompressedRecordingCarriesTheSetupEffectiveAtTheRunBoundary()
+    [TestCase(true)]
+    [TestCase(false)]
+    public void CompressedRecordingCarriesTheEffectiveSetup(bool newRun)
     {
         var old = DataManager.IsLiveSim;
         try
         {
             DataManager.IsLiveSim = true;
             var setup = Frame(1);
-            setup.CurrentTime.FrameNumber = 2;
+            setup.CurrentTime.FrameNumber = newRun ? 2 : 1;
             setup.Settings.KeyboardLiveInput = "x";
             CheckReply(Send(setup));
             var restart = Frame(1);
@@ -654,7 +655,8 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
             MessageList.CompressLiveMessages(1, 2);
             Assert.AreEqual("x", MessageList.MessageForRecording(0, 0).Settings.KeyboardLiveInput);
             Assert.AreEqual("y", MessageList.MessageForRecording(1, 0).Settings?.KeyboardLiveInput);
-            Assert.IsNull(MessageList.GetMessageAtIndex(1).Settings);
+            Assert.AreEqual(newRun, MessageList.GetMessageAtIndex(1).Settings != null);
+            Assert.AreEqual(newRun, MessageList.IsRunStart(1));
         }
         finally { DataManager.IsLiveSim = old; }
     }
@@ -835,6 +837,43 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         if (field == "model") Assert.AreEqual("3USat", first.Spacecraft[0].ModelDictionaryKey);
         if (field == "parent") Assert.AreEqual("sat0", first.Spacecraft[1].ParentSpacecraftName);
         if (field == "body") Assert.AreEqual(1, first.CelestialBodies[0].Mu);
+    }
+
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(4)]
+    public void CompressedRecordingKeepsRunBreakAfterReload(int stride)
+    {
+        var old = DataManager.IsLiveSim;
+        var path = System.IO.Path.GetTempFileName();
+        try
+        {
+            DataManager.IsLiveSim = true;
+            for (int i = 0; i < 6; i++)
+            {
+                var f = Frame(1);
+                if (i % 3 != 0) f.Settings = null;
+                f.CurrentTime.FrameNumber = i % 3 + 1;
+                f.CurrentTime.SimTimeElapsed = i % 3 * 1e9;
+                CheckReply(Send(f));
+            }
+            MessageList.SetNextIndex(3);
+            var selected = MessageList.CurrentMessage;
+            MessageList.CompressLiveMessages(1, stride);
+            Assert.AreSame(selected, MessageList.CurrentMessage);
+            int restart = 1;
+            while (restart < MessageList.TimestepsTotal && !MessageList.IsRunStart(restart)) restart++;
+            Assert.IsTrue(MessageList.IsRunStart(restart), "live");
+            using (var stream = System.IO.File.Create(path))
+                for (int i = 0; i < MessageList.TimestepsTotal; i++)
+                    MessageList.MessageForRecording(i, 0).WriteDelimitedTo(stream);
+            DataManager.IsLiveSim = false;
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(path));
+            Assert.IsTrue(MessageList.IsRunStart(restart), "reopened");
+            Assert.AreEqual(3, MessageList.GetMessageAtIndex(restart - 1).CurrentTime.FrameNumber);
+            Assert.AreEqual(1, MessageList.GetMessageAtIndex(restart).CurrentTime.FrameNumber);
+        }
+        finally { DataManager.IsLiveSim = old; System.IO.File.Delete(path); }
     }
 }
 #endif

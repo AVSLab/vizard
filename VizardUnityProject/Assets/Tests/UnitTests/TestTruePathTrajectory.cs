@@ -1303,7 +1303,11 @@ public class TestTruePathTrajectory : PlaybackTestFixture
     {
         var frames = StartLiveTrajectory();
         for (int i = 2; i < frames.Length; i++) MessageList.AddLiveMessage(frames[i]);
-        MessageList.AddLiveMessage(frames[0].Clone());
+        // Use ordinary telemetry here. A restart is always retained.
+        var last = frames[4].Clone();
+        last.CurrentTime.FrameNumber++;
+        last.CurrentTime.SimTimeElapsed += 1e9; // [ns]
+        MessageList.AddLiveMessage(last);
         MessageList.SetNextIndex(selected);
         DataManager.DisplayMostRecentMessage = false;
         MessageList.PlaybackPaused = true;
@@ -1677,10 +1681,10 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         MessageList.SetNextIndex(count + 1);
         draw();
         CheckStrips(count, 2);
-        // The setup itself is discarded. The next retained vertex begins a new strip.
+        // Preserve the last old frame and the new setup, even when the stride skips it.
         MessageList.CompressLiveMessages(1, 2);
         draw();
-        CheckStrips((count + 1) / 2, 1);
+        CheckStrips(count / 2 + 1, 2);
     }
 
     [TestCase(1)]

@@ -1045,13 +1045,21 @@ public static class MessageList
             // A dropped index maps to the next retained frame. Map the end as well
             // so a pending settings change or dialog cursor survives another compression.
             var retainedBefore = new int[count + 1];
+            // The file format identifies a restart by a clock or frame rollback
+            // on a setup packet. Preserve both adjacent samples across repeated passes.
+            foreach (int start in runStarts)
+            {
+                if (start > 0 && start < count)
+                    retainedBefore[start - 1] = retainedBefore[start] = -1;
+            }
             var dialogs = VizInputUtilities.eventDialogManager;
             int unread = dialogs ? Math.Min(count, dialogs.NextUnreadIndex) : count;
             int selected = 0;
             for (int i = 0; i < count; i++)
             {
+                bool boundary = retainedBefore[i] == -1;
                 retainedBefore[i] = retained;
-                if (i != pinned && i % denominator >= numerator &&
+                if (!boundary && i != pinned && i % denominator >= numerator &&
                     (i < unread || messages[i].VizEventDialogs.Count == 0)) continue;
                 if (i <= CurrentIndex) selected = retained;
                 if (retained != i) messages[retained] = messages[i];
@@ -1063,9 +1071,7 @@ public static class MessageList
 
             if (runStarts.Length > 0)
             {
-                // If the first frame was discarded, split at the next surviving sample.
-                runStarts = runStarts.Select(i => retainedBefore[i])
-                    .Distinct().ToArray();
+                runStarts = runStarts.Select(i => retainedBefore[i]).ToArray();
             }
             sceneHistory.Compress(retainedBefore);
             epochHistory.Compress(retainedBefore);

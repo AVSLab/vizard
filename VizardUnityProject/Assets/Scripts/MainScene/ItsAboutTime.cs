@@ -118,8 +118,10 @@ public class ItsAboutTime : MonoBehaviour
             {
                 Debug.LogFormat("{0}/{1}/{2} - {3}:{4}:{5}", vizEpoch.Year, vizEpoch.Month, vizEpoch.Day,
                     vizEpoch.Hours, vizEpoch.Minutes, vizEpoch.Seconds);
+                int wholeSeconds = (int)vizEpoch.Seconds;
+                long fraction = (long)Math.Round((vizEpoch.Seconds - wholeSeconds) * TimeSpan.TicksPerSecond);
                 epoch = new DateTime(vizEpoch.Year, vizEpoch.Month, vizEpoch.Day, vizEpoch.Hours, vizEpoch.Minutes,
-                    (int) vizEpoch.Seconds);
+                    wholeSeconds).AddTicks(fraction);
             }
             catch
             {
@@ -385,7 +387,7 @@ public class ItsAboutTime : MonoBehaviour
             seconds += (DateTime.Now - missionMsgRolloverSystemTime).TotalSeconds * playbackControlMultiplier;
 
         // A paused seek can change both the elapsed time and the applicable epoch.
-        DateTime missionTime = epoch.AddSeconds(seconds);
+        DateTime missionTime = epoch.AddTicks((long)Math.Round(seconds * TimeSpan.TicksPerSecond));
         if (displayedMissionTime == (missionTime, show24HrClock)) return;
         displayedMissionTime = (missionTime, show24HrClock);
         simTimeElapsedText.text = CreateEpochDisplayString(missionTime);

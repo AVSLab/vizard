@@ -765,5 +765,38 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         CheckReply(Send(frame));
         Assert.AreEqual(160, MessageList.GetMessageAtIndex(MessageList.TimestepsTotal - 1).Cameras[0].Resolution[0]);
     }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void FractionalEpochCarriesAcrossMidnightAndBackOnSeek(bool paused)
+    {
+        var go = new GameObject("Clock", typeof(RectTransform));
+        try
+        {
+            var clock = go.AddComponent<ItsAboutTime>();
+            clock.simTimeElapsedText = go.AddComponent<TMPro.TextMeshProUGUI>();
+            var frame = Frame(1);
+            frame.Epoch = new Types.EpochDateTime
+            {
+                Year = 2025, Month = 12, Day = 31, Hours = 23, Minutes = 59, Seconds = 59.75 // [s]
+            };
+            CheckReply(Send(frame));
+            frame.Epoch = null;
+            frame.Settings = null;
+            frame.CurrentTime.FrameNumber = 2;
+            frame.CurrentTime.SimTimeElapsed = 0.5e9; // [ns]
+            CheckReply(Send(frame));
+            MessageList.PlaybackPaused = paused;
+            MessageList.SetNextIndex(1);
+            clock.SendMessage("UpdateMissionDateTimeDisplay");
+            StringAssert.Contains("2026", clock.simTimeElapsedText.text);
+            StringAssert.Contains(":00:00", clock.simTimeElapsedText.text);
+            MessageList.SetNextIndex(0);
+            clock.SendMessage("UpdateMissionDateTimeDisplay");
+            StringAssert.Contains("2025", clock.simTimeElapsedText.text);
+            StringAssert.Contains(":59:59", clock.simTimeElapsedText.text);
+        }
+        finally { Object.DestroyImmediate(go); }
+    }
 }
 #endif

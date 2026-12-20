@@ -1359,5 +1359,33 @@ public class SpacecraftTransformTests : PlaybackTestFixture
             Place(14, 0.3f, 0);
         });
     }
+
+    [TestCase(0, false)]
+    [TestCase(1, true)]
+    public void AntennaRangeIncludesTheRotatedModelOffset(int halfTurns, bool inRange)
+    {
+        WithStation((site, full) =>
+        {
+            var craft = MessageList.CurrentMessage.Spacecraft[1];
+            craft.Position[0] = TargetX + 25; // [m] Station is at 20 m.
+            craft.Position[1] = craft.Position[2] = 0;
+            craft.Rotation[0] = craft.Rotation[2] = 0;
+            craft.Rotation[1] = halfTurns; // MRP for a half-turn about body Y, or identity
+            deputy.gameObject.SetActive(true);
+            deputy.transform.position = site.transform.position + Vector3.back * 5; // [m]
+            deputy.transform.rotation = Quaternion.AngleAxis(180 * halfTurns, Vector3.right); // [deg]
+            deputy.transform.localScale = Vector3.one;
+            var receiver = deputy.antennaCollider;
+            receiver.transform.localPosition = Vector3.back * 2; // [m]
+            var collider = receiver.GetComponent<SphereCollider>();
+            collider.enabled = true;
+            collider.radius = 0.1f; // [m]
+            full.AntennaEnteredStationRange(deputy.gameObject);
+            Physics.SyncTransforms();
+            full.SendMessage("DrawLinesToAntennaInRange");
+            Assert.AreEqual(inRange ? 1 : 0, full.antennasInRangeCoords.Count);
+            if (inRange) Assert.AreEqual(receiver.transform.position, full.antennasInRangeCoords[0]);
+        });
+    }
 }
 #endif

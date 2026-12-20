@@ -297,35 +297,33 @@ public class FullLocationMethods : MonoBehaviour
         {
             if (antBody != null)
             {
+                antBody.TryGetComponent<SpacecraftController>(out var craft);
+                var endpoint = craft ? craft.antennaCollider.transform : antBody.transform;
                 if (stationRange >= 0)
                 {
-                    double[] antRawPosition;
-                    if (antBody.TryGetComponent<DrawLocationMarker>(out var antenna))
+                    double[] receiver;
+                    if (craft)
                     {
-                        antRawPosition = antenna.GetRawAntennaPosition();
+                        // Physics uses the displayed endpoint, but range uses telemetry
+                        // and the unscaled antenna offset in the same inertial frame.
+                        int index = craft.spacecraftIndex;
+                        receiver = SpacecraftStateUtilities.GetAbsSpacecraftPositionUnityCS(index);
+                        var offset = SpacecraftStateUtilities.GetSpacecraftOrientationUnityCS(index) *
+                                     endpoint.localPosition;
+                        receiver[0] += offset.x;
+                        receiver[1] += offset.y;
+                        receiver[2] += offset.z;
                     }
                     else
                     {
-                        // Must be a spacecraft default antenna
-                        Vector3 antennaOffset = antBody.GetComponent<SpacecraftController>().antennaCollider
-                            .transform.localPosition;
-                        int antBodyIndex = antBody.GetComponent<SpacecraftController>().spacecraftIndex;
-                        double[] parentRawPosition =
-                            SpacecraftStateUtilities
-                                .GetAbsSpacecraftPositionUnityCS(antBodyIndex); //This is in Unity CS
-                        antRawPosition = OrbitVectorMath.Add(parentRawPosition,
-                            new double[] {antennaOffset.x, antennaOffset.y, antennaOffset.z});
+                        receiver = antBody.GetComponent<DrawLocationMarker>().GetRawAntennaPosition();
                     }
 
-                    double[] rangeToTargetV =
-                        OrbitVectorMath.Subtract(antRawPosition, stationPositionInertial); //Unity CS
-                    double rangeToTarget = OrbitVectorMath.Magnitude(rangeToTargetV);
-                    if (rangeToTarget > stationRange) continue;
+                    var separation = OrbitVectorMath.Subtract(receiver, stationPositionInertial);
+                    if (OrbitVectorMath.Magnitude(separation) > stationRange) continue;
                 }
-                if (CheckAntennaLineOfSight(antBody))
-                {
-                    antennasInRangeCoords.Add(antBody.transform.position);
-                }
+                if (CheckAntennaLineOfSight(antBody, endpoint.position))
+                    antennasInRangeCoords.Add(endpoint.position);
             }
             else
             {
@@ -402,10 +400,10 @@ public class FullLocationMethods : MonoBehaviour
 
     private RaycastHit[] linkHits = new RaycastHit[4];
 
-    private bool CheckAntennaLineOfSight(GameObject target)
+    private bool CheckAntennaLineOfSight(GameObject target, Vector3 endpoint)
     {
         if (target == parentLocation.parentBody) return false;
-        Vector3 direction = target.transform.position - transform.position;
+        Vector3 direction = endpoint - transform.position;
         int count;
         // NonAlloc hits are unordered. A full buffer can omit the closest blocker.
         while ((count = Physics.RaycastNonAlloc(transform.position, direction, linkHits,

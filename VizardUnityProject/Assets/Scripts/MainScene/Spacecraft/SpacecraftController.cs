@@ -911,7 +911,8 @@ public class SpacecraftController : MonoBehaviour {
 
     private void UpdateAntennaCollider()
     {
-        antennaCollider.transform.position = meshCenter;
+        // Unit model bounds are stored in spacecraft coordinates, in meters.
+        antennaCollider.transform.localPosition = meshCenter;
         antennaCollider.GetComponent<SphereCollider>().radius = minDimension/2f;
     }
     public void ApplyCurrentEmissionSetting(){

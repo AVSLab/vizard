@@ -40,10 +40,7 @@ public class FullLocationMethods : MonoBehaviour
 
     public List<GameObject> antennaInView = new List<GameObject>();
     public List<Vector3> antennasInRangeCoords;
-    private float distanceToFarthestAntenna;
-    private float triggerParentScale;
     private Vector3 scaleToGetCorrectFOV;
-    private float viewableThreshold = 10000f;
     private bool userProvidedRange;
     private Mesh scoopMesh;
     private Material scoopMaterial;
@@ -87,9 +84,7 @@ public class FullLocationMethods : MonoBehaviour
 
     void FixedUpdate()
     {
-        if (parentLocation && !parentLocation.ParentBodyIsSpacecraft && parentLocation.parentBody &&
-            triggerParentScale != parentLocation.parentBody.transform.localScale.x)
-            RefreshPlanetTriggerScale();
+        RefreshTriggerScale();
 
         if (VizardGUISettings.ShowStationCommunicationLines)
         {
@@ -120,7 +115,6 @@ public class FullLocationMethods : MonoBehaviour
         
         float fov = (float)MessageList.StationFieldOfView(myMsg.FieldOfView, FOV);
         SetFieldOfViewAndVisibleConeSize(fov, (float)myMsg.Range, parentBodyRadius);
-        SetInvisibleColliderConeSize();
 
         ToggleVisibleConeElements(VizardGUISettings.ShowStationCone);
     }
@@ -132,7 +126,6 @@ public class FullLocationMethods : MonoBehaviour
         SetColor(stationColor);
         float fov = (float)MessageList.StationFieldOfView(myMsg.FieldOfView);
         SetFieldOfViewAndVisibleConeSize(fov, (float)myMsg.Range, parentBodyRadius);
-        SetInvisibleColliderConeSize();
         
 
         ToggleVisibleConeElements(VizardGUISettings.ShowStationCone);
@@ -226,46 +219,63 @@ public class FullLocationMethods : MonoBehaviour
         }
     }
 
-    private void SetInvisibleColliderConeSize()
+    // A station's receivers can be other stations or spacecraft antennas.
+    // Measure their displayed positions once per physics step, after pose and
+    // location updates. A single bounding-box diagonal covers every pair.
+    private static readonly Unity.Profiling.ProfilerMarker ReceiverBoundsMarker =
+        new Unity.Profiling.ProfilerMarker("Vizard.StationReceiverBounds");
+    private static double boundsTime = double.NaN;
+    private static int boundsIndex;
+    private static float receiverReach;
+
+    private void OnEnable() => boundsTime = double.NaN;
+
+    private float DisplayedReceiverReach()
     {
-        distanceToFarthestAntenna = 0;
-        double[] myPosition = GetRawAntennaPosition();
+        double now = Time.fixedTimeAsDouble;
+        int index = MessageList.CurrentIndex;
+        if (boundsTime == now && boundsIndex == index) return receiverReach;
 
-        for (int i = 0; i < SpacecraftStateUtilities.SpacecraftList.Count; i++)
+        using var sample = ReceiverBoundsMarker.Auto();
+        var bounds = new Bounds(transform.position, Vector3.zero);
+        foreach (var spacecraft in SpacecraftStateUtilities.SpacecraftList)
         {
-            distanceToFarthestAntenna = Mathf.Max(distanceToFarthestAntenna,
-                1.5f * ((float) OrbitVectorMath.Magnitude(
-                    (OrbitVectorMath.Subtract(SpacecraftStateUtilities.GetAbsSpacecraftPositionUnityCS(i),
-                        myPosition)))));
+            if (!spacecraft) continue;
+            var craft = spacecraft.GetComponent<SpacecraftController>();
+            bounds.Encapsulate(craft && craft.antennaCollider
+                ? craft.antennaCollider.transform.position : spacecraft.transform.position);
         }
+        foreach (var location in CelestialBodyStateUtilities.LocationsDictionary.Values)
+            if (location) bounds.Encapsulate(location.transform.position);
 
-        if (parentLocation.ParentBodyIsSpacecraft)
-        {
-            if (distanceToFarthestAntenna > viewableThreshold)
-            {
-                invisibleCone.transform.localScale = scaleToGetCorrectFOV *
-                                                     (viewableThreshold + 10 * Mathf.Log10(distanceToFarthestAntenna));
-            }
-            else
-            {
-                invisibleCone.transform.localScale = scaleToGetCorrectFOV * (distanceToFarthestAntenna);
-            }
-        }
-        else
-        {
-            RefreshPlanetTriggerScale();
-        }
+        // Leave headroom so small changes in separation do not resize all
+        // convex colliders on every step. Shrink after large view changes.
+        float diameter = Mathf.Max(1f, bounds.size.magnitude); // [Unity units]
+        if (diameter > receiverReach || diameter < receiverReach * 0.5f)
+            receiverReach = diameter * 1.25f;
+        boundsIndex = index;
+        boundsTime = now;
+        return receiverReach;
     }
 
-    private void RefreshPlanetTriggerScale()
+    private void RefreshTriggerScale()
     {
-        // The cone has a fixed world reach. A zoom only changes the conversion
-        // to parent units, so it does not require another scan of all vehicles.
-        triggerParentScale = parentLocation.parentBody.transform.localScale.x;
-        if (triggerParentScale <= 0 || distanceToFarthestAntenna <= 0) return;
-        float reach = Mathf.Min(distanceToFarthestAntenna,
-            viewableThreshold + 10 * Mathf.Log10(distanceToFarthestAntenna));
-        invisibleCone.transform.localScale = scaleToGetCorrectFOV * (reach / triggerParentScale);
+        float parentScale = transform.lossyScale.z;
+        if (parentScale <= 0) return;
+        bool local = CelestialBodyStateUtilities.ViewIsLocal && CelestialBodyStateUtilities.ViewIsSpacecraftLocal;
+        double unitsPerMeter = local ? CelestialBodyStateUtilities.SpacecraftLocalViewScale :
+            1 / CelestialBodyStateUtilities.GetCurrentScale();
+        double reach = stationRange * unitsPerMeter;
+        // A finite range is linear until it crosses the camera projection
+        // wall. Beyond it, use the displayed bound for candidate selection.
+        // DrawLinesToAntennaInRange still enforces the physical range in meters.
+        if (stationRange <= 0 || (local && MainCameraUtilities.MainCamera &&
+            Vector3.Distance(transform.position, MainCameraUtilities.MainCamera.transform.position) + reach >=
+            MainCameraUtilities.DistanceToProjectionWallUnityUnits))
+            reach = DisplayedReceiverReach();
+
+        Vector3 size = scaleToGetCorrectFOV * (float)(reach / parentScale);
+        if (!invisibleCone.transform.localScale.Equals(size)) invisibleCone.transform.localScale = size;
     }
 
     public void AntennaEnteredStationRange(GameObject sc)

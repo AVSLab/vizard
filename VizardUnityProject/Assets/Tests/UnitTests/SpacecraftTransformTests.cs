@@ -910,6 +910,134 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         LabelMaker.labelHolders = new List<GameObject>();
     }
 
+    [TestCase(150, 1f)]
+    [TestCase(150, Scale)]
+    [TestCase(-1, 1f)]
+    [TestCase(-1, Scale)]
+    public void StationTriggerFollowsMovingReceiver(int range, float scale)
+    {
+        WithStation((site, full) =>
+        {
+            Settings.ShowStationCommunicationLines = false;
+            Bodies.SpacecraftLocalViewScale = scale; // [Unity units/m]
+            target.gameObject.SetActive(true);
+            target.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            target.transform.localScale = scale * Vector3.one;
+            deputy.gameObject.SetActive(true);
+            deputy.transform.localScale = scale * Vector3.one;
+            var cone = full.invisibleCone.GetComponent<Collider>();
+            var antenna = deputy.antennaCollider.transform;
+            antenna.localPosition = Vector3.zero;
+            var receiver = antenna.GetComponent<SphereCollider>();
+            receiver.radius = 0.1f; // [m]
+            receiver.enabled = cone.enabled = true;
+            site.ProcessLocationMessage(new VizMessage.Types.Location { StationName = "Site", Range = range }, 1);
+            foreach (int distance in new[] { 4, 100, 4 }) // [m]
+            {
+                var next = MessageList.CurrentMessage.Clone();
+                next.CurrentTime.FrameNumber = MessageList.TimestepsTotal + 1;
+                var craft = next.Spacecraft[1];
+                craft.Position[0] = TargetX + 20 + distance; // [m]
+                craft.Position[1] = craft.Position[2] = 0;
+                MessageList.AddLiveMessage(next);
+                MessageList.CurrentIndex = MessageList.TimestepsTotal - 1;
+                deputy.transform.position = site.transform.position + site.transform.forward * (scale * distance);
+                full.SendMessage("FixedUpdate");
+                Physics.SyncTransforms();
+                Assert.IsTrue(Physics.ComputePenetration(cone, cone.transform.position, cone.transform.rotation,
+                    receiver, antenna.position, antenna.rotation, out _, out _), $"Receiver at {distance} m");
+            }
+        });
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void StationRangeUsesSceneScaleInsteadOfExaggeratedModelSize(bool local)
+    {
+        WithStation((site, full) =>
+        {
+            Settings.ShowStationCommunicationLines = false;
+            Bodies.ViewIsLocal = local;
+            Bodies.ViewIsSpacecraftLocal = false;
+            Bodies.LocalPlanetViewScale = 100; // [m/Unity unit]
+            Bodies.HelioCenteredViewScale = 1000; // [m/Unity unit]
+            site.ProcessLocationMessage(new VizMessage.Types.Location { StationName = "Site", Range = 150 }, 1); // [m]
+            foreach (float factor in new[] { 0.01f, 5f })
+            {
+                target.transform.localScale = Vector3.one * factor;
+                full.SendMessage("FixedUpdate");
+                float reach = full.invisibleCone.transform.lossyScale.z;
+                Assert.AreEqual(150 / Bodies.GetCurrentScale(), reach, 1e-5); // [Unity units]
+            }
+        });
+    }
+
+    [Test]
+    public void UnlimitedStationTriggerIncludesOtherStationAntennas()
+    {
+        WithStation((site, full) =>
+        {
+            Settings.ShowStationCommunicationLines = false;
+            target.transform.localScale = Vector3.one;
+            site.ProcessLocationMessage(new VizMessage.Types.Location { StationName = "Site", Range = -1 }, 1);
+            var far = root.GetComponent<LocationManager>().AddLocation(new VizMessage.Types.Location
+            {
+                StationName = "Far", ParentBodyName = "chief", RGPP = { 520, 0, 0 }, // [m]
+                GHatP = { -1, 0, 0 }
+            }, 0, false);
+            full.SendMessage("FixedUpdate");
+            Assert.GreaterOrEqual(full.invisibleCone.transform.lossyScale.z,
+                Vector3.Distance(site.transform.position, far.transform.position));
+        });
+    }
+
+    [Test]
+    public void StationTriggerReachesProjectedAntennaOffsetsBeyondTheWall()
+    {
+        WithStation((site, full) =>
+        {
+            Settings.ShowStationCommunicationLines = false;
+            var eye = Cameras.MainCamera.transform.position;
+            var axis = site.transform.forward;
+            target.transform.position += eye + axis * ((Wall - 50) * Scale) - site.transform.position; // [Unity units]
+            var receiver = deputy.antennaCollider.transform;
+            deputy.transform.SetPositionAndRotation(eye + axis * Wall * Scale, Quaternion.identity);
+            deputy.transform.localScale = Vector3.one;
+            receiver.localPosition = axis * 500; // [Unity units] displayed antenna offset
+            site.ProcessLocationMessage(new VizMessage.Types.Location { StationName = "Site", Range = 150 }, 1); // [m]
+            full.SendMessage("FixedUpdate");
+            Assert.GreaterOrEqual(full.invisibleCone.transform.lossyScale.z,
+                Vector3.Distance(site.transform.position, receiver.position));
+        });
+    }
+
+    [Test]
+    public void UnlimitedStationsShareOneReceiverScanPerStep()
+    {
+        WithStation((site, full) =>
+        {
+            Settings.ShowStationCommunicationLines = false;
+            site.ProcessLocationMessage(new VizMessage.Types.Location { StationName = "Site", Range = -1 }, 1);
+            var other = root.GetComponent<LocationManager>().AddLocation(new VizMessage.Types.Location
+            {
+                StationName = "Other", ParentBodyName = "chief", RGPP = { 0, 50, 0 }, // [m]
+                GHatP = { 0, 1, 0 }
+            }, 0, true).GetComponentInChildren<FullLocationMethods>(true);
+            void Tick()
+            {
+                full.SendMessage("FixedUpdate");
+                other.SendMessage("FixedUpdate");
+            }
+            Tick();
+            float separation = Vector3.Distance(site.transform.position, other.transform.position);
+            Assert.GreaterOrEqual(full.invisibleCone.transform.lossyScale.z, separation);
+            Assert.GreaterOrEqual(other.invisibleCone.transform.lossyScale.z, separation);
+            MessageList.AddLiveMessage(MessageList.CurrentMessage.Clone());
+            MessageList.CurrentIndex = 1;
+            AssertProfilerSamples("Vizard.StationReceiverBounds", 1, Tick);
+        });
+    }
+
     [Test]
     public void StationTriggerKeepsWorldSizeAcrossPlanetProjection()
     {

@@ -145,7 +145,12 @@ public class EventDialogManager : MonoBehaviour
                 }
             }
 
-            lock (CurrentReplies) CurrentEventDialogs[dialog.EventHandlerID] = dialog.Clone();
+            // A close is a command, never a member of the open-panel snapshot.
+            lock (CurrentReplies)
+            {
+                if (dialog.DurationOfDisplay == -1) CurrentEventDialogs.Remove(dialog.EventHandlerID);
+                else CurrentEventDialogs[dialog.EventHandlerID] = dialog.Clone();
+            }
         }
     }
 
@@ -157,7 +162,8 @@ public class EventDialogManager : MonoBehaviour
             //Apply settings for current panels, build missing panels if needed
             foreach (VizEventDialog vizEventDialogMsg in syncSettings.CurrentEventDialogs)
             {
-                CurrentEventDialogs.Add(vizEventDialogMsg.EventHandlerID, vizEventDialogMsg.Clone());
+                if (vizEventDialogMsg.DurationOfDisplay != -1)
+                    CurrentEventDialogs[vizEventDialogMsg.EventHandlerID] = vizEventDialogMsg.Clone();
                 if (!existingPanels.ContainsKey(vizEventDialogMsg.EventHandlerID))
                 {
                     if (vizEventDialogMsg.DurationOfDisplay != -1)

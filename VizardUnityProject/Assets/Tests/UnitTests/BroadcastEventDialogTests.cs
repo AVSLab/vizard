@@ -349,5 +349,31 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         Assert.AreEqual(simulationClock, panel.eventDialogPanel.activeSelf);
         Assert.AreEqual(simulationClock ? 0 : 1, manager.CurrentReplies.Count);
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ClosedDialogIsAbsentFromTrainerSnapshot(bool previouslyOpen)
+    {
+        DataManager.SocketIsReceiveOnly = false;
+        if (previouslyOpen) Advance("Choose");
+        var close = Frame();
+        var command = Dialog("Close");
+        command.DurationOfDisplay = -1;
+        close.VizEventDialogs.Add(command);
+        MessageList.AddLiveMessage(close);
+        MessageList.SetNextIndex(MessageList.TimestepsTotal - 1);
+        manager.SendMessage("Update");
+        Assert.IsEmpty(manager.CurrentEventDialogs);
+        var child = new GameObject("Trainer input");
+        child.transform.SetParent(manager.transform);
+        var input = child.AddComponent<VizInputAccumulator>();
+        input.eventDialogManager = manager;
+        var response = input.GetInputResponseMessage();
+        Assert.IsEmpty(response.BroadcastSyncSettings.CurrentEventDialogs);
+        Assert.AreEqual(previouslyOpen ? 1 : 0, response.Replies.Count);
+        if (previouslyOpen) Assert.IsTrue(response.Replies[0].EventHandlerDestroyed);
+        Advance("Reopened");
+        Assert.AreEqual("Reopened", manager.CurrentEventDialogs[DialogId].DisplayString);
+    }
 }
 #endif

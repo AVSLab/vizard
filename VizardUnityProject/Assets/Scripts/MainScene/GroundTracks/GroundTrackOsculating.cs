@@ -222,7 +222,7 @@ public class GroundTrackOsculating : MonoBehaviour
 	    var geometry = new OrbitalMotion.OrbitGeometry(elements);
 	    double currentTA = elements[5];
 	    bool parabolic = elements[0] == 0;
-	    if (parabolic && currentTA > Math.PI) currentTA -= 2 * Math.PI;
+	    if (elements[0] >= 0) currentTA = OrbitalMotion.SignedAnomaly(currentTA);
 	    double startTA = currentTA + pastOrbitDegreeRange * Deg2Rad;
 	    double endTA = currentTA + futureOrbitDegreeRange * Deg2Rad;
 	    double eccentricity = elements[1];
@@ -233,11 +233,7 @@ public class GroundTrackOsculating : MonoBehaviour
 	    {
 		    //Closed orbit
 		    bool currentTAWithinDegreeRange = currentTA >= startTA && currentTA <= endTA;
-		    double aCubedOverMuSqrtd = Math.Sqrt(a * a * a / parentBodyMu);
-		    double eccentricAnomalyT0 = OrbitalMotion.CalculateEccentricAnomaly(currentTA, eccentricity);
-		    double meanAnomalyT0 = eccentricAnomalyT0 - eccentricity * Math.Sin(eccentricAnomalyT0);
-		    double totalPeriod = 2 * Math.PI * aCubedOverMuSqrtd;
-		    
+		    var flight = new OrbitalMotion.EllipticFlightTime(a, eccentricity, currentTA, parentBodyMu);
 		    double cta = startTA;
 		    for (int i = 0; i <= segmentCount; i++)
 		    {
@@ -251,7 +247,7 @@ public class GroundTrackOsculating : MonoBehaviour
 			    if (parentAngularVelocity != null)
 			    {
 				    //Calculate time of flight (this is set up to work for multiple orbits)
-				    timesOfFlight[i]=CalculateTimeOfFlightClosedOrbit(cta, eccentricity,  aCubedOverMuSqrtd, meanAnomalyT0, totalPeriod);
+				    timesOfFlight[i] = flight.Elapsed(cta);
 			    }
 
 			    cta += TAincrementRad;
@@ -264,7 +260,7 @@ public class GroundTrackOsculating : MonoBehaviour
 		    {
 			    currentTimeOfFlight = currentTAIndex >= 0
 				    ? timesOfFlight[currentTAIndex]
-				    : CalculateTimeOfFlightClosedOrbit(currentTA, eccentricity, aCubedOverMuSqrtd, meanAnomalyT0, totalPeriod);
+				    : 0;
 		    }
 	    }
 	    else
@@ -325,24 +321,6 @@ public class GroundTrackOsculating : MonoBehaviour
 	    if (parabolic) return timeScale * OrbitalMotion.ParabolicMeanAnomaly(cta);
 	    double H = OrbitalMotion.CalculateHyperbolicAnomaly(cta, eccentricity);
 	    return timeScale * (eccentricity * Math.Sinh(H) - H);
-    }
-
-    private double CalculateTimeOfFlightClosedOrbit(double cta, double eccentricity, double aCubedOverMuSqrtd,
-	    double meanAnomalyT0, double totalPeriod)
-    {
-	    double currentTACalc = cta;
-	    int addLoop = 0;
-	    int currentSign = 1 * Math.Sign(cta);
-	    while (Math.Abs(currentTACalc) > 2.0 * Math.PI)
-	    {
-		    currentTACalc -= currentSign * 2.0 * Math.PI;
-		    addLoop += currentSign;
-	    }
-
-	    double eccentricAnomaly = OrbitalMotion
-		    .CalculateEccentricAnomaly(currentTACalc, eccentricity);
-	    double meanAnomaly = eccentricAnomaly - eccentricity * Math.Sin(eccentricAnomaly);
-	    return aCubedOverMuSqrtd * (meanAnomaly - meanAnomalyT0) + addLoop * totalPeriod;
     }
 
     private bool SameParentRotation(VizMessage a, VizMessage b)

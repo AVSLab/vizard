@@ -1428,5 +1428,41 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         Draw(View.Planet);
         CheckOpacity();
     }
+
+    [TestCase(0.3, 0.7)]
+    [TestCase(0.9, -0.55)]
+    [TestCase(0.9999999, -0.55)]
+    [TestCase(0.99999999, -0.55)]
+    [TestCase(0.99999999, 0.55)]
+    [TestCase(1.0000001, -0.55)]
+    [TestCase(1.1, -0.55)]
+    [TestCase(1.0, -0.55)]
+    public void CoincidentSpacecraftStayTogetherAcrossEscapeBoundary(double eccentricity, double anomaly)
+    {
+        AddFrame(eccentricity, anomaly);
+        var fleet = MessageList.CurrentMessage.Spacecraft;
+        fleet.Add(fleet[0].Clone());
+        Settings.ChiefSpacecraftIndex = 1;
+        Settings.SpacecraftRelativeOsculatingOrbits = true;
+        Settings.SpacecraftRelativeOrbitMode = 1;
+        CheckCoincidentSamples();
+    }
+
+    private void CheckCoincidentSamples()
+    {
+        var settings = PersistentUserSettings.persistentSettingsFromLastSave;
+        settings.OsculatingOrbitLineRange[0] = -60; // [deg]
+        settings.OsculatingOrbitLineRange[1] = 60; // [deg]
+        orbit.UpdateOrbitLineSegmentCountAndOrbitRange();
+        Draw(View.Planet);
+        Assert.Greater(past.positionCount, 1);
+        Assert.Greater(future.positionCount, 1);
+        Vector3 center = future.GetPosition(0);
+        double worst = 0;
+        foreach (var renderer in new[] { past, future })
+            for (int i = 0; i < renderer.positionCount; i++)
+                worst = Math.Max(worst, Vector3.Distance(center, renderer.GetPosition(i)) * Bodies.LocalPlanetViewScale);
+        Assert.Less(worst, 2.0, "maximum apparent separation of identical states in meters");
+    }
 }
 #endif

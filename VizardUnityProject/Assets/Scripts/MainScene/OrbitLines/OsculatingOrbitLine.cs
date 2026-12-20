@@ -421,31 +421,17 @@ public class OsculatingOrbitLine : MonoBehaviour
 				sharedChief.samples[i] = new ChiefSample(elapsed, geometry, angle, chiefParentBodyMu, axes, initialToInertial);
 			}
 		}
-		else if (chiefElem[0] > 0){ // Elliptic chief orbit
-			double aCubedOverMuSqrtd = System.Math.Sqrt(chiefElem[0]*chiefElem[0]*chiefElem[0]/chiefParentBodyMu);
-			double eccentricAnomT0 = OrbitalMotion.CalculateEccentricAnomaly(currentTA, eccentricity);
-			double meanAnomT0 = eccentricAnomT0 - eccentricity*System.Math.Sin(eccentricAnomT0);
-			double totalPeriod= 2*PI*aCubedOverMuSqrtd;
-			//Calculate time of flight, parent position, parent velocity
+		else if (chiefElem[0] > 0)
+		{
+			currentTA = OrbitalMotion.SignedAnomaly(currentTA);
+			var flight = new OrbitalMotion.EllipticFlightTime(chiefElem[0], eccentricity, currentTA, chiefParentBodyMu);
 			double start = currentTA + pastOrbitDegreeRangeRadians;
 			double end = currentTA + futureOrbitDegreeRangeRadians;
 			for (int i = 0; i <= segmentCount; i++)
 			{
-				double CTA = ChiefAnomaly(i, start, currentTA, end);
-				double currentTACalc = CTA;
-				int addLoop = 0;
-				while (System.Math.Abs(currentTACalc) > 2.0 * PI)
-				{
-					currentTACalc -= System.Math.Sign(CTA) * 2.0 * PI;
-					addLoop += System.Math.Sign(CTA)*1;
-				}
-				double eccentricAnom = OrbitalMotion
-					.CalculateEccentricAnomaly(currentTACalc, eccentricity);
-				double meanAnom = eccentricAnom - eccentricity * System.Math.Sin(eccentricAnom);
-
-				double deltaT = aCubedOverMuSqrtd * (meanAnom - meanAnomT0) + addLoop * totalPeriod;
-
-				sharedChief.samples[i] = new ChiefSample(deltaT, geometry, CTA, chiefParentBodyMu, axes, initialToInertial);
+				double angle = ChiefAnomaly(i, start, currentTA, end);
+				sharedChief.samples[i] = new ChiefSample(flight.Elapsed(angle), geometry, angle,
+					chiefParentBodyMu, axes, initialToInertial);
 			}
 		}
 		else

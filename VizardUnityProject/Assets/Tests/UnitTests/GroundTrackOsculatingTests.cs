@@ -1007,5 +1007,38 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         CheckTrack();
         CheckQuarterOrbit(Math.PI / 2);
     }
+
+    [TestCase(0.3, -0.55)]
+    [TestCase(0.9999999, -0.55)]
+    [TestCase(0.99999999, -0.55)]
+    [TestCase(0.99999999, 0.55)]
+    public void ClosedGroundTrackMatchesIntegratedFlightTime(double e, double f)
+    {
+        const double spin = 7.292115e-5; // [rad/s]
+        AddFrame();
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        AddFrame(spin * SampleInterval);
+        var craft = MessageList.CurrentMessage.Spacecraft[0];
+        double mu = Bodies.GetMu(earth.name);
+        double p = Radius * (1 + e);
+        double r = p / (1 + e * Math.Cos(f));
+        craft.Position[0] = 1000 * r * Math.Cos(f); // [m]
+        craft.Position[1] = 1000 * r * Math.Sin(f); // [m]
+        craft.Velocity[0] = -1000 * Math.Sqrt(mu / p) * Math.Sin(f); // [m/s]
+        craft.Velocity[1] = 1000 * Math.Sqrt(mu / p) * (e + Math.Cos(f)); // [m/s]
+        Draw();
+        // Integrate r^2/h over 60 degrees independently of the eccentric anomaly solver.
+        double step = Math.PI / 3 / 4096; // [rad]
+        double elapsed = 0;
+        for (int i=0; i<4096; i++)
+        {
+            double d = p / (1 + e * Math.Cos(f + (i + .5)*step));
+            elapsed += d*d / Math.Sqrt(mu*p) * step;
+        }
+        Vector3 subpoint = line.GetPosition(Segments/2+30);
+        double angle = Math.Atan2(subpoint.x, -subpoint.z);
+        double errorMeters = Math.Abs(angle - (f + Math.PI/3 - spin*elapsed)) * 6378137; // [m]
+        Assert.Less(errorMeters, 10, "equatorial error in meters after a 60 degree arc");
+    }
 }
 #endif

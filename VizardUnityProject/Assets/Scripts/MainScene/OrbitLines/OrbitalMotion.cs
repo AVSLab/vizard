@@ -155,7 +155,7 @@ public static class OrbitalMotion
 			{
 				// Keep inbound anomalies near zero. Near periapsis, subtracting
 				// small increments from a full revolution can erase the flight time.
-				if (current > PI) current -= 2 * PI;
+				current = SignedAnomaly(current);
 				// r - rp = 2 a e sin²(E/2). True anomaly supplies the direction.
 				double E = useRadius
 					? (current < 0 ? -2 : 2) * Asin(Sqrt(Min(1, (radius - periapsis) / (2 * a * e))))
@@ -225,6 +225,33 @@ public static class OrbitalMotion
 	{
 		new OrbitGeometry(orbElem).State(desiredTrueAnomaly, mu, out var r, out var v);
 		return new[] { r.x, r.y, r.z, v.x, v.y, v.z };
+	}
+
+	// Keep short inbound arcs near zero. Subtracting mean anomalies near
+	// 2 pi loses seconds of flight time for very long-period ellipses.
+	internal static double SignedAnomaly(double current) => current > PI ? current - 2 * PI : current;
+
+	internal readonly struct EllipticFlightTime
+	{
+		private readonly double eccentricity, epochMean;
+		private readonly double scale; // [s]
+
+		internal EllipticFlightTime(double a, double e, double current, double mu)
+		{
+			eccentricity = e;
+			scale = Sqrt(a * a * a / mu);
+			double epoch = CalculateEccentricAnomaly(current, e);
+			epochMean = epoch - e * Sin(epoch);
+		}
+
+		internal double Elapsed(double angle)
+		{
+			// Keep complete turns separate from the signed partial revolution.
+			double turns = Abs(angle) > PI ? Round(angle / (2 * PI)) : 0;
+			double sample = CalculateEccentricAnomaly(angle - turns * (2 * PI), eccentricity);
+			double mean = sample - eccentricity * Sin(sample);
+			return scale * ((mean - epochMean) + turns * (2 * PI));
+		}
 	}
 
 	public static double CalculateEccentricAnomaly(double trueAnom, double e){

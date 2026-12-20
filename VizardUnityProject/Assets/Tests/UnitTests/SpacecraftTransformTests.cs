@@ -1063,5 +1063,45 @@ public class SpacecraftTransformTests : PlaybackTestFixture
             PersistentUserSettings.persistentSettingsFromLastSave = old;
         }
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void FixedFrameSelectionUsesTelemetryIndex(bool interleaved)
+    {
+        var all = Craft.SpacecraftList;
+        var parents = Craft.ParentSpacecraftList;
+        parents.Add(target.gameObject);
+        parents.Add(deputy.gameObject);
+        if (interleaved)
+        {
+            all[1] = panel.gameObject;
+            all[2] = deputy.gameObject;
+            var fleet = MessageList.CurrentMessage.Spacecraft;
+            var oldDeputy = fleet[1];
+            fleet[1] = fleet[2];
+            fleet[1].ParentSpacecraftName = target.name;
+            fleet[2] = oldDeputy;
+            panel.spacecraftIndex = 1;
+            deputy.spacecraftIndex = 2;
+        }
+        Craft.ParentAndEffectorDictionary[target.name] = new List<int> { panel.spacecraftIndex };
+        var selectorObject = new GameObject("Frame");
+        selectorObject.SetActive(false);
+        selectorObject.transform.SetParent(root.transform);
+        var selector = selectorObject.AddComponent<ChangeBodyForTruePathFrameMethods>();
+        selector.bodyDropdown = new GameObject("List", typeof(RectTransform)).AddComponent<TMPro.TMP_Dropdown>();
+        selector.bodyDropdown.transform.SetParent(selectorObject.transform);
+        selector.frameToggle =
+            new GameObject("Toggle", typeof(RectTransform)).AddComponent<UnityEngine.UI.Toggle>();
+        selector.frameToggle.transform.SetParent(selectorObject.transform);
+        selector.isFixedFrameCaller = true;
+        selectorObject.SetActive(true);
+        Assert.AreEqual(deputy.name, selector.bodyDropdown.options[2].text);
+        selector.SendMessage("ChangeSelectedBody", 2);
+        Assert.IsTrue(Settings.FixedBodyIsSpacecraft);
+        Assert.AreEqual(deputy.name, all[Settings.FixedBodyIndex].name);
+        selector.SendMessage("ChangeDropdownChoice");
+        Assert.AreEqual(2, selector.bodyDropdown.value);
+    }
 }
 #endif

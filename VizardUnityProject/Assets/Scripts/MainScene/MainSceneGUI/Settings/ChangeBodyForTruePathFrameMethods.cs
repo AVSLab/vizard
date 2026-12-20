@@ -70,7 +70,13 @@ public class ChangeBodyForTruePathFrameMethods : MonoBehaviour
 			{
 				if (VizardGUISettings.FixedBodyIsSpacecraft)
 				{
-					bodyDropdown.value = VizardGUISettings.FixedBodyIndex + 1;
+					// This dropdown excludes effectors, but the stored index includes them.
+					int index = VizardGUISettings.FixedBodyIndex;
+					int option = includeSpacecraftInFixedFrame && index >= 0 &&
+					             index < SpacecraftStateUtilities.SpacecraftList.Count
+						? SpacecraftStateUtilities.ParentSpacecraftList.IndexOf(
+							SpacecraftStateUtilities.SpacecraftList[index]) + 1 : 0;
+					bodyDropdown.SetValueWithoutNotify(option);
 				}
 				else
 				{
@@ -116,7 +122,8 @@ public class ChangeBodyForTruePathFrameMethods : MonoBehaviour
 				{
 					if (listValue <= SpacecraftStateUtilities.ParentSpacecraftList.Count)
 					{
-						VizardGUISettings.FixedBodyIndex = listValue - 1;
+						VizardGUISettings.FixedBodyIndex = SpacecraftStateUtilities.ParentSpacecraftList[listValue - 1]
+							.GetComponent<SpacecraftController>().spacecraftIndex;
 						VizardGUISettings.FixedBodyIsSpacecraft = true;
 					}
 					else
@@ -128,8 +135,8 @@ public class ChangeBodyForTruePathFrameMethods : MonoBehaviour
 				}
 				else
 				{
-						VizardGUISettings.UseSpacecraftParentBodyForFixedFrameTraj = false;
-						VizardGUISettings.FixedBodyIndex = listValue - 1;
+					VizardGUISettings.FixedBodyIsSpacecraft = false;
+					VizardGUISettings.FixedBodyIndex = listValue - 1;
 				}
 			}
 

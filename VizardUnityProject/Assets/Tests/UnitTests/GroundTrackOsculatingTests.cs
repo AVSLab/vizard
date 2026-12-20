@@ -955,5 +955,57 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         Draw();
         CheckQuarterOrbit(Math.PI / 2);
     }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void FrameCounterRestartStopsParentRateEstimation(bool restart)
+    {
+        AddFrame();
+        AddFrame();
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        Draw();
+        var next = MessageList.CurrentMessage.Clone();
+        next.CurrentTime.FrameNumber = restart ? 1 : 3;
+        next.CurrentTime.SimTimeElapsed += SampleInterval * 1e9;
+        next.Settings = new VizMessage.Types.VizSettingsPb();
+        next.CelestialBodies[0] = Body(earth.name, meanMotion * SampleInterval / 4);
+        MessageList.AddLiveMessage(next);
+        MessageList.SetNextIndex(2);
+        Assert.AreEqual(restart, MessageList.IsRunStart(2));
+        Draw();
+        CheckTrack();
+        CheckQuarterOrbit(restart ? Math.PI / 2 : 7 * Math.PI / 16);
+        if (restart)
+        {
+            MessageList.SetNextIndex(1);
+            Draw();
+            CheckQuarterOrbit(Math.PI / 2);
+        }
+    }
+
+    [TestCase(1)]
+    [TestCase(4)]
+    public void CompressionCannotMixAttitudesFromDifferentRuns(int stride)
+    {
+        AddFrame();
+        AddFrame();
+        AddFrame();
+        for (int i = 0; i < 2; ++i)
+        {
+            var next = MessageList.CurrentMessage.Clone();
+            next.CurrentTime.FrameNumber = i + 1;
+            next.CurrentTime.SimTimeElapsed = (3 + i) * SampleInterval * 1e9; // [ns]
+            next.Settings = i == 0 ? new VizMessage.Types.VizSettingsPb() : null;
+            next.CelestialBodies[0] = Body(earth.name, meanMotion * SampleInterval / 4);
+            MessageList.AddLiveMessage(next);
+            MessageList.SetNextIndex(MessageList.TimestepsTotal - 1);
+        }
+        MessageList.CompressLiveMessages(1, stride);
+        Assert.IsTrue(MessageList.IsRunStart(MessageList.CurrentIndex - 1));
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        Draw();
+        CheckTrack();
+        CheckQuarterOrbit(Math.PI / 2);
+    }
 }
 #endif

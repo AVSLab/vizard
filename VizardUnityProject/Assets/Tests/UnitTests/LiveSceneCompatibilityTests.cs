@@ -2341,6 +2341,48 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         Assert.IsEmpty(MessageList.MessageForRecording(1, 1).QuadMaps);
     }
 
+    [TestCase("color", 0)]
+    [TestCase("geometry", 0)]
+    [TestCase("color", 25)]
+    [TestCase("geometry", 25)]
+    public void RecordingCannotAssembleAMapFromRejectedCommands(string missing, int following)
+    {
+        var old = (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit);
+        try
+        {
+            DataManager.InNoDisplayMode = following > 0;
+            DataManager.SaveMsgFileOnQuit = false;
+            var map = new Types.QuadMap { ID = 3, ParentBodyName = "sat0", Label = "Rejected",
+                Color = { 20, 50, 100 }, Vertices = { 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0 } }; // [m]
+            var first = Frame(1);
+            var partial = map.Clone();
+            if (missing == "color") partial.Color.Clear();
+            else partial.Vertices.Clear();
+            first.QuadMaps.Add(partial);
+            MessageList.AddLiveMessage(first);
+            var update = new Types.QuadMap { ID = map.ID };
+            if (missing == "color") update.Color.Add(map.Color);
+            else update.Vertices.Add(map.Vertices);
+            void Append(Types.QuadMap command = null)
+            {
+                var frame = Frame(1);
+                frame.Settings = null;
+                frame.CurrentTime.FrameNumber = MessageList.TimestepsTotal + 1;
+                if (command != null) frame.QuadMaps.Add(command);
+                MessageList.AddLiveMessage(frame);
+            }
+            Append(update);
+            for (int i = 0; i < following; i++) Append();
+            int cut = MessageList.TimestepsTotal - 1;
+            Assert.IsEmpty(MessageList.MessageForRecording(cut, cut).QuadMaps);
+            var valid = map.Clone();
+            valid.Label = "";
+            Append(valid);
+            Assert.AreEqual(valid, MessageList.MessageForRecording(cut + 1, cut + 1).QuadMaps[0]);
+        }
+        finally { (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit) = old; }
+    }
+
     [Test]
     public void IncompleteMapColorAtCutCannotIntroduceAnInvalidMap()
     {

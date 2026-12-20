@@ -350,8 +350,20 @@ public static class MessageList
                 // A delayed display may already own the mesh and need only
                 // a visibility change. A recording must stand on its own.
                 if (!HasOverlayParent(sample, update.ParentBodyName)) continue;
-                if (previous.map == null && update.ParentBodyName.Length == 0 &&
-                    !(allowMapDeltas && update.Vertices.Count == 0)) continue;
+                if (previous.map == null || previous.map.Vertices.Count == 0)
+                {
+                    if (update.Vertices.Count == 0)
+                    {
+                        if (!allowMapDeltas) continue;
+                    }
+                    else
+                    {
+                        // Match InitializeQuadMap. Earlier standalone deltas cannot
+                        // supply missing setup or change the first accepted label.
+                        if (update.ParentBodyName.Length == 0 || update.Color.Count < 3) continue;
+                        previous = default;
+                    }
+                }
                 var map = MapState.Merge(previous.map, update);
                 if (map != previous.map) maps[update.ID] = (index, map);
             }

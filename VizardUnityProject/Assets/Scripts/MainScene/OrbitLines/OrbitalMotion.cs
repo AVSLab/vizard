@@ -137,6 +137,7 @@ public static class OrbitalMotion
 		private readonly double3 periapsisAxis, transverseAxis; // [km]
 		private readonly double a; // [km]
 		private readonly double e;
+		private readonly double oneMinusE;
 		private readonly double initialMeanAnomaly; // [rad]
 		private readonly double timeScale; // [s]
 
@@ -151,6 +152,7 @@ public static class OrbitalMotion
 			// by that difference. Element-only callers may omit the radius.
 			double periapsis = elements.Length > 8 ? elements[8] : 0; // [km]
 			double radius = elements.Length > 6 ? elements[6] : 0; // [km]
+			oneMinusE = a > 0 && periapsis > 0 && Abs(1 - e) < NearUnity ? periapsis / a : 1 - e;
 			double qScale = periapsis > 0 ? Sqrt(Abs(a) * periapsis * (1 + e))
 				: Abs(a) * Sqrt(Abs(1 - e * e)); // [km]
 			if (a > 0)
@@ -211,8 +213,15 @@ public static class OrbitalMotion
 		internal void EllipticState(double eccentricAnomaly, out double3 position, out double3 velocity)
 		{
 			double sinE = Sin(eccentricAnomaly), cosE = Cos(eccentricAnomaly);
-			position = periapsisAxis * (cosE - e) + transverseAxis * sinE;
-			velocity = (transverseAxis * cosE - periapsisAxis * sinE) / (timeScale * (1 - e * cosE));
+			double x = cosE - e, derivative = 1 - e * cosE;
+			if (e > 0.99 && cosE > 0.99)
+			{
+				double loss = sinE * sinE / (1 + cosE); // 1 - cos(E)
+				x = oneMinusE - loss;
+				derivative = oneMinusE + e * loss;
+			}
+			position = periapsisAxis * x + transverseAxis * sinE;
+			velocity = (transverseAxis * cosE - periapsisAxis * sinE) / (timeScale * derivative);
 		}
 
 		internal double3 PositionAt(double deltaT, double wholeOrbitSeconds = 0)
@@ -230,8 +239,8 @@ public static class OrbitalMotion
 			double x, y;
 			if (a > 0)
 			{
-				SolveEllipse(mean, e, out y, out double cosE);
-				x = cosE - e;
+				SolveEllipse(mean, e, oneMinusE, out y, out double cosE);
+				x = e > 0.99 && cosE > 0.99 ? oneMinusE - y * y / (1 + cosE) : cosE - e;
 			}
 			else if (a < 0)
 			{
@@ -267,9 +276,19 @@ public static class OrbitalMotion
 	// 2 pi loses seconds of flight time for very long-period ellipses.
 	internal static double SignedAnomaly(double current) => current > PI ? current - 2 * PI : current;
 
+	// Near escape and periapsis, E and e sin(E) can agree to almost every
+	// significant digit. Expand E - sin(E) and keep rp/a separately.
+	private static double EllipticMean(double angle, double e, double oneMinusE, double sine)
+	{
+		if (e <= 0.99 || Abs(angle) >= 0.1) return angle - e * sine;
+		double z = angle * angle;
+		double series = 1.0 / 6 - z * (1.0 / 120 - z * (1.0 / 5040 - z * (1.0 / 362880 - z / 39916800)));
+		return angle * (oneMinusE + e * z * series);
+	}
+
 	internal readonly struct EllipticFlightTime
 	{
-		private readonly double eccentricity, current, sinScale, cosScale, epoch;
+		private readonly double eccentricity, current, sinScale, cosScale, epoch, oneMinusE;
 		internal readonly double EpochMean; // [rad]
 		internal readonly double Scale; // [s]
 
@@ -283,7 +302,8 @@ public static class OrbitalMotion
 			bool nearUnity = periapsis > 0 && Abs(1 - e) < NearUnity;
 			eccentricity = e;
 			Scale = Sqrt(a * a * a / mu);
-			sinScale = Sqrt(nearUnity ? periapsis / a : 1 - e);
+			oneMinusE = nearUnity ? periapsis / a : 1 - e;
+			sinScale = Sqrt(oneMinusE);
 			cosScale = Sqrt(1 + e);
 
 			// Near apoapsis the measured radius resolves the epoch more precisely
@@ -291,7 +311,7 @@ public static class OrbitalMotion
 			epoch = nearUnity && radius > 2 * periapsis
 				? (current < 0 ? -2 : 2) * Asin(Sqrt(Min(1, (radius - periapsis) / (2 * a * e))))
 				: 2 * Atan2(sinScale * Sin(current / 2), cosScale * Cos(current / 2));
-			EpochMean = epoch - e * Sin(epoch);
+			EpochMean = EllipticMean(epoch, e, oneMinusE, Sin(epoch));
 		}
 
 		internal double Elapsed(double angle)
@@ -311,7 +331,7 @@ public static class OrbitalMotion
 			}
 			double half = (angle - turns * (2 * PI)) / 2;
 			sample = 2 * Atan2(sinScale * Sin(half), cosScale * Cos(half));
-			double mean = sample - eccentricity * Sin(sample);
+			double mean = EllipticMean(sample, eccentricity, oneMinusE, Sin(sample));
 			return Scale * (mean - EpochMean);
 		}
 	}
@@ -496,11 +516,11 @@ public static class OrbitalMotion
 		return double.NaN;
 	}
 	
-	public static double KepEqnElliptical(double M, double e) => SolveEllipse(M, e, out _, out _);
+	public static double KepEqnElliptical(double M, double e) => SolveEllipse(M, e, 1 - e, out _, out _);
 
 	// Halley's method uses the same sine and cosine as a Newton step. Keep them
 	// for the Cartesian position instead of evaluating both functions again.
-	private static double SolveEllipse(double mean, double e, out double sinE, out double cosE)
+	private static double SolveEllipse(double mean, double e, double oneMinusE, out double sinE, out double cosE)
 	{
 		// Keep the iteration near zero even when a short-period deputy completes
 		// many orbits in one chief revolution. Preserve turns for the public API.
@@ -524,6 +544,11 @@ public static class OrbitalMotion
 			double curvature = e * sinE;
 			double derivative = 1 - e * cosE;
 			double residual = mean - E + curvature;
+			if (e > 0.99 && Abs(E) < 0.1)
+			{
+				derivative = oneMinusE + e * sinE * sinE / (1 + cosE);
+				residual = mean - EllipticMean(E, e, oneMinusE, sinE);
+			}
 			double step = residual / (derivative + 0.5 * curvature * residual / derivative);
 			if (Abs(step) <= OrbitVectorMath.EPS)
 			{

@@ -1575,5 +1575,37 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         Assert.Less(math.distance(point, calculated), 0.01,
                     "Position error in km, inclination reconstructed " + elements[2]);
     }
+
+    [TestCase(0.95)]
+    [TestCase(0.99999999)]
+    [TestCase(0.99999999999)]
+    [TestCase(1.0)]
+    [TestCase(1.00000000001)]
+    [TestCase(1.4)]
+    public void CoincidentFormationRemainsTogetherNearEscape(double e)
+    {
+        AddFrame(e, 0);
+        var fleet = MessageList.CurrentMessage.Spacecraft;
+        fleet.Add(fleet[0].Clone());
+        Settings.ChiefSpacecraftIndex = 1;
+        Settings.SpacecraftRelativeOsculatingOrbits = true;
+        Settings.SpacecraftRelativeOrbitMode = 1;
+        Draw(View.Planet);
+        var epoch = future.GetPosition(0);
+        double max = 0;
+        for (int i = 1; i <= 12; i++)
+            max = Math.Max(max, Vector3.Distance(epoch, future.GetPosition(i)) * Bodies.LocalPlanetViewScale);
+        Assert.Less(max, 1.0, "False separation [m], first 12 vertices of a coincident formation");
+    }
+
+    [TestCase(1)]
+    [TestCase(-1)]
+    public void EllipticSolverRetainsTinyMeanAnomaly(int sign)
+    {
+        // E - e sin(E) at E = 1 microradian, evaluated with 64 decimal
+        // digits using the binary64 value of the eccentricity.
+        const double mean = 1.0166667494068701657e-17; // [rad]
+        Assert.AreEqual(sign * 1e-6, OrbitalMotion.KepEqnElliptical(sign * mean, 0.99999999999), 1e-16);
+    }
 }
 #endif

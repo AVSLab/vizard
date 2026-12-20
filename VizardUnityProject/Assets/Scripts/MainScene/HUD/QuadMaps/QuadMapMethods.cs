@@ -102,7 +102,7 @@ public class QuadMapMethods : MonoBehaviour
 
     public bool InitializeQuadMap(VizMessage.Types.QuadMap myMapMsg, int msgIndex)
     {
-        if (myMapMsg.Vertices.Count == 0 || !CheckVertices(myMapMsg)) return false;
+        if (myMapMsg.Vertices.Count == 0 || !CheckMap(myMapMsg)) return false;
         cameraToUse = MainCameraUtilities.MainCamera;
         myMessages[msgIndex] = MapState.Merge(null, myMapMsg);
         firstIndex = msgIndex;
@@ -143,16 +143,17 @@ public class QuadMapMethods : MonoBehaviour
         return false;
     }
 
-    private static bool CheckVertices(VizMessage.Types.QuadMap map)
+    private static bool CheckMap(VizMessage.Types.QuadMap map)
     {
-        if (MessageList.ValidQuadVertices(map)) return true;
-        VizardGUISettings.UpdateErrorMessages($"Ignoring quad map {map.ID}. Each quad requires four finite XYZ vertices.");
+        string error = MessageList.QuadMapError(map);
+        if (error == null) return true;
+        VizardGUISettings.UpdateErrorMessages($"Ignoring quad map {map.ID}. {error}");
         return false;
     }
 
     public void UpdateQuadMapSettings(VizMessage.Types.QuadMap myMapMsg, int msgIndex)
     {
-        if (!CheckVertices(myMapMsg)) return;
+        if (!CheckMap(myMapMsg)) return;
         myMessages.TryGetValue(currentAppliedMsgIndex, out var applied);
         int previousIndex = DefinitionAt(msgIndex);
         var previous = previousIndex < 0 ? null : myMessages[previousIndex];

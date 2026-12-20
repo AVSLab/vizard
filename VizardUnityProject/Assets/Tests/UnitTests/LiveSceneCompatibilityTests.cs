@@ -1915,6 +1915,56 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         Assert.AreEqual(initial.Locations[0], MessageList.MessageForRecording(1, 1).Locations[0]);
     }
 
+    [TestCase(1, 0)]
+    [TestCase(2, 1)]
+    [TestCase(1, 25)]
+    public void IncompleteMapColorCannotReplaceRecordedGeometry(int components, int followingFrames)
+    {
+        var old = (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit);
+        try
+        {
+            DataManager.InNoDisplayMode = followingFrames > 20;
+            DataManager.SaveMsgFileOnQuit = false;
+            var start = Frame(1);
+            var original = new Types.QuadMap { ID = 7, ParentBodyName = "sat0", Color = { 0, 255, 0 },
+                Vertices = { 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0 } }; // [m]
+            start.QuadMaps.Add(original);
+            MessageList.AddLiveMessage(start);
+            var next = Frame(1);
+            next.Settings = null;
+            var invalid = new Types.QuadMap { ID = 7, Label = "Invalid", IsHidden = true };
+            invalid.Color.Add(new int[components]);
+            next.QuadMaps.Add(invalid);
+            MessageList.AddLiveMessage(next);
+            for (int i = 0; i < followingFrames; ++i)
+            {
+                var sample = Frame(1);
+                sample.Settings = null;
+                MessageList.AddLiveMessage(sample);
+            }
+            int cut = MessageList.TimestepsTotal - 1;
+            if (followingFrames > 20) Assert.Greater(MessageList.FirstMessageIndexOfPlottedMessages, 1);
+            var maps = MessageList.MessageForRecording(cut, cut).QuadMaps;
+            Assert.AreEqual(1, maps.Count);
+            Assert.AreEqual(original, maps[0]);
+            Assert.AreEqual(components, invalid.Color.Count);
+        }
+        finally { (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit) = old; }
+    }
+
+    [Test]
+    public void IncompleteMapColorAtCutCannotIntroduceAnInvalidMap()
+    {
+        MessageList.AddLiveMessage(Frame(1));
+        var next = Frame(1);
+        next.Settings = null;
+        next.QuadMaps.Add(new Types.QuadMap { ID = 8, ParentBodyName = "sat0", Color = { 255 },
+            Vertices = { 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0 } }); // [m]
+        MessageList.AddLiveMessage(next);
+        Assert.IsEmpty(MessageList.MessageForRecording(1, 1).QuadMaps);
+        Assert.AreEqual(1, next.QuadMaps.Count);
+    }
+
     [Test]
     public void TrimKeepsValidQuadsAcrossIncompleteGeometry()
     {

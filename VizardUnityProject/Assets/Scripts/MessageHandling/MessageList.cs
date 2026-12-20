@@ -224,13 +224,16 @@ public static class MessageList
         }
     }
 
-    internal static bool ValidQuadVertices(QuadMap map)
+    internal static string QuadMapError(QuadMap map)
     {
-        // Each quad needs four complete XYZ triples. An empty update inherits geometry.
-        if (map.Vertices.Count % 12 != 0) return false;
+        // Empty fields inherit the previous values. Reject partial replacements
+        // before applying any part of the command to the mesh or its history.
+        if (map.Color.Count == 1 || map.Color.Count == 2) return "Supply RGB or RGBA, or omit the color.";
+        const string invalidVertices = "Each quad requires four finite XYZ vertices.";
+        if (map.Vertices.Count % 12 != 0) return invalidVertices;
         for (int i = 0; i < map.Vertices.Count; ++i)
-            if (!float.IsFinite((float)map.Vertices[i])) return false;
-        return true;
+            if (!float.IsFinite((float)map.Vertices[i])) return invalidVertices;
+        return null;
     }
 
     // Published commands are read-only. Keep references to their repeated fields
@@ -341,7 +344,7 @@ public static class MessageList
         {
             foreach (var update in sample.QuadMaps)
             {
-                if (!ValidQuadVertices(update)) continue;
+                if (QuadMapError(update) != null) continue;
                 maps.TryGetValue(update.ID, out var previous);
                 var map = MapState.Merge(previous.map, update);
                 if (map != previous.map) maps[update.ID] = (index, map);
@@ -1196,7 +1199,9 @@ public static class MessageList
                 state.Apply(i, messages[i]);
         }
         state.Apply(index, source);
-        return state.Since(0, index);
+        // If every map on the cut was rejected, replace the raw commands
+        // with an empty snapshot even when there was no earlier definition.
+        return state.Since(0, index) ?? (source.QuadMaps.Count > 0 ? new VizMessage() : null);
     }
 
     private static readonly Dictionary<string, (double time, VizEventDialog command)> evictedDialogs = new();

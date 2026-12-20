@@ -1494,6 +1494,35 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         });
     }
 
+    [TestCase(1)]
+    [TestCase(2)]
+    public void IncompleteMapColorCannotPartlyApplyAnUpdate(int components)
+    {
+        var draw = CreateTestMap();
+        var mesh = draw.mf.sharedMesh;
+        var original = mesh.vertices;
+        var material = draw.meshObject.GetComponent<MeshRenderer>().sharedMaterial;
+        var update = new VizMessage.Types.QuadMap
+        {
+            ID = 7, IsHidden = true, Label = "Hidden", Vertices = { 0, 0, 0, 2, 0, 0, 2, 2, 0, 0, 2, 0 } // [m]
+        };
+        update.Color.Add(new int[components]);
+        draw.UpdateQuadMapSettings(update, 1);
+        Assert.IsTrue(draw.meshObject.activeSelf);
+        CollectionAssert.AreEqual(original, mesh.vertices);
+        Assert.AreEqual(Color.red, material.color);
+
+        // Omitted colors inherit the last complete color. A later RGB change still applies.
+        update.Color.Clear();
+        draw.UpdateQuadMapSettings(update, 2);
+        Assert.IsFalse(draw.meshObject.activeSelf);
+        CollectionAssert.AreNotEqual(original, mesh.vertices);
+        Assert.AreEqual(Color.red, material.color);
+        draw.UpdateQuadMapSettings(new VizMessage.Types.QuadMap { ID = 7, Color = { 0, 255, 0 } }, 3);
+        Assert.IsTrue(draw.meshObject.activeSelf);
+        Assert.AreEqual(Color.green, material.color);
+    }
+
     [TestCase(4)]
     [TestCase(9)]
     [TestCase(12)]

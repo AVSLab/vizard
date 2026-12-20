@@ -191,7 +191,6 @@ public static class MessageList
             }
             else
             {
-                DesiredNextIndex = nextIndex;
                 LoadNextBuffer(nextIndex);
                 SetVisibleHistoryRanges(replaced: true);
             }
@@ -849,65 +848,49 @@ public static class MessageList
 
     private static void LoadNextBuffer(int targetIndex)
     {
-        if (!InBufferLoad)
+        if (InBufferLoad) return;
+        InBufferLoad = true;
+        try
         {
-            InBufferLoad = true;
-            int messageFilePositionIndex = CalculatePositionIndex(targetIndex);
-            long currentFilePosition = messageFilePositions[messageFilePositionIndex];
-            int messageIndexAtCurrentFilePosition = messageFilePositionIndex * countToNextMessagePositionIndex;
-            int desiredIndex = targetIndex;
-            tempHoldMessage = messages[CurrentIndex].Clone();
-            ClearBuffer();
-            bool firstFwdMsg = true;
-            int messageReadAttempt = 0;
-            long currentBufferSize = 0;
-            using (FileStream msgFile = File.Open(filepath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            // A second seek may supersede a pending one. CurrentMessage still
+            // owns the displayed sample even after its window has been evicted.
+            var displayed = CurrentMessage;
+            int block = CalculatePositionIndex(targetIndex);
+            using var input = File.OpenRead(filepath);
+            input.Position = messageFilePositions[block];
+            for (int i = block * countToNextMessagePositionIndex; i < targetIndex; i++)
+                ReadIndexedSample(input, i);
+
+            var window = new ConcurrentDictionary<int, VizMessage>();
+            int index = targetIndex;
+            long bytes = 0;
+            int last = targetIndex;
+            do
             {
-                msgFile.Position = currentFilePosition;
-                while (currentBufferSize < bufferLimit) //Get to desired message's file position
+                long offset = input.Position;
+                var sample = ReadIndexedSample(input, index);
+                bytes += input.Position - offset;
+                window[index] = index == targetIndex ? WithBoundaryColors(index, sample) : sample;
+                last = index;
+                if (++index == timestepsTotal)
                 {
-                    try
-                    {
-                        VizMessage testMessage = ReadIndexedSample(msgFile, messageIndexAtCurrentFilePosition);
-
-                        if (messageIndexAtCurrentFilePosition >= desiredIndex)
-                        {
-                            if (firstFwdMsg)
-                                testMessage = WithBoundaryColors(messageIndexAtCurrentFilePosition, testMessage);
-                            AddMessage(messageIndexAtCurrentFilePosition, testMessage);
-                            if (firstFwdMsg)
-                            {
-                                bufferStartIndex = messageIndexAtCurrentFilePosition;
-                                firstFwdMsg = false;
-                            }
-
-                            currentBufferSize += msgFile.Position - currentFilePosition;
-                            bufferEndIndex = messageIndexAtCurrentFilePosition;
-                        }
-
-                        messageIndexAtCurrentFilePosition++;
-                        messageReadAttempt++;
-                    }
-                    catch
-                    {
-                        VizardGUISettings.UpdateErrorMessages($"Parsing failed on message {messageReadAttempt} in file. Moving to next message.");
-                        messageReadAttempt++;
-                    }
-
-                    currentFilePosition = msgFile.Position;
-                    if (currentFilePosition >= msgFile.Length)
-                    {
-                        currentFilePosition = messageFilePositions[0];
-                        messageIndexAtCurrentFilePosition = 0;
-                        desiredIndex = 0;
-                        msgFile.Position = currentFilePosition;
-                        messageReadAttempt = 0;
-                        
-                    }
+                    input.Position = messageFilePositions[0];
+                    index = 0;
                 }
+            } while (bytes < bufferLimit && index != targetIndex);
 
-                InBufferLoad = false;
-            }
+            // Publish only complete windows. A failed read leaves the previous
+            // selection and any pending seek intact.
+            tempHoldMessage = displayed;
+            DesiredNextIndex = targetIndex;
+            bufferStartIndex = targetIndex;
+            bufferEndIndex = last;
+            groundTrackHistories.Clear();
+            messages = window;
+        }
+        finally
+        {
+            InBufferLoad = false;
         }
     }
 

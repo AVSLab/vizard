@@ -471,5 +471,55 @@ public class TestMessageList : PlaybackTestFixture
             UnityEngine.Object.DestroyImmediate(go);
         }
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void JumpCanReplacePendingBufferAdvance(bool pending)
+    {
+        LoadRecording(BufferRecording);
+        int next = MessageList.NumberOfMessagesInBuffer();
+        Seek(next - 1);
+        MessageList.SetNextIndex(next);
+        Assert.AreEqual(next, MessageList.DesiredNextIndex);
+        if (!pending) MessageList.SetNextIndex(next);
+        var go = new UnityEngine.GameObject("Playback", typeof(UnityEngine.RectTransform));
+        try
+        {
+            var component = go.AddComponent<ItsAboutTime>();
+            component.GoToMessage("201");
+            Assert.IsFalse(MessageList.InBufferLoad);
+            Assert.AreEqual(200, MessageList.CurrentIndex);
+            MessageList.SetNextIndex(201);
+            Assert.AreEqual(201, MessageList.CurrentIndex);
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(go);
+        }
+    }
+
+    [Test]
+    public void FailedSeekLeavesTheDisplayedBufferUsable()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.Copy(Path.Combine(UnityEngine.Application.dataPath, "Tests", "TestMessageFiles", BufferRecording),
+                      path, true);
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(path, 1));
+            var current = MessageList.CurrentMessage;
+            int count = MessageList.NumberOfMessagesInBuffer();
+            File.Delete(path);
+            Assert.Throws<FileNotFoundException>(() => MessageList.SetNextIndex(count));
+            Assert.IsFalse(MessageList.InBufferLoad);
+            Assert.AreEqual(-1, MessageList.DesiredNextIndex);
+            Assert.AreSame(current, MessageList.CurrentMessage);
+            Seek(1);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }
 #endif

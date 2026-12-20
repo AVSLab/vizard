@@ -39,7 +39,7 @@ public class FullLocationMethods : MonoBehaviour
     private float stationRange = -1f;
 
     public List<GameObject> antennaInView = new List<GameObject>();
-    public List<Vector3> antennasInRangeCoords;
+    public List<Vector3> antennasInRangeCoords = new List<Vector3>();
     private Vector3 scaleToGetCorrectFOV;
     private bool userProvidedRange;
     private Mesh scoopMesh;
@@ -51,6 +51,7 @@ public class FullLocationMethods : MonoBehaviour
     {
         if (scoopMesh) Destroy(scoopMesh);
         if (scoopMaterial) Destroy(scoopMaterial);
+        if (stationLineMaterial) Destroy(stationLineMaterial);
     }
 
     public bool entireSpacecraftIsTarget = true;
@@ -61,7 +62,10 @@ public class FullLocationMethods : MonoBehaviour
 
     [HideInInspector] public bool useLineRenderers = true;
     [HideInInspector] public float currentWidth = 0.0625f;
-    private List<LineRenderer> lineRenderers = new List<LineRenderer>();
+    private readonly List<LineRenderer> lineRenderers = new List<LineRenderer>();
+    private int activeLineCount;
+    private Material stationLineMaterial;
+    private Color lineColor;
 
     static void CreateLineMaterial()
     {
@@ -90,11 +94,33 @@ public class FullLocationMethods : MonoBehaviour
         {
             DrawLinesToAntennaInRange();
         }
+        else if (antennasInRangeCoords.Count > 0)
+        {
+            ClearLinks();
+        }
         
         if (parentLocation.ParentBodyIsSpacecraft)
         {
             UpdateVisibleConeAppearance();
         }
+    }
+
+    private void OnDisable() => ClearLinks();
+
+    private void ClearLinks()
+    {
+        antennasInRangeCoords.Clear();
+        SetActiveLineCount(0);
+    }
+
+    // Only the first activeLineCount pooled renderers are in use.
+    private void SetActiveLineCount(int count)
+    {
+        for (int i = count; i < activeLineCount; i++)
+            lineRenderers[i].enabled = false;
+        for (int i = activeLineCount; i < count; i++)
+            lineRenderers[i].enabled = true;
+        activeLineCount = count;
     }
 
     public void UpdateFullLocationFromMessages(VizMessage.Types.Location myMsg, float parentBodyRadius)
@@ -141,6 +167,14 @@ public class FullLocationMethods : MonoBehaviour
     {
         visibleCone.GetComponent<MeshRenderer>().material.color = new Color(newColor.r, newColor.g, newColor.b, 0.2f);
         if (scoopMaterial) scoopMaterial.color = new Color(newColor.r, newColor.g, newColor.b, 0.2f);
+
+        // Links stay opaque even when the marker and cone are translucent.
+        newColor.a = 1f;
+        if (lineColor.Equals(newColor)) return;
+        lineColor = newColor;
+        if (stationLineMaterial) stationLineMaterial.color = lineColor;
+        foreach (var line in lineRenderers)
+            line.startColor = line.endColor = lineColor;
     }
 
     private void SetFieldOfViewAndVisibleConeSize(float fieldOfView, float range, float parentBodyRadius)
@@ -305,7 +339,7 @@ public class FullLocationMethods : MonoBehaviour
 
     private void DrawLinesToAntennaInRange()
     {
-        antennasInRangeCoords = new List<Vector3>();
+        antennasInRangeCoords.Clear();
         double[] stationPositionInertial = GetRawAntennaPosition();
         foreach (GameObject antBody in antennaInView)
         {
@@ -353,31 +387,25 @@ public class FullLocationMethods : MonoBehaviour
     {
         if (useLineRenderers)
         {
-            Color myColor = visibleCone.GetComponent<MeshRenderer>().material.color;
-            myColor.a = 1f;
             while (lineRenderers.Count < antennasInRangeCoords.Count)
             {
                 GameObject newLine = Instantiate(Resources.Load("Prefabs/SpacecraftHUD/LineObject") as GameObject, transform);
                 LineRenderer newLineRenderer = newLine.GetComponent<LineRenderer>();
                 newLineRenderer.startWidth = currentWidth;
                 newLineRenderer.endWidth = currentWidth;
-                newLineRenderer.startColor = myColor;
-                newLineRenderer.endColor = myColor;
-                newLineRenderer.material.color = myColor;
+                newLineRenderer.startColor = newLineRenderer.endColor = lineColor;
+                if (!stationLineMaterial)
+                    stationLineMaterial = new Material(newLineRenderer.sharedMaterial) { color = lineColor };
+                newLineRenderer.sharedMaterial = stationLineMaterial;
                 lineRenderers.Add(newLineRenderer);
             }
 
+            SetActiveLineCount(antennasInRangeCoords.Count);
             Vector3 myPosition = transform.position;
-            for (int i = 0; i < antennasInRangeCoords.Count; i++)
+            for (int i = 0; i < activeLineCount; i++)
             {
-                lineRenderers[i].enabled = true;
-                lineRenderers[i].SetPositions(new []{myPosition, antennasInRangeCoords[i]});
-            }
-
-            for (int i = antennasInRangeCoords.Count; i<lineRenderers.Count; i++)
-            {
-                lineRenderers[i].SetPositions(new []{Vector3.zero, Vector3.zero});
-                lineRenderers[i].enabled = false;
+                lineRenderers[i].SetPosition(0, myPosition);
+                lineRenderers[i].SetPosition(1, antennasInRangeCoords[i]);
             }
         }
     }
@@ -477,10 +505,7 @@ public class FullLocationMethods : MonoBehaviour
         }
         else
         {
-            foreach (LineRenderer line in lineRenderers)
-            {
-                line.enabled = false;
-            }
+            SetActiveLineCount(0);
         }
     }
 

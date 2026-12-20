@@ -1759,6 +1759,149 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         }
     }
 
+    private LineRenderer ConnectStation(DrawLocationMarker site, FullLocationMethods full)
+    {
+        var craft = MessageList.CurrentMessage.Spacecraft[1];
+        craft.Position[0] = TargetX + 22; // [m] Two meters from the station.
+        craft.Position[1] = craft.Position[2] = 0;
+        deputy.gameObject.SetActive(true);
+        deputy.transform.position = site.transform.position + Vector3.back * 2; // [m]
+        deputy.transform.rotation = Quaternion.identity;
+        deputy.transform.localScale = Vector3.one;
+        var receiver = deputy.antennaCollider;
+        receiver.transform.localPosition = Vector3.zero;
+        var collider = receiver.GetComponent<SphereCollider>();
+        collider.enabled = true;
+        collider.radius = 0.1f; // [m]
+        full.AntennaEnteredStationRange(deputy.gameObject);
+        Physics.SyncTransforms();
+        full.UpdateLineRendererSettings(true);
+        Settings.ShowStationCommunicationLines = true;
+        site.SetColor(Color.red);
+        full.SendMessage("FixedUpdate");
+        Assert.AreEqual(1, full.antennasInRangeCoords.Count);
+        var line = full.GetComponentInChildren<LineRenderer>(true);
+        Assert.IsTrue(line.enabled);
+        CheckLinkColor(line, Color.red);
+        return line;
+    }
+
+    private static void CheckLinkColor(LineRenderer line, Color expected)
+    {
+        // LineRenderer stores its gradient as 8-bit channels, including on rewind.
+        Assert.AreEqual((Color32)expected, (Color32)line.startColor);
+        Assert.AreEqual((Color32)expected, (Color32)line.endColor);
+        Assert.AreEqual(expected, line.sharedMaterial.color);
+    }
+
+    [TestCase("toggle")]
+    [TestCase("station")]
+    public void StationLinkHidesAndReusesTheRenderer(string action)
+    {
+        WithStation((site, full) =>
+        {
+            var line = ConnectStation(site, full);
+            if (action == "toggle")
+            {
+                Settings.ShowStationCommunicationLines = false;
+                full.SendMessage("FixedUpdate");
+            }
+            else
+            {
+                full.gameObject.SetActive(false);
+            }
+            Assert.IsFalse(line.enabled);
+            Assert.IsEmpty(full.antennasInRangeCoords);
+
+            Settings.ShowStationCommunicationLines = true;
+            full.gameObject.SetActive(true);
+            full.SendMessage("FixedUpdate");
+            Assert.IsTrue(line.enabled);
+            Assert.AreEqual(1, full.GetComponentsInChildren<LineRenderer>(true).Length);
+            Assert.AreEqual(deputy.antennaCollider.transform.position, line.GetPosition(1));
+        });
+    }
+
+    [TestCase("connected")]
+    [TestCase("disconnected")]
+    [TestCase("alternate renderer")]
+    public void StationLinkTracksColorWhilePooled(string state)
+    {
+        WithStation((site, full) =>
+        {
+            var line = ConnectStation(site, full);
+            var material = line.sharedMaterial;
+            if (state == "disconnected") full.AntennaExitedStationRange(deputy.gameObject);
+            if (state == "alternate renderer") full.UpdateLineRendererSettings(false);
+            full.SendMessage("FixedUpdate");
+            Assert.AreEqual(state == "connected", line.enabled);
+
+            site.SetColor(new Color(0, 1, 0, 0.25f));
+            if (state == "disconnected") full.AntennaEnteredStationRange(deputy.gameObject);
+            if (state == "alternate renderer") full.UpdateLineRendererSettings(true);
+            full.SendMessage("FixedUpdate");
+            Assert.IsTrue(line.enabled);
+            CheckLinkColor(line, Color.green);
+            Assert.AreSame(material, line.sharedMaterial);
+        });
+    }
+
+    [Test]
+    public void StationLinkColorsStayLocalWhenThePoolShrinks()
+    {
+        WithStation((site, full) =>
+        {
+            var first = ConnectStation(site, full);
+            var definition = site.GetCurrentLocationSettings().Clone();
+            definition.StationName = "Other";
+            var other = root.GetComponent<LocationManager>().AddLocation(definition, 0, true);
+            foreach (var collider in other.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+            var otherLine = ConnectStation(other.GetComponent<DrawLocationMarker>(),
+                other.GetComponentInChildren<FullLocationMethods>(true));
+
+            // Add a second endpoint for one draw, then return to the one real receiver.
+            full.antennasInRangeCoords.Add(full.transform.position + Vector3.right);
+            full.SendMessage("UpdateLineRenderers");
+            var pair = full.GetComponentsInChildren<LineRenderer>(true);
+            Assert.AreEqual(2, pair.Length);
+            Assert.IsTrue(pair[1].enabled);
+            full.SendMessage("FixedUpdate");
+            Assert.IsTrue(first.enabled);
+            Assert.IsFalse(pair[1].enabled);
+            site.SetColor(Color.green);
+            CheckLinkColor(first, Color.green);
+            CheckLinkColor(pair[1], Color.green);
+            CheckLinkColor(otherLine, Color.red);
+        });
+    }
+
+    [Test]
+    public void StationLinkReplaysStationColorsAfterSeek()
+    {
+        WithStation((site, full) =>
+        {
+            var line = ConnectStation(site, full);
+            MessageList.AddLiveMessage(MessageList.CurrentMessage.Clone());
+            MessageList.CurrentIndex = 1;
+            site.ProcessLocationMessage(new VizMessage.Types.Location
+            {
+                StationName = "Site", Color = { 0, 0, 255, 64 }
+            }, 1);
+            foreach (int index in new[] { 1, 0, 1 })
+            {
+                MessageList.CurrentIndex = index;
+                site.SendMessage("FixedUpdate");
+                full.SendMessage("FixedUpdate");
+                Assert.IsTrue(line.enabled);
+                var expected = site.GetLocationColor();
+                expected.a = 1;
+                if (index == 1) Assert.AreEqual(Color.blue, expected);
+                else Assert.AreNotEqual(Color.blue, expected);
+                CheckLinkColor(line, expected);
+            }
+        });
+    }
+
     [Test]
     public void UnrelatedAntennasNeitherConfirmNorBlockAnotherLink()
     {

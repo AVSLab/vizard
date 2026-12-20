@@ -54,25 +54,11 @@ public class QuadMapMethods : MonoBehaviour
 
     internal void RemapAfterCompression(int[] retainedBefore)
     {
-        var remapped = new SortedList<int, MapState>(myMessages.Count);
-        foreach (var entry in myMessages) remapped.Add(retainedBefore[entry.Key], entry.Value);
-        myMessages = remapped;
-        firstIndex = retainedBefore[firstIndex];
-        currentAppliedMsgIndex = retainedBefore[currentAppliedMsgIndex];
+        myMessages = MessageList.RemapOverlayHistory(myMessages, retainedBefore, ref firstIndex,
+            ref currentAppliedMsgIndex);
     }
 
-    private int DefinitionAt(int frame)
-    {
-        var keys = myMessages.Keys;
-        int lo = 0, hi = keys.Count;
-        while (lo < hi)
-        {
-            int mid = lo + (hi - lo) / 2;
-            if (keys[mid] <= frame) lo = mid + 1;
-            else hi = mid;
-        }
-        return lo == 0 ? -1 : keys[lo - 1];
-    }
+    private int DefinitionAt(int frame) => MessageList.OverlayDefinitionAt(myMessages.Keys, frame);
 
     void FixedUpdate()
     {

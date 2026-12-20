@@ -1677,15 +1677,28 @@ public static class MessageList
     internal static event Action<int[]> OverlayHistoryCompressed;
 
     // Overlay commands are retained, so their remapped indices remain distinct.
-    // Rebuild in insertion order because rewind searches stop at the first later entry.
-    internal static Dictionary<int, T> RemapOverlayHistory<T>(Dictionary<int, T> history,
+    internal static SortedList<int, T> RemapOverlayHistory<T>(IDictionary<int, T> history,
         int[] retainedBefore, ref int first, ref int applied)
     {
-        var result = new Dictionary<int, T>(history.Count);
+        var result = new SortedList<int, T>(history.Count);
         foreach (var item in history) result[retainedBefore[item.Key]] = item.Value;
         if (first >= 0) first = retainedBefore[first];
         if (applied >= 0) applied = retainedBefore[applied];
         return result;
+    }
+
+    // Resolve sparse commands against the most recent definition at or before
+    // their frame. The visible definition can be from a later frame after a seek.
+    internal static int OverlayDefinitionAt(IList<int> keys, int frame)
+    {
+        int lo = 0, hi = keys.Count;
+        while (lo < hi)
+        {
+            int mid = lo + (hi - lo) / 2;
+            if (keys[mid] <= frame) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo == 0 ? -1 : keys[lo - 1];
     }
 
     public static void CompressLiveMessages(int numerator, int denominator)

@@ -55,7 +55,7 @@ public class DrawLocationMarker : MonoBehaviour
     private Vector3 stationNormal;
     private readonly float bodyOffsetFactor = 1.0001f;
 
-    private Dictionary<int, VizMessage.Types.Location> myMsgs = new Dictionary<int, VizMessage.Types.Location>();
+    private SortedList<int, VizMessage.Types.Location> myMsgs = new();
     private int firstIndex=-1;
     private int currentAppliedMsgIndex=-1;
     
@@ -130,12 +130,7 @@ public class DrawLocationMarker : MonoBehaviour
         }
         if (before) return;
 
-        int correctIndex = firstIndex;
-        foreach (int msgIndex in myMsgs.Keys)
-        {
-            if (msgIndex > currentIndex) break;
-            correctIndex = msgIndex;
-        }
+        int correctIndex = MessageList.OverlayDefinitionAt(myMsgs.Keys, currentIndex);
         if (correctIndex != currentAppliedMsgIndex)
         {
             ApplyLocationSettings(myMsgs[correctIndex]);
@@ -154,7 +149,9 @@ public class DrawLocationMarker : MonoBehaviour
 
     public void ProcessLocationMessage(VizMessage.Types.Location locMsg, int msgIndex)
     {
-        var previous = myMsgs[currentAppliedMsgIndex];
+        int previousIndex = MessageList.OverlayDefinitionAt(myMsgs.Keys, msgIndex);
+        if (previousIndex < 0) return;
+        var previous = myMsgs[previousIndex];
         if (previous.Equals(locMsg)) return;
         var next = MessageList.MergeLocation(previous, locMsg);
         if (!MessageList.ValidStationFields(locMsg) ||

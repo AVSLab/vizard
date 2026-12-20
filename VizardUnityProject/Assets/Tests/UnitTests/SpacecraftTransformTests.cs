@@ -857,6 +857,52 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         Assert.IsFalse(draw.meshObject.activeSelf);
     }
 
+    [TestCase("label")]
+    [TestCase("color")]
+    [TestCase("scale")]
+    public void ReplayingStationCreationCannotImportLaterValues(string field)
+    {
+        SetUpOverlayCanvas();
+        MessageList.FirstMessage.Settings = new VizMessage.Types.VizSettingsPb { UseSimpleLocationMarkers = 1 };
+        var manager = root.AddComponent<LocationManager>();
+        var creation = MessageList.CurrentMessage.Clone();
+        creation.CurrentTime.FrameNumber = 2;
+        creation.Locations.Add(new VizMessage.Types.Location
+        {
+            StationName = "Site", ParentBodyName = "chief", RGPP = { 20, 0, 0 }, // [m]
+            GHatP = { 1, 0, 0 }
+        });
+        MessageList.AddLiveMessage(creation);
+        var changed = MessageList.CurrentMessage.Clone();
+        changed.CurrentTime.FrameNumber = 3;
+        changed.Locations.Add(new VizMessage.Types.Location
+        {
+            StationName = "Site", Label = "Later", Color = { 255, 0, 0 }, MarkerScale = 2,
+            RGPP = { 50, 0, 0 } // [m]
+        });
+        MessageList.AddLiveMessage(changed);
+
+        void Seek(int index)
+        {
+            MessageList.SetNextIndex(index, true);
+            manager.ApplyThroughCurrentFrame();
+            Bodies.LocationsDictionary["Site"].SendMessage("FixedUpdate");
+        }
+        Seek(1);
+        var site = Bodies.LocationsDictionary["Site"];
+        var original = site.GetCurrentLocationSettings().Clone();
+        Seek(2);
+        Assert.AreEqual("Later", site.GetCurrentLocationSettings().Label);
+        Seek(0);
+        Seek(1);
+        var replayed = site.GetCurrentLocationSettings();
+        if (field == "label") Assert.AreEqual(original.Label, replayed.Label);
+        if (field == "color") CollectionAssert.AreEqual(original.Color, replayed.Color);
+        if (field == "scale") Assert.AreEqual(original.MarkerScale, replayed.MarkerScale);
+        Seek(2);
+        Assert.AreEqual("Later", site.GetCurrentLocationSettings().Label);
+    }
+
     [Test]
     public void SparseStationUpdatePreservesGeometryAndAngleInTheScene()
     {

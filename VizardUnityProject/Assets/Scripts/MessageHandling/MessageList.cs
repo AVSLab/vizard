@@ -247,6 +247,32 @@ public static class MessageList
         return angle >= 0.0001 && angle <= 179.9999 ? angle : fallback; // [deg]
     }
 
+    private static bool FiniteTriple(Google.Protobuf.Collections.RepeatedField<double> vector) =>
+        vector.Count == 3 && float.IsFinite((float)vector[0]) && float.IsFinite((float)vector[1]) &&
+        float.IsFinite((float)vector[2]);
+
+    internal static bool ValidStationFields(Location station)
+    {
+        // A sparse update may omit either vector, but cannot supply part of one.
+        var normal = station.GHatP;
+        return (station.RGPP.Count == 0 || FiniteTriple(station.RGPP)) &&
+               (normal.Count == 0 || (FiniteTriple(normal) &&
+                   new Vector3((float)normal[0], (float)normal[1], (float)normal[2]) != Vector3.zero)) &&
+               float.IsFinite((float)station.FieldOfView) && float.IsFinite((float)station.Range) &&
+               float.IsFinite((float)station.MarkerScale);
+    }
+
+    private static bool HasOverlayParent(VizMessage sample, string name)
+    {
+        // A folded prefix can contain just overlays. It has already been checked.
+        if (name.Length == 0 || (sample.Spacecraft.Count == 0 && sample.CelestialBodies.Count == 0)) return true;
+        for (int i = 0; i < sample.Spacecraft.Count; i++)
+            if (SpacecraftFactory.SceneName(sample.Spacecraft[i].SpacecraftName, i) == name) return true;
+        foreach (var body in sample.CelestialBodies)
+            if (body.BodyName == name) return true;
+        return false;
+    }
+
     internal static Location MergeLocation(Location previous, Location update)
     {
         var station = update.Clone();
@@ -288,6 +314,7 @@ public static class MessageList
             }
             foreach (var update in sample.Locations)
             {
+                if (!ValidStationFields(update) || !HasOverlayParent(sample, update.ParentBodyName)) continue;
                 var station = update;
                 if (stations.TryGetValue(update.StationName, out var previous))
                 {

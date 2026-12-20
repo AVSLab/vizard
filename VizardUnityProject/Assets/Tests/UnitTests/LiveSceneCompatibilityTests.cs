@@ -1900,5 +1900,19 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         Broadcast(Frame(1));
         Assert.AreEqual(2, MessageList.TimestepsTotal);
     }
+
+    [Test]
+    public void ExportIgnoresInvalidStationChanges()
+    {
+        var initial = Frame(1);
+        initial.Locations.Add(new Types.Location { StationName = "A", ParentBodyName = "sat0",
+            RGPP = { 1, 2, 3 }, GHatP = { 1, 0, 0 } }); // [m], unit normal
+        MessageList.AddLiveMessage(initial);
+        var next = Frame(1);
+        next.Locations.Add(new Types.Location { StationName = "A", ParentBodyName = "Missing" });
+        next.Locations.Add(new Types.Location { StationName = "A", RGPP = { 4, 5 } });
+        MessageList.AddLiveMessage(next);
+        Assert.AreEqual(initial.Locations[0], MessageList.MessageForRecording(1, 1).Locations[0]);
+    }
 }
 #endif

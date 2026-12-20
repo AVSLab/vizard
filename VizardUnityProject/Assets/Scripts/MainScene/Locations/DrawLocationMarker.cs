@@ -157,6 +157,13 @@ public class DrawLocationMarker : MonoBehaviour
         var previous = myMsgs[currentAppliedMsgIndex];
         if (previous.Equals(locMsg)) return;
         var next = MessageList.MergeLocation(previous, locMsg);
+        if (!MessageList.ValidStationFields(locMsg) ||
+            (next.ParentBodyName != previous.ParentBodyName &&
+             !CelestialBodyStateUtilities.GetGameObjectWithBodyName(next.ParentBodyName)))
+        {
+            VizardGUISettings.UpdateErrorMessages($"Ignoring invalid coordinates or unknown parent for station {name}.");
+            return;
+        }
         if (previous.Equals(next)) return;
         // Unsaved OpNav runs have no interactive rewind. The merged
         // definition already contains every field needed by the next frame.
@@ -185,9 +192,10 @@ public class DrawLocationMarker : MonoBehaviour
 
     private bool SetParentBody(string parentName)
     {
-        parentBody = CelestialBodyStateUtilities.GetGameObjectWithBodyName(parentName);
-        if (parentBody != null)
+        var resolved = CelestialBodyStateUtilities.GetGameObjectWithBodyName(parentName);
+        if (resolved != null)
         {
+            parentBody = resolved;
             gameObject.transform.SetParent(parentBody.transform);
             transform.localScale = Vector3.one;
 

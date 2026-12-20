@@ -1421,5 +1421,27 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         var mesh = map.meshObject.GetComponent<MeshFilter>().sharedMesh;
         Assert.AreEqual(1.1f * mesh.bounds.center, anchor.localPosition);
     }
+
+    [TestCase("parent")]
+    [TestCase("position")]
+    [TestCase("normal")]
+    [TestCase("range")]
+    public void InvalidStationUpdatePreservesLastDefinition(string invalid)
+    {
+        WithStation((site, full) =>
+        {
+            var previous = site.GetCurrentLocationSettings().Clone();
+            var update = new VizMessage.Types.Location { StationName = "Site", Label = "Invalid" };
+            if (invalid == "parent") update.ParentBodyName = "Missing";
+            if (invalid == "position") update.RGPP.Add(new double[] { 1, 2 });
+            if (invalid == "normal") update.GHatP.Add(new double[] { 0, 0, 0 });
+            if (invalid == "range") update.Range = double.NaN;
+            site.ProcessLocationMessage(update, 1);
+            Assert.AreEqual(previous, site.GetCurrentLocationSettings());
+            Assert.AreSame(target.gameObject, site.parentBody);
+            site.ProcessLocationMessage(new VizMessage.Types.Location { StationName = "Site", Label = "Recovered" }, 2);
+            Assert.AreEqual("Recovered", site.GetCurrentLocationSettings().Label);
+        });
+    }
 }
 #endif

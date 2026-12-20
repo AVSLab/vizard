@@ -144,19 +144,10 @@ public class LocationManager : MonoBehaviour
             return false;
         }
 
-        if (newStation.GHatP.Count >= 3)
+        if (newStation.GHatP.Count != 3 || !MessageList.ValidStationFields(newStation))
         {
-            Vector3 normal = new Vector3((float) newStation.GHatP[0], (float) newStation.GHatP[1], (float) newStation.GHatP[2]);
-            if (normal == Vector3.zero)
-            {
-                VizardGUISettings.UpdateErrorMessages(
-                    $"Location does not include a non-zero normal vector.{newStation}");
-                return false;
-            }
-        }
-        else
-        {
-            VizardGUISettings.UpdateErrorMessages($"Location does not include normal vector.{newStation}");
+            VizardGUISettings.UpdateErrorMessages(
+                $"Location {stationName} requires finite coordinates and a nonzero three-component normal.");
             return false;
         }
 

@@ -642,5 +642,31 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
             Assert.AreEqual(!hide, map.meshObject.activeSelf);
         }
     }
+
+    [TestCase("black", "", 3)]
+    [TestCase("black", "NASA_SVS", 1)]
+    [TestCase("NASA_SVS", "", 1)]
+    [TestCase("NASA_SVS", "black", 3)]
+    public void OpNavUsesActiveRunBackgroundUnlessCameraOverridesIt(string background, string skybox, int expected)
+    {
+        CreateCamera();
+        MessageList.AddLiveMessage(new VizMessage
+        {
+            CurrentTime = new VizMessage.Types.TimeStamp { FrameNumber = 20 },
+            Settings = new VizMessage.Types.VizSettingsPb { Skybox = background == "black" ? "NASA_SVS" : "black" }
+        });
+        var frame = new VizMessage
+        {
+            CurrentTime = new VizMessage.Types.TimeStamp { FrameNumber = 1 },
+            Settings = new VizMessage.Types.VizSettingsPb { Skybox = background },
+            Cameras = { Instrument(1, 32, 24) }
+        };
+        frame.Cameras[0].Skybox = skybox;
+        MessageList.AddLiveMessage(frame);
+        MessageList.AddLiveMessage(new VizMessage());
+        MessageList.SetNextIndex(3);
+        controller.ConfigureMainCameraToInstrumentCamera(1);
+        Assert.AreEqual(expected, controller.skyboxSetter.skyboxDropdown.value);
+    }
 }
 #endif

@@ -118,7 +118,7 @@ public class OpNavMainCameraController : MonoBehaviour
             // All instruments share one headless camera. Resolve the scene default
             // every time so an empty setting never inherits another camera's choice.
             string sky = thisConfigMessage.Skybox;
-            if (sky.Length == 0) sky = MessageList.FirstMessage.Settings?.Skybox;
+            if (sky.Length == 0) sky = MessageList.CurrentSceneSkybox;
             skyboxSetter.ApplyUserSkyboxSettings(string.IsNullOrEmpty(sky) ? "NASA_SVS" : sky);
 
             if (thisConfigMessage.RenderMode != 1 && !skyboxSetter.SkyboxReady) return false;

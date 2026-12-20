@@ -413,6 +413,15 @@ public static class MessageList
     private static readonly Dictionary<long, FrameHistory<VizMessage.Types.CameraConfig>> cameraHistory =
         new Dictionary<long, FrameHistory<VizMessage.Types.CameraConfig>>();
 
+    internal static string CurrentSceneSkybox
+    {
+        get
+        {
+            lock (liveHistoryLock)
+                return (sceneHistory.At(CurrentIndex) ?? firstMessage?.Settings)?.Skybox;
+        }
+    }
+
     private static readonly FrameHistory<VizMessage.Types.VizSettingsPb> sceneHistory = new();
     // The initial setup lives in firstMessage. Store one additional setup per
     // restart so a subset never borrows another run's hardware configuration.

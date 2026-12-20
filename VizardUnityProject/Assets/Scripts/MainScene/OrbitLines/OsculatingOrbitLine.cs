@@ -87,11 +87,11 @@ public class OsculatingOrbitLine : MonoBehaviour
 		private readonly double3 position; // [km]
 		private readonly double3x3 toCurrentFrame;
 
-		public ChiefSample(double deltaT, in OrbitalMotion.OrbitGeometry geometry, double anomaly, double mu, RelativeAxes axes,
+		public ChiefSample(double deltaT, double3 position, double3 velocity, RelativeAxes axes,
 			in double3x3 initialToInertial)
 		{
 			this.deltaT = deltaT;
-			geometry.State(anomaly, mu, out position, out var velocity);
+			this.position = position;
 			// All deputies use the same rotation from this sample to the current chief orientation.
 			toCurrentFrame = axes == RelativeAxes.Inertial ? double3x3.identity :
 				math.mul(initialToInertial, OrbitVectorMath.RelativeFrame(position, velocity, axes == RelativeAxes.Hill));
@@ -390,7 +390,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 
 	// Split at the measured epoch and hit both requested endpoints, including
 	// when the past and future are not integer multiples of the nominal step.
-	private double ChiefAnomaly(int i, double start, double current, double end)
+	private double ChiefSampleCoordinate(int i, double start, double current, double end)
 	{
 		if (!currentTAInsideRange) return math.lerp(start, end, (double)i / segmentCount);
 		if (i == pastSegmentCount) return current;
@@ -416,9 +416,10 @@ public class OsculatingOrbitLine : MonoBehaviour
 			double epoch = OrbitalMotion.ParabolicMeanAnomaly(currentTA);
 			for (int i = 0; i <= segmentCount; i++)
 			{
-				double angle = ChiefAnomaly(i, start, currentTA, end);
+				double angle = ChiefSampleCoordinate(i, start, currentTA, end);
 				double elapsed = scale * (OrbitalMotion.ParabolicMeanAnomaly(angle) - epoch); // [s]
-				sharedChief.samples[i] = new ChiefSample(elapsed, geometry, angle, chiefParentBodyMu, axes, initialToInertial);
+				geometry.State(angle, chiefParentBodyMu, out var position, out var velocity);
+				sharedChief.samples[i] = new ChiefSample(elapsed, position, velocity, axes, initialToInertial);
 			}
 		}
 		else if (chiefElem[0] > 0)
@@ -429,65 +430,25 @@ public class OsculatingOrbitLine : MonoBehaviour
 			double end = currentTA + futureOrbitDegreeRangeRadians;
 			for (int i = 0; i <= segmentCount; i++)
 			{
-				double angle = ChiefAnomaly(i, start, currentTA, end);
-				sharedChief.samples[i] = new ChiefSample(flight.Elapsed(angle), geometry, angle,
-					chiefParentBodyMu, axes, initialToInertial);
+				double angle = ChiefSampleCoordinate(i, start, currentTA, end);
+				geometry.State(angle, chiefParentBodyMu, out var position, out var velocity);
+				sharedChief.samples[i] = new ChiefSample(flight.Elapsed(angle), position, velocity, axes, initialToInertial);
 			}
 		}
 		else
 		{
-			// hyperbolic orbit
-			double aCubedOverMuSqrtd =
-				System.Math.Sqrt(-chiefElem[0] * chiefElem[0] * chiefElem[0] / chiefParentBodyMu);
-
+			var orbit = new OrbitalMotion.PropagatedOrbit(chiefElem, chiefParentBodyMu);
 			double limit = OrbitalMotion.OpenOrbitLimit(eccentricity, currentTA); // [rad]
-			double minTALimit = math.clamp(currentTA + pastOrbitDegreeRangeRadians, -limit, limit);
-			double maxTALimit = math.clamp(currentTA + futureOrbitDegreeRangeRadians, -limit, limit);
-
-			double endAnomaly = OrbitalMotion.CalculateHyperbolicAnomaly(maxTALimit, eccentricity);
-			double H0 = OrbitalMotion.CalculateHyperbolicAnomaly(currentTA, eccentricity);
-			double startAnomaly = OrbitalMotion.CalculateHyperbolicAnomaly(minTALimit, eccentricity);
-
-			//Calculate time of flight for hyperbolic anomaly at specified range around current TA
-			double endTime = aCubedOverMuSqrtd * (eccentricity * System.Math.Sinh(endAnomaly) - endAnomaly);
-			double time0 = aCubedOverMuSqrtd * (eccentricity * System.Math.Sinh(H0) - H0);
-			double startTime = aCubedOverMuSqrtd * (eccentricity * System.Math.Sinh(startAnomaly) - startAnomaly);
-
-			double M0 = OrbitalMotion.HyperbolicAnomalyToMeanAnomaly(H0, eccentricity);
-
-			//Need to account for if time0 is not inside of range and carry that through for loop
-			double timeIncrement;
-			if (currentTAInsideRange)
-			{
-				timeIncrement = (time0 - startTime) / (pastSegmentCount);
-			}
-			else
-			{
-				timeIncrement = (endTime - startTime) / segmentCount;
-			}
-
-			double deltaT = startTime - time0;
-			double CTA = minTALimit;
+			double start = math.clamp(currentTA + pastOrbitDegreeRangeRadians, -limit, limit);
+			double end = math.clamp(currentTA + futureOrbitDegreeRangeRadians, -limit, limit);
+			double firstTime = start == currentTA ? 0 : orbit.HyperbolicElapsed(start); // [s]
+			double lastTime = end == currentTA ? 0 : orbit.HyperbolicElapsed(end); // [s]
 			for (int i = 0; i <= segmentCount; i++)
 			{
-				// Split at the epoch to keep both time intervals nonnegative.
-				if ((currentTAInsideRange)&&(i==pastSegmentCount))
-				{
-					CTA = currentTA;
-					deltaT = 0;
-					if (i < segmentCount) timeIncrement = (endTime - time0) / (segmentCount - i);
-				}
-
-				sharedChief.samples[i] = new ChiefSample(deltaT, geometry, CTA, chiefParentBodyMu, axes, initialToInertial);
-
-				//Calculate next time step's TA:
-				deltaT += timeIncrement;
-				//Calculate mean anomaly at new time (Vallado eqn 2-38):
-				double M1 = (deltaT / aCubedOverMuSqrtd) + M0;
-				//Calculate the hyperbolic anomaly at new time
-				double H1 = OrbitalMotion.MeanAnomalyToHyperbolicAnomaly(M1, eccentricity);
-				//Calculate the true anomaly at new time
-				CTA = OrbitalMotion.HyperbolicAnomalyToTrueAnomaly(H1, eccentricity);
+				// Hyperbolic paths are uniformly spaced in time on either side of the epoch.
+				double elapsed = ChiefSampleCoordinate(i, firstTime, 0, lastTime);
+				orbit.HyperbolicStateAt(elapsed, out var position, out var velocity);
+				sharedChief.samples[i] = new ChiefSample(elapsed, position, velocity, axes, initialToInertial);
 			}
 		}
 	}

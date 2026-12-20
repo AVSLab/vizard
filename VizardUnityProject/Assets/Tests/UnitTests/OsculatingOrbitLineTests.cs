@@ -1473,6 +1473,11 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
     [TestCase(0.000001, 1.0, 1)]
     [TestCase(1.0, 1000.0, 1)]
     [TestCase(7000.0, 1000.0, 1)]
+    [TestCase(0.01, -12000.0, 3)]
+    [TestCase(0.01, 12000.0, 1)]
+    [TestCase(1.0, 12000.0, 1)]
+    [TestCase(100.0, -12000.0, 1)]
+    [TestCase(7000.0, 12000.0, 1)]
     public void NearlyRadialChiefAndDeputyRemainCoincident(double transverse, double radial, int mode)
     {
         AddFrame();
@@ -1484,6 +1489,21 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         Settings.SpacecraftRelativeOsculatingOrbits = true;
         Settings.SpacecraftRelativeOrbitMode = mode;
         CheckCoincidentSamples();
+    }
+
+    [TestCase(-12.0)]
+    [TestCase(12.0)]
+    public void NearRadialHyperbolicChiefReconstructsMeasuredState(double radial)
+    {
+        double mu = Bodies.GetMu(earth.name); // [km^3/s^2]
+        var r = new double3(7000, 0, 0); // [km]
+        var v = new double3(radial, 0.00001, 0); // [km/s]
+        var elements = new double[10];
+        Assert.IsTrue(OrbitalMotion.TryWriteElements(mu, r, v, elements));
+        var chief = new OrbitalMotion.PropagatedOrbit(elements, mu);
+        chief.HyperbolicStateAt(0, out var position, out var velocity);
+        Assert.Less(math.distance(position, r), 1e-6); // [km]
+        Assert.Less(math.distance(velocity, v), 1e-8); // [km/s]
     }
 }
 #endif

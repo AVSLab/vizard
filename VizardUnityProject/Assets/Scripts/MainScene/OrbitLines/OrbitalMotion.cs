@@ -187,6 +187,25 @@ public static class OrbitalMotion
 			transverseAxis = qScale * (cosOmega * transverse - sinOmega * ascending);
 		}
 
+		// The same measured epoch and scaled perifocal axes drive both sides
+		// of a relative hyperbola. Converting back through true anomaly loses
+		// radial distance close to an asymptote.
+		internal double HyperbolicElapsed(double angle)
+		{
+			double H = CalculateHyperbolicAnomaly(angle, e); // [rad]
+			return timeScale * (e * Sinh(H) - H - initialMeanAnomaly); // [s]
+		}
+
+		internal void HyperbolicStateAt(double deltaT, out double3 position, out double3 velocity)
+		{
+			double mean = initialMeanAnomaly + deltaT / timeScale;
+			double H = MeanAnomalyToHyperbolicAnomaly(mean, e);
+			double sinhH = Sinh(H), coshH = Cosh(H);
+			position = periapsisAxis * (coshH - e) + transverseAxis * sinhH; // [km]
+			velocity = (periapsisAxis * sinhH + transverseAxis * coshH) /
+				(timeScale * (e * coshH - 1)); // [km/s]
+		}
+
 		internal double3 PositionAt(double deltaT)
 		{
 			double mean = initialMeanAnomaly + deltaT / timeScale;

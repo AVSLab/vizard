@@ -1249,5 +1249,82 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         Assert.AreEqual(accepted ? "OK" : "SCENE_MISMATCH", Send(frame)[0].ConvertToString());
         Assert.AreEqual(accepted ? 2 : 1, MessageList.TimestepsTotal);
     }
+
+    [TestCase(false, "subset")]
+    [TestCase(true, "subset")]
+    [TestCase(false, "compress")]
+    [TestCase(true, "compress")]
+    [TestCase(false, "original")]
+    public void ActualLineColorsSurviveSubsetsAndCompression(bool ground, string mode)
+    {
+        var wasLive = DataManager.IsLiveSim;
+        var go = new GameObject("Actual line colors");
+        try
+        {
+            DataManager.IsLiveSim = true;
+            for (int i = 0; i < 5; i++)
+            {
+                var data = Frame(1);
+                data.CurrentTime.FrameNumber = i + 1;
+                if (i != 0) data.Settings = null;
+                if (i == 1)
+                {
+                    var sc = data.Spacecraft[0];
+                    sc.TrueTrajectoryLineColor.Add(new[] {255, 0, 0});
+                    sc.GroundTrackLineColor.Add(new[] {255, 0, 0});
+                }
+                CheckReply(Send(data));
+            }
+            if (mode == "subset")
+            {
+                var sc = MessageList.MessageForRecording(2, 2).Spacecraft[0];
+                var color = ground
+                    ? SpacecraftStateUtilities.GetGroundTrackColorFromMessage(sc, Color.white)
+                    : SpacecraftStateUtilities.GetTruePathColorFromMessage(sc, Color.white);
+                Assert.AreEqual(Color.red, color);
+                return;
+            }
+            if (mode == "compress") MessageList.CompressLiveMessages(1, 2);
+            var plot = go.AddComponent<TruePathLinePlotter>();
+            MessageList.GetTruePathColorHistory(plot, 0, !ground);
+            Assert.AreEqual(Color.red, plot.lineColors[plot.lineColors.Count - 1]);
+        }
+        finally { DataManager.IsLiveSim = wasLive; Object.DestroyImmediate(go); }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void DiscardedTailColorAppliesOnlyWithinItsRun(bool restart)
+    {
+        bool wasLive = DataManager.IsLiveSim;
+        try
+        {
+            DataManager.IsLiveSim = true;
+            var initial = Frame(1);
+            initial.CurrentTime.FrameNumber = 10;
+            MessageList.AddLiveMessage(initial);
+            var change = Frame(1);
+            change.CurrentTime.FrameNumber = 11;
+            change.Settings = null;
+            int[] color = { 33, 66, 99, 122 };
+            change.Spacecraft[0].GroundTrackLineColor.Add(color);
+            MessageList.AddLiveMessage(change);
+            MessageList.CompressLiveMessages(1, 2);
+            Assert.AreEqual(1, MessageList.TimestepsTotal);
+            var next = Frame(1);
+            if (!restart)
+            {
+                next.Settings = null;
+                next.CurrentTime.FrameNumber = 12;
+            }
+            MessageList.AddLiveMessage(next);
+            var craft = MessageList.GetMessageAtIndex(1).Spacecraft[0];
+            if (restart) Assert.IsEmpty(craft.GroundTrackLineColor);
+            else CollectionAssert.AreEqual(color, craft.GroundTrackLineColor);
+            Assert.IsEmpty(craft.TrueTrajectoryLineColor);
+            Assert.IsEmpty(next.Spacecraft[0].GroundTrackLineColor);
+        }
+        finally { DataManager.IsLiveSim = wasLive; }
+    }
 }
 #endif

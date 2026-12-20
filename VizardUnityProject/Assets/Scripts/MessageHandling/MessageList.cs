@@ -25,6 +25,7 @@ using System.Linq;
 using System.Text;
 using UnityEngine;
 using VizProtobufferMessage;
+using LineColor = Google.Protobuf.Collections.RepeatedField<int>;
 
 /// <summary>
 /// Maintains the dictionary of available VizMessages by loading
@@ -262,7 +263,7 @@ public static class MessageList
             if (discard > 0) changes.RemoveRange(0, discard);
         }
 
-        public void Compress(int[] retainedBefore)
+        public void Compress(int[] retainedBefore, HashSet<int> moved = null)
         {
             // A discarded change takes effect on the next retained sample.
             // This also covers a pinned last exposure and a pending next append.
@@ -271,6 +272,8 @@ public static class MessageList
             {
                 var (index, value) = changes[i];
                 int mapped = retainedBefore[index];
+                if (moved != null && index + 1 < retainedBefore.Length && mapped == retainedBefore[index + 1])
+                    moved.Add(mapped);
                 if (written > 0 && changes[written - 1].index == mapped) written--;
                 changes[written++] = (mapped, value);
             }
@@ -285,6 +288,42 @@ public static class MessageList
     // The initial setup lives in firstMessage. Store one additional setup per
     // restart so a subset never borrows another run's hardware configuration.
     private static readonly FrameHistory<VizMessage> restartSetups = new();
+
+    // Index only explicit color changes. Missing RGB components inherit within
+    // the current run, including across a file buffer or compression boundary.
+    private static readonly Dictionary<(int craft, bool orbit), FrameHistory<LineColor>> lineColors = new();
+    private static readonly LineColor defaultColor = new();
+    private static bool pendingColors;
+
+    private static void RecordColor(int index, int craft, bool orbit, LineColor color)
+    {
+        if (color.Count < 3) return;
+        if (!lineColors.TryGetValue((craft, orbit), out var history))
+            lineColors.Add((craft, orbit), history = new FrameHistory<LineColor>());
+        history.Record(index, color);
+    }
+
+    // Materialize inherited RGB(A) only where a new sequence starts. Never
+    // modify the source telemetry, which can still be in use by a camera.
+    private static VizMessage WithBoundaryColors(int index, VizMessage source)
+    {
+        var result = source;
+        foreach (var entry in lineColors)
+        {
+            var (craft, orbit) = entry.Key;
+            if (craft >= source.Spacecraft.Count) continue;
+            var color = entry.Value.At(index);
+            if (color == null || color.Count == 0) continue;
+            var sc = source.Spacecraft[craft];
+            if ((orbit ? sc.TrueTrajectoryLineColor : sc.GroundTrackLineColor).Count >= 3) continue;
+            if (ReferenceEquals(result, source)) result = source.Clone();
+            sc = result.Spacecraft[craft];
+            var target = orbit ? sc.TrueTrajectoryLineColor : sc.GroundTrackLineColor;
+            target.Clear();
+            target.Add(color);
+        }
+        return result;
+    }
 
     private static readonly FrameHistory<VizMessage.Types.EpochDateTime> epochHistory =
         new FrameHistory<VizMessage.Types.EpochDateTime>();
@@ -325,6 +364,13 @@ public static class MessageList
             starts[starts.Length - 1] = index;
             runStarts = starts;
             restartSetups.Record(index, message);
+            foreach (var history in lineColors.Values) history.Record(index, defaultColor);
+        }
+        for (int i = 0; i < message.Spacecraft.Count; i++)
+        {
+            var craft = message.Spacecraft[i];
+            RecordColor(index, i, true, craft.TrueTrajectoryLineColor);
+            RecordColor(index, i, false, craft.GroundTrackLineColor);
         }
         previousTime = message.CurrentTime;
         if (message.Settings != null) sceneHistory.Record(index, message.Settings);
@@ -387,10 +433,16 @@ public static class MessageList
                 int first = timestepsTotal + 1 - HeadlessHistoryLength;
                 sceneHistory.TrimBefore(first);
                 restartSetups.TrimBefore(first);
+                foreach (var history in lineColors.Values) history.TrimBefore(first);
                 epochHistory.TrimBefore(first);
                 foreach (var history in cameraHistory.Values) history.TrimBefore(first);
                 if (runStarts.Length > 0 && runStarts[0] < first)
                     runStarts = runStarts.SkipWhile(start => start < first).ToArray();
+            }
+            if (pendingColors)
+            {
+                message = WithBoundaryColors(timestepsTotal, message);
+                pendingColors = false;
             }
             AddMessage(timestepsTotal, message);
             DataManager.DisplayMostRecentMessage = true;
@@ -603,6 +655,8 @@ public static class MessageList
 
                         if (messageIndexAtCurrentFilePosition >= desiredIndex)
                         {
+                            if (firstFwdMsg)
+                                testMessage = WithBoundaryColors(messageIndexAtCurrentFilePosition, testMessage);
                             AddMessage(messageIndexAtCurrentFilePosition, testMessage);
                             if (firstFwdMsg)
                             {
@@ -662,6 +716,8 @@ public static class MessageList
             epochHistory.Clear();
             sceneHistory.Clear();
             restartSetups.Clear();
+            lineColors.Clear();
+            pendingColors = false;
             previousTime = null;
             runStarts = Array.Empty<int>();
             timestepsTotal = 0;
@@ -834,7 +890,7 @@ public static class MessageList
                 RestoreBodyMetadata(output, setup);
                 RestoreDeviceSetup(output, setup);
             }
-            return output;
+            return atBoundary ? WithBoundaryColors(index, output) : output;
         }
     }
 
@@ -1197,6 +1253,18 @@ public static class MessageList
             }
             sceneHistory.Compress(retainedBefore);
             restartSetups.Compress(retainedBefore);
+            if (lineColors.Count != 0)
+            {
+                // Restore only samples that inherit a dropped change. A change
+                // in the discarded tail belongs on the next live update.
+                var moved = new HashSet<int>();
+                foreach (var history in lineColors.Values) history.Compress(retainedBefore, moved);
+                foreach (int index in moved)
+                {
+                    if (index == retained) pendingColors = true;
+                    else messages[index] = WithBoundaryColors(index, messages[index]);
+                }
+            }
             epochHistory.Compress(retainedBefore);
             foreach (var history in cameraHistory.Values) history.Compress(retainedBefore);
 
@@ -1244,6 +1312,8 @@ public static class MessageList
         epochHistory.Clear();
         sceneHistory.Clear();
         restartSetups.Clear();
+        lineColors.Clear();
+        pendingColors = false;
         previousTime = null;
         runStarts = Array.Empty<int>();
         firstMessageAdded=false;

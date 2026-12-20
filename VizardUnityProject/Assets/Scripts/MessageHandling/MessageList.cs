@@ -938,19 +938,16 @@ public static class MessageList
             truePathLinePlotter.colorChangeIndices = new List<int>();
 
             Color currentColor = truePathLinePlotter.defaultTruePathColor;
-            if (truePathLinePlotter.lineColors.Count > 0)
-            {
-                currentColor = truePathLinePlotter.lineColors.Last();
-            }
-
             for (int i = startMsgIndexToPlot; i <= endMsgIndexToPlot; i++)
             {
+                bool split = IsRunStart(i);
+                if (split) currentColor = truePathLinePlotter.defaultTruePathColor;
                 Color newColor = isOrbitLine?
                     SpacecraftStateUtilities.GetTruePathColorFromMessage(messages[i].Spacecraft[scIndex],
                         currentColor):SpacecraftStateUtilities.GetGroundTrackColorFromMessage(messages[i].Spacecraft[scIndex],
                         currentColor);
 
-                if (newColor != currentColor || i == startMsgIndexToPlot || IsRunStart(i))
+                if (newColor != currentColor || i == startMsgIndexToPlot || split)
                 {
                     truePathLinePlotter.lineColors.Add(newColor);
                     truePathLinePlotter.colorChangeIndices.Add(i);

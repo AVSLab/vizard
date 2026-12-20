@@ -1015,5 +1015,49 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         frame.Cameras.Add(CameraSetup(1, "sat2"));
         CheckReply(Send(frame));
     }
+
+    [TestCase(true, false)]
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    [TestCase(false, true)]
+    public void ActualLinesResetDefaultColorsAtRunBoundaries(bool orbit, bool incremental)
+    {
+        var go = new GameObject("colors");
+        try
+        {
+            var plot = go.AddComponent<TruePathLinePlotter>();
+            plot.isOrbitLine = orbit;
+            var first = Frame(1);
+            first.CurrentTime.FrameNumber = 9;
+            first.Spacecraft[0].TrueTrajectoryLineColor.Add(new[] { 255, 0, 0 });
+            first.Spacecraft[0].GroundTrackLineColor.Add(new[] { 255, 0, 0 });
+            MessageList.AddLiveMessage(first);
+            var sparse = Frame(1);
+            sparse.Settings = null;
+            sparse.CurrentTime.FrameNumber = 10;
+            MessageList.AddLiveMessage(sparse);
+            var next = Frame(1);
+            next.CurrentTime.FrameNumber = 5;
+            MessageList.AddLiveMessage(next);
+            var colored = Frame(1);
+            colored.Spacecraft[0].TrueTrajectoryLineColor.Add(new[] { 0, 255, 0 });
+            colored.Spacecraft[0].GroundTrackLineColor.Add(new[] { 0, 255, 0 });
+            MessageList.AddLiveMessage(colored);
+            Assert.IsTrue(MessageList.IsRunStart(2));
+            Assert.IsTrue(MessageList.IsRunStart(3));
+            if (incremental)
+            {
+                plot.RecordLineColor(0, first.Spacecraft[0]);
+                plot.RecordLineColor(1, sparse.Spacecraft[0]);
+                plot.RecordLineColor(2, next.Spacecraft[0]);
+                plot.RecordLineColor(3, colored.Spacecraft[0]);
+            }
+            else MessageList.GetTruePathColorHistory(plot, 0, orbit);
+
+            CollectionAssert.AreEqual(new[] { 0, 2, 3 }, plot.colorChangeIndices);
+            CollectionAssert.AreEqual(new[] { Color.red, plot.defaultTruePathColor, Color.green }, plot.lineColors);
+        }
+        finally { Object.DestroyImmediate(go); }
+    }
 }
 #endif

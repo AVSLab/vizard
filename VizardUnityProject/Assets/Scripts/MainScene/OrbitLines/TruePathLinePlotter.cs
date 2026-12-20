@@ -144,7 +144,7 @@ public class TruePathLinePlotter : MonoBehaviour
     internal bool RecordLineColor(int index, VizMessage.Types.Spacecraft craft)
     {
         int count = lineColors.Count;
-        // Missing components inherit the previous color. Repeated RGB and opaque RGBA are equivalent.
+        // Missing components inherit the previous color within a run. Repeated RGB and opaque RGBA are equivalent.
         var components = isOrbitLine ? craft.TrueTrajectoryLineColor : craft.GroundTrackLineColor;
         bool split = count > 0 && MessageList.IsRunStart(index);
         if (count == 0 || split) hasLineColor = false;
@@ -160,7 +160,7 @@ public class TruePathLinePlotter : MonoBehaviour
             hasLineColor = true;
         }
 
-        Color previous = count == 0 ? defaultTruePathColor : lineColors[count - 1];
+        Color previous = count == 0 || split ? defaultTruePathColor : lineColors[count - 1];
         Color color = isOrbitLine
             ? SpacecraftStateUtilities.GetTruePathColorFromMessage(craft, previous)
             : SpacecraftStateUtilities.GetGroundTrackColorFromMessage(craft, previous);

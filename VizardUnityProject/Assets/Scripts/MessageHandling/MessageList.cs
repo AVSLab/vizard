@@ -730,6 +730,27 @@ public static class MessageList
         return VizMessage.Parser.ParseDelimitedFrom(input);
     }
 
+    // Peek across a file-buffer boundary without evicting the displayed
+    // sample while the playback clock is still waiting for its successor.
+    private static int lookaheadIndex = -1;
+    private static double lookaheadSeconds;
+
+    internal static double PlaybackSecondsAt(int index)
+    {
+        if (messages.TryGetValue(index, out var sample)) return sample.CurrentTime.SimTimeElapsed / 1e9;
+        if (index == lookaheadIndex && filepath != null) return lookaheadSeconds;
+        if (DataManager.IsLiveSim || filepath == null) return CurrentMessage.CurrentTime.SimTimeElapsed / 1e9;
+
+        int block = CalculatePositionIndex(index);
+        using var input = File.OpenRead(filepath);
+        input.Position = messageFilePositions[block];
+        for (int i = block * countToNextMessagePositionIndex; i <= index; i++)
+            sample = ReadIndexedSample(input, i);
+        lookaheadSeconds = sample.CurrentTime.SimTimeElapsed / 1e9;
+        lookaheadIndex = index;
+        return lookaheadSeconds;
+    }
+
     private static void LoadNextBuffer(int targetIndex)
     {
         if (!InBufferLoad)
@@ -1475,6 +1496,7 @@ public static class MessageList
 
     private static void ResetMessageListVariables()
     {
+        lookaheadIndex = -1;
         bufferLimit = DefaultBufferLimit;
         countToNextMessagePositionIndex = DefaultIndexSpacing;
         bufferStartIndex = -1;

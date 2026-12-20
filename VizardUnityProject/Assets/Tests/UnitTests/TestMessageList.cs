@@ -230,11 +230,16 @@ public class TestMessageList : PlaybackTestFixture
             clock.SendMessage("ResetSystemAndSimStartTimes");
             if (action == "restart" || action == "normal")
             {
+                // Wait a full local sample interval before advancing or wrapping.
+                clock.SendMessage("RealTimePlaybackUpdate");
+                Assert.AreEqual(action == "restart" ? 2 : 1, MessageList.CurrentIndex);
+                typeof(ItsAboutTime).GetField("systemRestartTime", flags)
+                    .SetValue(clock, System.DateTime.Now.AddSeconds(-101)); // [s]
                 clock.SendMessage("RealTimePlaybackUpdate");
                 int expected = action == "restart" ? 3 : 2;
                 Assert.AreEqual(expected, MessageList.CurrentIndex);
                 for (int i = 0; i < 3; i++) clock.SendMessage("RealTimePlaybackUpdate");
-                Assert.LessOrEqual(MessageList.CurrentIndex, expected + 1);
+                Assert.AreEqual(expected, MessageList.CurrentIndex);
                 return;
             }
 
@@ -323,6 +328,57 @@ public class TestMessageList : PlaybackTestFixture
             finally { File.Delete(export); }
         }
         finally { File.Delete(path); }
+    }
+
+    [Test]
+    public void RealTimeLookaheadDoesNotEvictTheDisplayedFileBuffer()
+    {
+        LoadRecording(BufferRecording);
+        int next = MessageList.NumberOfMessagesInBuffer();
+        Seek(next - 1);
+        var current = MessageList.CurrentMessage;
+        double deadline = MessageList.PlaybackSecondsAt(next);
+        Assert.AreSame(current, MessageList.CurrentMessage);
+        Assert.AreEqual(-1, MessageList.DesiredNextIndex);
+        Seek(next);
+        Assert.AreEqual(MessageList.CurrentMessage.CurrentTime.SimTimeElapsed / 1e9, deadline);
+    }
+
+    [TestCase(0.25, 0)]
+    [TestCase(11.5, 1)]
+    [TestCase(21.5, 2)]
+    public void RealTimePlaybackWaitsForNextSampleDeadline(double secondsElapsed, int expected)
+    {
+        var go = new UnityEngine.GameObject("Real time");
+        var old = (DataManager.IsLiveSim, MessageList.PlaybackPaused);
+        try
+        {
+            DataManager.IsLiveSim = false;
+            MessageList.PlaybackPaused = false;
+            foreach (int seconds in new[] { 0, 10, 20, 30 }) // [s]
+                MessageList.AddLiveMessage(new VizMessage
+                {
+                    CurrentTime = new VizMessage.Types.TimeStamp
+                    {
+                        FrameNumber = seconds / 10 + 1, SimTimeElapsed = seconds * 1e9 // [ns]
+                    },
+                    Settings = seconds == 0 ? new VizMessage.Types.VizSettingsPb() : null
+                });
+            var clock = go.AddComponent<ItsAboutTime>();
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic;
+            typeof(ItsAboutTime).GetField("runInRealTimeMode", flags).SetValue(clock, true);
+            MessageList.SetNextIndex(0);
+            clock.SendMessage("ResetSystemAndSimStartTimes");
+            typeof(ItsAboutTime).GetField("systemRestartTime", flags).SetValue(clock, System.DateTime.Now.AddSeconds(-secondsElapsed));
+            for (int i = 0; i < 4; ++i) clock.SendMessage("RealTimePlaybackUpdate");
+            Assert.AreEqual(expected, MessageList.CurrentIndex, "expected last sample due at the wall-clock deadline");
+        }
+        finally
+        {
+            (DataManager.IsLiveSim, MessageList.PlaybackPaused) = old;
+            UnityEngine.Object.DestroyImmediate(go);
+        }
     }
 }
 #endif

@@ -78,19 +78,25 @@ internal sealed class LiveSceneCompatibility
     {
         if (frame.Cameras.Count == 0) return null;
         var ids = new HashSet<long>();
-        var mounts = new HashSet<string>();
+        var mountCounts = new Dictionary<string, int>();
         for (int i = 0; i < frame.Spacecraft.Count; i++)
-            mounts.Add(SpacecraftFactory.SceneName(frame.Spacecraft[i].SpacecraftName, i));
+        {
+            string name = SpacecraftFactory.SceneName(frame.Spacecraft[i].SpacecraftName, i);
+            mountCounts.TryGetValue(name, out int count);
+            mountCounts[name] = count + 1;
+        }
         foreach (var camera in frame.Cameras)
         {
             if (camera.CameraID < 0) return $"Invalid negative camera ID {camera.CameraID}.";
             if (!ids.Add(camera.CameraID)) return $"Repeated camera ID {camera.CameraID}.";
             if (camera.ParentName.Length == 0)
             {
-                if (mounts.Count == 0) return $"Camera {camera.CameraID} requires a spacecraft parent.";
+                if (frame.Spacecraft.Count == 0) return $"Camera {camera.CameraID} requires a spacecraft parent.";
             }
-            else if (!mounts.Contains(camera.ParentName))
+            else if (!mountCounts.TryGetValue(camera.ParentName, out int matches))
                 return $"Camera {camera.CameraID} refers to unknown spacecraft parent '{camera.ParentName}'.";
+            else if (matches > 1)
+                return $"Camera {camera.CameraID} refers to ambiguous spacecraft parent '{camera.ParentName}'.";
             string error = CheckCameraParameters(camera);
             if (error != null) return error;
         }

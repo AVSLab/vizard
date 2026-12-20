@@ -994,5 +994,26 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         Assert.IsTrue(MessageList.SettingsMessageReceived);
         Assert.AreEqual(accepted ? 2 : 1, MessageList.TimestepsTotal);
     }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void CameraMountMustResolveToOneSpacecraft(bool named)
+    {
+        var frame = Frame(2);
+        frame.Spacecraft[0].SpacecraftName = named ? "SC0" : "";
+        frame.Spacecraft[1].SpacecraftName = "SC0";
+        frame.Cameras.Add(CameraSetup(1, "SC0"));
+        CheckReply(Send(frame), "ambiguous spacecraft parent");
+        Assert.AreEqual(0, MessageList.TimestepsTotal);
+    }
+
+    [Test]
+    public void UnrelatedDuplicateNamesDoNotInvalidateCameraMount()
+    {
+        var frame = Frame(3);
+        frame.Spacecraft[1].SpacecraftName = frame.Spacecraft[0].SpacecraftName;
+        frame.Cameras.Add(CameraSetup(1, "sat2"));
+        CheckReply(Send(frame));
+    }
 }
 #endif

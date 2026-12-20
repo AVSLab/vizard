@@ -137,7 +137,9 @@ public class EventDialogManager : MonoBehaviour
             }
         }
 
-        lastProcessedIndex = MessageList.CurrentIndex;
+        // Seeking the display backward must never reissue live commands.
+        // StartRun and compression separately rebase this consumption cursor.
+        lastProcessedIndex = System.Math.Max(lastProcessedIndex, MessageList.CurrentIndex);
     }
 
     private void ProcessEventDialogs(VizMessage currentMessage)

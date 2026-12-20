@@ -748,5 +748,30 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
             (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit) = old;
         }
     }
+
+    [Test]
+    public void ReplayingLiveHistoryDoesNotSendAnotherClose()
+    {
+        DataManager.SocketIsReceiveOnly = false;
+        DataManager.DisplayMostRecentMessage = false;
+        Advance("Old");
+        var close = Frame();
+        var dialog = Dialog("Old");
+        dialog.DurationOfDisplay = -1;
+        close.VizEventDialogs.Add(dialog);
+        MessageList.AddLiveMessage(close);
+        MessageList.SetNextIndex(2);
+        manager.SendMessage("Update");
+        Assert.IsEmpty(manager.CurrentEventDialogs);
+        int count = manager.CurrentReplies.Count;
+        foreach (int i in new[] { 0, 1, 2 })
+        {
+            MessageList.SetNextIndex(i, true);
+            Assert.AreEqual(i, MessageList.CurrentIndex);
+            manager.SendMessage("Update");
+        }
+        Assert.AreEqual(1, count);
+        Assert.AreEqual(count, manager.CurrentReplies.Count, "Must not send a second close to the simulator");
+    }
 }
 #endif

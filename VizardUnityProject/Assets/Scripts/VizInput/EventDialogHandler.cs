@@ -312,6 +312,7 @@ public class EventDialogHandler : MonoBehaviour
         {
             leavePanelOnDisplayUntilClosedByUser = durationOfDisplay == 0;
 
+            if (updateMsg.ForceEventDialogMaximize) ApplyPanelVisibility(true);
             dialogText.text = updateMsg.DisplayString;
 
             //Replace the options

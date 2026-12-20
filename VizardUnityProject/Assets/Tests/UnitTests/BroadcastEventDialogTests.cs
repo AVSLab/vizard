@@ -604,5 +604,23 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         Assert.IsFalse(manager.alertIconMgr.notificationButton.gameObject.activeSelf);
         Assert.IsEmpty(manager.CurrentReplies, "Snapshots must not echo a viewer action");
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void DialogUpdateRespectsForceMaximize(bool force)
+    {
+        Advance("Old");
+        var panel = SinglePanel("Old");
+        panel.PanelMinimizeButtonWasClicked();
+        var update = Frame();
+        var command = Dialog("Replacement");
+        command.ForceEventDialogMaximize = force;
+        update.VizEventDialogs.Add(command);
+        MessageList.AddLiveMessage(update);
+        Advance();
+        SinglePanel("Replacement");
+        Assert.AreEqual(force, panel.eventDialogPanel.activeSelf, "ForceEventDialogMaximize");
+        Assert.AreEqual(!force, manager.alertIconMgr.notificationButton.gameObject.activeSelf);
+    }
 }
 #endif

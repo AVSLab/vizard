@@ -1250,5 +1250,44 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
             epoch = distance;
         }
     }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void CelestialOrbitUsesGravityOfNewPrimary(bool startFar)
+    {
+        AddFrame();
+        var sun = new GameObject("sun") { tag = "Sun" };
+        sun.transform.SetParent(earth.transform);
+        Bodies.SunIndex = 1;
+        Bodies.CelestialBodiesList.Add(sun);
+        var visitor = new GameObject("custom");
+        visitor.transform.SetParent(earth.transform);
+        visitor.AddComponent<PlanetController>().updateParentBody = true;
+        Bodies.CelestialBodiesList.Add(visitor);
+        var bodies = MessageList.CurrentMessage.CelestialBodies;
+        var star = bodies[0].Clone();
+        star.BodyName = "sun";
+        star.Position[0] = -1.5e11; // [m]
+        bodies.Add(star);
+        var rock = bodies[0].Clone();
+        rock.BodyName = "custom";
+        rock.Position[0] = startFar ? 5e9 : 7e6; // [m]
+        rock.Velocity[1] = 1000 * Math.Sqrt(Bodies.GetMu("earth") / 7000); // [m/s]
+        bodies.Add(rock);
+        orbit.InitializeOrbitLine(visitor, 2, false);
+        Assert.AreEqual(startFar ? 1 : 0, orbit.parentBodyIndex);
+        rock.Position[0] = 7e6; // [m]
+        Draw(View.SolarSystem);
+        Assert.AreEqual(0, orbit.parentBodyIndex);
+        var elements = orbit.GetOrbitalElements();
+        Assert.AreEqual(7000, elements[0], 1e-6, "Earth-relative semimajor axis [km]");
+        Assert.AreEqual(0, elements[1], 1e-7);
+
+        rock.Position[0] = 5e9; // [m]
+        rock.Velocity[1] = 1000 * Math.Sqrt(Bodies.GetMu("sun") / 1.55e8); // [m/s]
+        Draw(View.SolarSystem);
+        Assert.AreEqual(1, orbit.parentBodyIndex);
+        Assert.AreEqual(0, orbit.GetOrbitalElements()[1], 1e-7);
+    }
 }
 #endif

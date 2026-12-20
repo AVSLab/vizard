@@ -313,7 +313,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 		if (isSpacecraft || updatePrimaryBody)
 		{
 			parentBodyIndex = OrbitVectorMath.PrimaryBodies(bodyIndex, isSpacecraft).primary;
-			if (isSpacecraft) parentBodyMu = bodyGravity.ForParent(parentBodyIndex);
+			parentBodyMu = bodyGravity.ForParent(parentBodyIndex);
 		}
 
 		RelativeState(bodyIndex, isSpacecraft, parentBodyIndex, out var position, out var velocity);

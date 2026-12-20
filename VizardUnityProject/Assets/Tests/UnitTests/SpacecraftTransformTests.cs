@@ -1404,5 +1404,22 @@ public class SpacecraftTransformTests : PlaybackTestFixture
             Assert.AreEqual(60, site.GetCurrentLocationSettings().FieldOfView); // [deg]
         }, angle);
     }
+
+    [Test]
+    public void QuadMapAnchorUsesParentCoordinatesAfterTranslation()
+    {
+        deputy.transform.position = new Vector3(500, 0, 0); // [Unity units]
+        var map = CreateTestMap();
+        var anchor = map.labelLocation.transform;
+        Vector3 original = anchor.localPosition;
+        deputy.transform.position += Vector3.up * 100; // [Unity units]
+        map.UpdateQuadMapSettings(new VizMessage.Types.QuadMap
+        {
+            ID = 7, Vertices = { 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0.01 } // [m]
+        }, 1);
+        Assert.Less(Vector3.Distance(anchor.localPosition, original), 0.01f);
+        var mesh = map.meshObject.GetComponent<MeshFilter>().sharedMesh;
+        Assert.AreEqual(1.1f * mesh.bounds.center, anchor.localPosition);
+    }
 }
 #endif

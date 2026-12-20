@@ -330,8 +330,9 @@ public class QuadMapMethods : MonoBehaviour
 
     private void InitializeLocationMarker()
     {
-        Bounds myBounds = SpacecraftStateUtilities.CalculateModelBounds(meshObject);
-        labelLocation.transform.position = 1.1f*myBounds.center;
+        // Mesh and label are siblings under the body-relative map transform.
+        // Apply the radial lift in this frame, independent of the camera origin.
+        labelLocation.transform.localPosition = 1.1f * ownedMesh.bounds.center;
     }
 
     private void SetLabel(string labelText)

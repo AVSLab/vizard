@@ -141,11 +141,7 @@ public class EventDialogHandler : MonoBehaviour
             exitButton.onClick.AddListener(PanelMinimizeButtonWasClicked);
         }
 
-        hideOnSelection = dialogMsg.HideOnSelection;
-        if (hideOnSelection == -1) //Take away ability to minimize the panel
-        {
-            exitButton.gameObject.SetActive(false);
-        }
+        SetSelectionPolicy(dialogMsg.HideOnSelection);
         confirmationPanelBehavior = dialogMsg.UseConfirmationPanel;
 
         simTimeToStartDisplay = simTimeAtDialogMsg;
@@ -338,7 +334,7 @@ public class EventDialogHandler : MonoBehaviour
             }
             dialogText.text = updateMsg.DisplayString;
 
-            hideOnSelection = updateMsg.HideOnSelection;
+            SetSelectionPolicy(updateMsg.HideOnSelection);
             confirmationPanelBehavior = updateMsg.UseConfirmationPanel;
 
             simTimeToStartDisplay = simTimeAtUpdateMsg;
@@ -351,6 +347,12 @@ public class EventDialogHandler : MonoBehaviour
             }
 
         }
+    }
+
+    private void SetSelectionPolicy(int policy)
+    {
+        hideOnSelection = policy;
+        if (exitButton) exitButton.gameObject.SetActive(policy != -1);
     }
 
     public string GetDialogType()

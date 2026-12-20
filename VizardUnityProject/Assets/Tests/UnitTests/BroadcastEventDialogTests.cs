@@ -703,5 +703,14 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         Advance(sync: sync.Clone());
         Assert.IsTrue(panel.eventDialogPanel.activeSelf);
     }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void MinimizeButtonTracksUpdatedDialogPolicy(bool allow)
+    {
+        var panel = SendOptionUpdate(allow ? -1 : 0, "One");
+        SendOptionUpdate(allow ? 0 : -1, "Two");
+        Assert.AreEqual(allow, panel.exitButton.gameObject.activeSelf);
+    }
 }
 #endif

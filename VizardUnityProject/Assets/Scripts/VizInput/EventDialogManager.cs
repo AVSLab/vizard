@@ -178,33 +178,24 @@ public class EventDialogManager : MonoBehaviour
                             MessageList.CurrentMessage.CurrentTime.SimTimeElapsed);
                 }
 
-                if (VizInputUtilities.FirstSync)
+                if (!existingPanels.TryGetValue(vizEventDialogMsg.EventHandlerID, out var panel)) continue;
+                var handler = panel.GetComponent<EventDialogHandler>();
+                // The trainer can open a dialog long after the first snapshot.
+                // Apply access control independently of its initial visibility.
+                handler.BlockButtonAccess(syncSettings.ForceTrainerSettings);
+                if (!VizInputUtilities.FirstSync) continue;
+                if (vizEventDialogMsg.HideOnSelection == -100)
                 {
-                    if (existingPanels.ContainsKey(vizEventDialogMsg.EventHandlerID))
-                    {
-                        if (vizEventDialogMsg.HideOnSelection == -100)
-                        {
-                            existingPanels[vizEventDialogMsg.EventHandlerID].GetComponent<EventDialogHandler>()
-                                .BlockButtonAccess(true);
-                            alertIconMgr.BlockButtonAccess(true);
-                            existingPanels[vizEventDialogMsg.EventHandlerID].GetComponent<EventDialogHandler>()
-                                .PanelMinimizeButtonWasClicked();
-                        }
-                        else if ((vizEventDialogMsg.HideOnSelection == -101) ||
-                                 (vizEventDialogMsg.HideOnSelection == 0))
-                        {
-                            existingPanels[vizEventDialogMsg.EventHandlerID].GetComponent<EventDialogHandler>()
-                                .BlockButtonAccess(true);
-                            alertIconMgr.BlockButtonAccess(true);
-                            existingPanels[vizEventDialogMsg.EventHandlerID].GetComponent<EventDialogHandler>()
-                                .eventDialogPanel.SetActive(true);
-                            alertIconMgr.RemoveButtonAndPanelFromInventory(
-                                existingPanels[vizEventDialogMsg.EventHandlerID]);
-                        }
-                    }
+                    if (handler.eventDialogPanel.activeSelf) handler.PanelMinimizeButtonWasClicked();
+                }
+                else if (vizEventDialogMsg.HideOnSelection == -101 || vizEventDialogMsg.HideOnSelection == 0)
+                {
+                    handler.eventDialogPanel.SetActive(true);
+                    alertIconMgr.RemoveButtonAndPanelFromInventory(panel);
                 }
             }
 
+            alertIconMgr.BlockButtonAccess(syncSettings.ForceTrainerSettings && existingPanels.Count > 0);
             VizInputUtilities.FirstSync = false;
 
             List<VizEventReply> currentSyncSettings = new List<VizEventReply>();

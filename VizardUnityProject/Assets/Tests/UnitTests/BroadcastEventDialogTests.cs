@@ -375,5 +375,21 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         Advance("Reopened");
         Assert.AreEqual("Reopened", manager.CurrentEventDialogs[DialogId].DisplayString);
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ForcedViewerLocksNewPanelsAndTray(bool late)
+    {
+        if (late) Advance(sync: new VizBroadcastSyncSettings { ForceTrainerSettings = true });
+        Advance(sync: new VizBroadcastSyncSettings { ForceTrainerSettings = true, CurrentEventDialogs = { Dialog("Trainer") } });
+        var panel = SinglePanel("Trainer");
+        Assert.IsTrue(panel.eventDialogButtonBlocker.activeSelf, "input locked");
+        Assert.IsTrue(manager.alertIconMgr.alertIconTrayButtonBlocker.activeSelf, "tray locked");
+        Assert.IsTrue(panel.confirmationDialogButtonBlocker.activeSelf);
+        manager.ReleaseButtonsOnAllEventDialogs();
+        Assert.IsFalse(panel.eventDialogButtonBlocker.activeSelf);
+        Assert.IsFalse(panel.confirmationDialogButtonBlocker.activeSelf);
+        Assert.IsFalse(manager.alertIconMgr.alertIconTrayButtonBlocker.activeSelf);
+    }
 }
 #endif

@@ -419,5 +419,30 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         CheckReply(Send(frame));
         Assert.AreEqual(2, MessageList.TimestepsTotal);
     }
+
+    [TestCase(0, 1)]
+    [TestCase(1, -1)]
+    public void LiveSceneRejectsChangedAtmosphereBeforeHistoryIsUpdated(int initial, int changed)
+    {
+        var frame = Frame();
+        frame.Settings.AtmospheresOff = initial;
+        CheckReply(Send(frame));
+        var next = frame.Clone();
+        next.Settings.AtmospheresOff = changed;
+        CheckReply(Send(next), "atmosphere");
+        Assert.AreEqual(1, MessageList.TimestepsTotal);
+        next.Settings = null;
+        CheckReply(Send(next));
+        CheckReply(Send(frame));
+    }
+
+    [Test]
+    public void LiveSceneAcceptsEquivalentAtmosphereDefaults()
+    {
+        var frame = Frame();
+        CheckReply(Send(frame));
+        frame.Settings.AtmospheresOff = -1;
+        CheckReply(Send(frame));
+    }
 }
 #endif

@@ -104,6 +104,13 @@ internal sealed class LiveSceneCompatibility
                 return $"The polar radius ratio of celestial body {i} changed.";
         }
 
+        // Atmosphere materials are selected once. A subscriber awaiting its first
+        // settings block can still bind either value before scene construction.
+        if (initial && (first.Settings != null || MessageList.SettingsMessageReceived ||
+                        MessageList.BroadcastSettingsExpired) &&
+            (first.Settings?.AtmospheresOff == 1) != (frame.Settings.AtmospheresOff == 1))
+            return "The atmosphere setting changed. Restart Vizard to change the atmosphere.";
+
         // Custom geometry is imported once. ModelDictionaryKey can be empty for
         // both runs even when a different mesh or transform was supplied.
         if (initial && first.Settings == null && MessageList.BroadcastSettingsExpired &&

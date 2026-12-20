@@ -1519,5 +1519,37 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         Assert.AreEqual("CUBE", item.Shape);
         Assert.AreEqual(3, item.Dimensions.Count);
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RestartDoesNotInheritPreviousEpoch(bool newEpoch)
+    {
+        var setup = Frame(1);
+        setup.CurrentTime.FrameNumber = 10;
+        setup.Epoch = new Types.EpochDateTime { Year = 2026, Month = 6, Day = 1 };
+        MessageList.AddLiveMessage(setup);
+        var restart = Frame(1);
+        if (newEpoch) restart.Epoch = new Types.EpochDateTime { Year = 2024, Month = 6, Day = 1 };
+        MessageList.AddLiveMessage(restart);
+        Assert.IsTrue(MessageList.IsRunStart(1));
+        MessageList.SetNextIndex(1);
+        Assert.AreEqual(newEpoch ? 2024 : 0, MessageList.MessageForRecording(1, 1).Epoch?.Year ?? 0);
+        Assert.AreEqual(newEpoch ? 2024 : 0, MessageList.CurrentEpoch?.Year ?? 0);
+        var periodic = Frame(1);
+        periodic.CurrentTime.FrameNumber = 2;
+        MessageList.AddLiveMessage(periodic);
+        MessageList.SetNextIndex(2);
+        Assert.AreEqual(newEpoch ? 2024 : 0, MessageList.CurrentEpoch?.Year ?? 0);
+        var later = Frame(1);
+        later.CurrentTime.FrameNumber = 3;
+        later.Epoch = new Types.EpochDateTime { Year = 2030, Month = 1, Day = 1 };
+        MessageList.AddLiveMessage(later);
+        MessageList.SetNextIndex(3);
+        Assert.AreEqual(2030, MessageList.CurrentEpoch.Year);
+        MessageList.SetNextIndex(0);
+        Assert.AreEqual(2026, MessageList.CurrentEpoch.Year);
+        MessageList.SetNextIndex(1);
+        Assert.AreEqual(newEpoch ? 2024 : 0, MessageList.CurrentEpoch?.Year ?? 0);
+    }
 }
 #endif

@@ -352,15 +352,15 @@ public static class MessageList
         public void Record(int index, T value)
         {
             int last = changes.Count - 1;
-            if (last >= 0 && changes[last].value.Equals(value)) return;
+            if (last >= 0 && Equals(changes[last].value, value)) return;
             if (last >= 0 && changes[last].index == index) changes[last] = (index, value);
             else changes.Add((index, value));
         }
 
-        public T At(int index)
+        public T At(int index, T fallback = null)
         {
             int last = changes.Count - 1;
-            if (last < 0 || changes[0].index > index) return null;
+            if (last < 0 || changes[0].index > index) return fallback;
             if (changes[last].index <= index) return changes[last].value;
             int lo = 0, hi = last;
             while (hi - lo > 1)
@@ -455,7 +455,7 @@ public static class MessageList
     {
         get
         {
-            lock (liveHistoryLock) return epochHistory.At(CurrentIndex) ?? FirstMessage.Epoch;
+            lock (liveHistoryLock) return epochHistory.At(CurrentIndex, firstMessage?.Epoch);
         }
     }
 
@@ -498,7 +498,9 @@ public static class MessageList
         previousTime = message.CurrentTime;
         if (message.Settings != null) sceneHistory.Record(index, message.Settings);
         // Basilisk sends a fresh epoch separately from ordinary telemetry.
-        if (message.Epoch != null) epochHistory.Record(index, message.Epoch);
+        // An omitted epoch on a restart selects the standalone default. A
+        // null entry differs from no entry before a late broadcast setup.
+        if (message.Epoch != null || IsRunStart(index)) epochHistory.Record(index, message.Epoch);
         if (message.Cameras.Count == 0) return;
         bool setup = opNav || index == 0 || message.Settings != null;
         foreach (var camera in message.Cameras)

@@ -88,7 +88,7 @@ public static class MessageList
     private const int HeadlessHistoryLength = 20;
     private static int currentIndex;
     private static VizMessage selectedExposure;
-    private static bool RollingHeadless => DataManager.InNoDisplayMode && !DataManager.SaveMsgFileOnQuit;
+    internal static bool RollingHeadless => DataManager.InNoDisplayMode && !DataManager.SaveMsgFileOnQuit;
 
     public static int CurrentIndex
     {

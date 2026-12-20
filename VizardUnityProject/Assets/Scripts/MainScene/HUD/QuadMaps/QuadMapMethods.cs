@@ -136,6 +136,13 @@ public class QuadMapMethods : MonoBehaviour
         if (!myMessages.TryGetValue(currentAppliedMsgIndex, out var previous))
             previous = new VizMessage.Types.QuadMap();
         var effective = MessageList.MergeMap(previous, myMapMsg);
+        // Unsaved OpNav runs have no interactive rewind. The merged
+        // definition already contains every field needed by the next frame.
+        if (MessageList.RollingHeadless)
+        {
+            myMessages.Clear();
+            firstIndex = msgIndex;
+        }
         myMessages[msgIndex] = effective;
         ApplyQuadMapSettings(effective, previous);
         currentAppliedMsgIndex = msgIndex;

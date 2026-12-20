@@ -1240,5 +1240,56 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         if (what != "color") Assert.AreEqual(original, label.text);
         if (what != "label") Assert.AreEqual(color, marker.GetLocationColor());
     }
+
+    [TestCase("map")]
+    [TestCase("station")]
+    public void HeadlessOverlaysKeepBoundedHistory(string type)
+    {
+        SetUpOverlayCanvas();
+        var old = (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit);
+        try
+        {
+            DataManager.InNoDisplayMode = true;
+            DataManager.SaveMsgFileOnQuit = false;
+            var first = MessageList.FirstMessage;
+            first.Settings = new VizMessage.Types.VizSettingsPb { UseSimpleLocationMarkers = 1 };
+            var map = new VizMessage.Types.QuadMap { ID = 1, ParentBodyName = "chief", Color = { 255, 0, 0, 255 },
+                                                     Vertices = { 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0 } };
+            var station =
+                new VizMessage.Types.Location { StationName = "A", ParentBodyName = "chief", RGPP = { 1, 2, 3 },
+                                                GHatP = { 1, 0, 0 }, FieldOfView = 45 };
+            var obj = Object.Instantiate(Resources.Load<GameObject>("Prefabs/QuadMap"), root.transform);
+            var draw = obj.GetComponent<QuadMapMethods>();
+            Assert.IsTrue(draw.InitializeQuadMap(map, 0));
+            var marker = root.AddComponent<LocationManager>()
+                             .AddLocation(station, 0, false)
+                             .GetComponent<DrawLocationMarker>();
+            for (int i = 1; i <= 250; i++)
+            {
+                var sample = first.Clone();
+                sample.Settings = null;
+                sample.CurrentTime.FrameNumber = i + 1;
+                map.Vertices[0] = i * 0.001;
+                station.RGPP[0] = i * 0.01;
+                sample.QuadMaps.Add(map.Clone());
+                sample.Locations.Add(station.Clone());
+                MessageList.AddLiveMessage(sample);
+                MessageList.SetNextIndex(i);
+                draw.UpdateQuadMapSettings(sample.QuadMaps[0], i);
+                marker.ProcessLocationMessage(sample.Locations[0], i);
+            }
+            Assert.AreEqual(20, MessageList.NumberOfMessagesInBuffer());
+            object subject = type == "map" ? (object)draw : marker;
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var history = (System.Collections.IDictionary)subject.GetType()
+                              .GetField(type == "map" ? "myMessages" : "myMsgs", flags)
+                              .GetValue(subject);
+            Assert.LessOrEqual(history.Count, 21, "Overlay snapshots retained in a 20-frame run.");
+        }
+        finally
+        {
+            (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit) = old;
+        }
+    }
 }
 #endif

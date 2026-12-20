@@ -157,6 +157,13 @@ public class DrawLocationMarker : MonoBehaviour
         if (previous.Equals(locMsg)) return;
         var next = MessageList.MergeLocation(previous, locMsg);
         if (previous.Equals(next)) return;
+        // Unsaved OpNav runs have no interactive rewind. The merged
+        // definition already contains every field needed by the next frame.
+        if (MessageList.RollingHeadless)
+        {
+            myMsgs.Clear();
+            firstIndex = msgIndex;
+        }
         myMsgs[msgIndex] = next;
         currentAppliedMsgIndex = msgIndex;
         ApplyLocationSettings(next);

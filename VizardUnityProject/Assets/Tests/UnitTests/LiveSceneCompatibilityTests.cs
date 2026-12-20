@@ -1551,5 +1551,86 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         MessageList.SetNextIndex(1);
         Assert.AreEqual(newEpoch ? 2024 : 0, MessageList.CurrentEpoch?.Year ?? 0);
     }
+
+    [TestCase("label")]
+    [TestCase("units")]
+    [TestCase("colors")]
+    [TestCase("limits")]
+    [TestCase("telemetry")]
+    public void LiveStorageSetupChangesRequireNewScene(string what)
+    {
+        var frame = Frame(1);
+        frame.CurrentTime.FrameNumber = 11;
+        frame.Spacecraft[0].StorageDevices.Add(
+            new Types.GenericStorage { Label = "Battery", Units = "J", MaxValue = 100, CurrentValue = 20,
+                                       Color = { 255, 0, 0, 255, 0, 255, 0, 255 }, Thresholds = { 15 } });
+        CheckReply(Send(frame));
+        var next = frame.Clone();
+        next.CurrentTime.FrameNumber = 1;
+        var dev = next.Spacecraft[0].StorageDevices[0];
+        switch (what)
+        {
+        case "label":
+            dev.Label = "Fuel";
+            break;
+        case "units":
+            dev.Units = "Wh";
+            break;
+        case "colors":
+            dev.Color[0] = 127;
+            break;
+        case "limits":
+            dev.Thresholds[0] = 40;
+            break;
+        case "telemetry":
+            dev.MaxValue = 250;
+            dev.CurrentValue = 55;
+            break;
+        }
+        Assert.AreEqual(what == "telemetry" ? "OK" : "SCENE_MISMATCH", Send(next)[0].ConvertToString());
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RestartCannotDisplayFuelInJoules(bool newDevice)
+    {
+        var frame = Frame(1);
+        frame.CurrentTime.FrameNumber = 10;
+        frame.Spacecraft[0].StorageDevices.Add(
+            new Types.GenericStorage { Label = "Battery", Units = "J", CurrentValue = 50, MaxValue = 100 });
+        CheckReply(Send(frame));
+        var obj = Object.Instantiate(Resources.Load<GameObject>("Prefabs/SpacecraftPanels/GenericStoragePanelUnit"));
+        try
+        {
+            var bar = obj.GetComponent<GenericStorageUnitMethods>();
+            bar.verboseText.gameObject.SetActive(true);
+            bar.InitializeStorageUnit(0, 0, MessageList.FirstMessage.Spacecraft[0].StorageDevices[0]);
+            var next = frame.Clone();
+            next.CurrentTime.FrameNumber = 1;
+            var dev = next.Spacecraft[0].StorageDevices[0];
+            if (newDevice)
+            {
+                dev.Units = "kg";
+                dev.Label = "Fuel";
+            }
+            dev.CurrentValue = 22;
+            var reply = Send(next);
+            if (newDevice && reply[0].ConvertToString() == "SCENE_MISMATCH")
+            {
+                StringAssert.Contains("Storage device", reply[1].ConvertToString());
+                Assert.AreEqual(1, MessageList.TimestepsTotal);
+                return;
+            }
+            CheckReply(reply);
+            MessageList.SetNextIndex(1);
+            bar.SendMessage("FixedUpdate");
+            Assert.AreEqual(dev.Label, bar.deviceName.text);
+            StringAssert.Contains(dev.Units, bar.verboseText.text, bar.deviceName.text);
+        }
+        finally
+        {
+            Object.DestroyImmediate(obj);
+        }
+    }
 }
 #endif

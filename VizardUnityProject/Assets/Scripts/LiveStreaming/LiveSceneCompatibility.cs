@@ -195,6 +195,14 @@ internal sealed class LiveSceneCompatibility
                         a.Label != b.Label || !a.Color.Equals(b.Color))
                         return $"Generic sensor {j} on spacecraft {i} changed its mount or configuration.";
                 }
+                for (int j = 0; j < expected.StorageDevices.Count; j++)
+                {
+                    var a = expected.StorageDevices[j];
+                    var b = actual.StorageDevices[j];
+                    if (a.Label != b.Label || a.Units != b.Units || !a.Color.Equals(b.Color) ||
+                        !a.Thresholds.Equals(b.Thresholds))
+                        return $"Storage device {j} on spacecraft {i} changed its identity, units or display settings.";
+                }
                 for (int j = 0; j < expected.Transceivers.Count; j++)
                 {
                     var a = expected.Transceivers[j];

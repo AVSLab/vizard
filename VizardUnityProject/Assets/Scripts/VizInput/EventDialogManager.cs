@@ -56,15 +56,10 @@ public class EventDialogManager : MonoBehaviour
             testMessageInputField.onSubmit.AddListener(SendTestMessage);
         }
 
-        if (MessageList.FirstMessage.VizEventDialogs.Count > 0)
-        {
-            foreach (VizEventDialog dialog in MessageList.FirstMessage.VizEventDialogs)
-            {
-                BuildEventDialogPanel(dialog, MessageList.FirstMessage.CurrentTime.SimTimeElapsed);
-            }
-        }
-
         panelInGridPosition.Add(new int[9]);
+        // Frame zero is already consumed when Update begins. Register its
+        // dialogs in the trainer snapshot as well as creating the panels.
+        ProcessEventDialogs(MessageList.FirstMessage);
     }
 
     internal int NextUnreadIndex => lastProcessedIndex + 1;

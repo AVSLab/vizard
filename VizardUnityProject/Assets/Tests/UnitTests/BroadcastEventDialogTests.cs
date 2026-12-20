@@ -235,5 +235,34 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         SinglePanel("Pending");
         Assert.AreEqual(3, MessageList.TimestepsTotal);
     }
+
+    [Test]
+    public void OpeningTrainerDialogIsDisplayedAndSentExactlyOnce()
+    {
+        DataManager.SocketIsReceiveOnly = false;
+        MessageList.FirstMessage.VizEventDialogs.Add(Dialog("Initial"));
+        MessageList.CurrentMessage.VizEventDialogs.Add(Dialog("Initial"));
+        var go = new GameObject("Trainer", typeof(RectTransform));
+        go.SetActive(false);
+        try
+        {
+            var trainer = go.AddComponent<EventDialogManager>();
+            trainer.eventDialogPanels = go;
+            trainer.alertIconMgr = manager.alertIconMgr;
+            var accumulator = new GameObject("Input");
+            accumulator.transform.SetParent(go.transform);
+            var input = accumulator.AddComponent<VizInputAccumulator>();
+            input.eventDialogManager = trainer;
+            go.SetActive(true);
+            trainer.SendMessage("Update");
+            Assert.AreEqual(1, go.GetComponentsInChildren<EventDialogHandler>(true).Length);
+            var sent = input.GetInputResponseMessage().BroadcastSyncSettings.CurrentEventDialogs;
+            Assert.AreEqual(1, sent.Count);
+            Assert.AreEqual(DialogId, sent[0].EventHandlerID);
+            Assert.AreEqual("Initial", sent[0].DisplayString);
+            Assert.AreNotSame(MessageList.FirstMessage.VizEventDialogs[0], trainer.CurrentEventDialogs[DialogId]);
+        }
+        finally { Object.DestroyImmediate(go); }
+    }
 }
 #endif

@@ -151,22 +151,18 @@ public static class OrbitVectorMath
 	// Rows are the radial, transverse (or velocity), and normal axes in BSK coordinates.
 	internal static double3x3 RelativeFrame(double3 position, double3 velocity, bool hill)
 	{
-		double3 radial, transverse, normal;
-		if (hill)
-		{
-			radial = math.normalizesafe(position);
-			normal = math.normalizesafe(math.cross(radial, velocity));
-			// Coincident or purely radial states have no defined orbital plane.
-			if (math.lengthsq(normal) == 0) return double3x3.identity;
-			transverse = math.normalize(math.cross(normal, radial));
-		}
-		else
-		{
-			normal = math.normalizesafe(math.cross(position, velocity));
-			if (math.lengthsq(normal) == 0) return double3x3.identity;
-			transverse = math.normalize(velocity);
-			radial = math.normalize(math.cross(transverse, normal));
-		}
+		// Test the sine of the angle before normalizing the cross product.
+		// A radial state can leave a nonzero cross product from roundoff.
+		var radius = hill ? math.normalizesafe(position) : position;
+		var momentum = math.cross(radius, velocity);
+		double squared = math.lengthsq(momentum);
+		double radiusSquared = hill ? 1 : math.lengthsq(position);
+		if (!double.IsFinite(squared) || !(squared > EPS * EPS * radiusSquared * math.lengthsq(velocity)))
+			return double3x3.identity;
+
+		var normal = momentum * math.rsqrt(squared);
+		var transverse = hill ? math.normalize(math.cross(normal, radius)) : math.normalize(velocity);
+		var radial = hill ? radius : math.normalize(math.cross(transverse, normal));
 		return math.transpose(new double3x3(radial, transverse, normal));
 	}
 

@@ -476,5 +476,18 @@ public class TestOrbitVectorMath : PlaybackTestFixture
         double[] expectedResult = new[] {0.931758854496826, 0.247046821352327, 0.0612819632376562};
         Assert.That(result, Is.EqualTo(expectedResult).Within(FloatComparer.kEpsilon));
     }
+
+    [TestCase(3, 4, 5, 1.0)]
+    [TestCase(7, 8, 9, -1.0)]
+    [TestCase(2, 3, 7, 1.0)]
+    [TestCase(3, 4, 5, 0.1)]
+    public void RadialMotionUsesInertialAxesInBothFrames(double x, double y, double z, double rate)
+    {
+        double[] position = { x * 1e6, y * 1e6, z * 1e6 }; // [m]
+        double[] velocity = { x * rate, y * rate, z * rate }; // [m/s]
+        double[] identity = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+        CollectionAssert.AreEqual(identity, OrbitVectorMath.CalculateHillFrame(position, velocity));
+        CollectionAssert.AreEqual(identity, OrbitVectorMath.CalculateVelocityFrame(position, velocity));
+    }
 }
 #endif

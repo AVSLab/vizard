@@ -38,6 +38,8 @@ internal sealed class InstrumentSceneProjection
     private readonly List<(GameObject obj, int layer)> changedLayers = new List<(GameObject, int)>();
     private readonly List<Transform> children = new List<Transform>();
     private readonly List<(double3 center, double radius)> occluders = new List<(double3, double)>();
+    private readonly List<QuadMapMethods> maps = new();
+    private readonly List<GameObject> temporaryMapMeshes = new();
     private SunBuilder source;
     private bool pointActive, directionalActive;
     private Quaternion lightRotation;
@@ -113,7 +115,17 @@ internal sealed class InstrumentSceneProjection
         });
         body.position = (float3)(position * scale);
         body.localScale = Vector3.one * (float)(radius * scale);
-        if (sprite && sprite.activeSelf) sprite.SetActive(false);
+        if (sprite && sprite.activeSelf)
+        {
+            sprite.SetActive(false);
+            // The viewer hides attached maps independently of the model.
+            // Restore only their geometry, leaving labels and simulator flags alone.
+            body.GetComponentsInChildren(true, maps);
+            foreach (var map in maps)
+                if (map.isActiveAndEnabled && map.ShowMeshForInstrument())
+                    temporaryMapMeshes.Add(map.meshObject);
+            maps.Clear();
+        }
         if (model && !model.activeSelf) model.SetActive(true);
     }
 
@@ -180,6 +192,9 @@ internal sealed class InstrumentSceneProjection
 
     internal void RestoreDisplay()
     {
+        foreach (var mesh in temporaryMapMeshes)
+            if (mesh) mesh.SetActive(false);
+        temporaryMapMeshes.Clear();
         foreach (var saved in changedLayers)
             if (saved.obj) saved.obj.layer = saved.layer;
         changedLayers.Clear();

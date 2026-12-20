@@ -945,5 +945,40 @@ public class SpacecraftTransformTests : PlaybackTestFixture
             PersistentUserSettings.persistentSettingsFromLastSave = old;
         }
     }
+
+    private QuadMapMethods CreateTestMap(bool hidden = false)
+    {
+        SetUpOverlayCanvas();
+        var map = new VizMessage.Types.QuadMap { ID = 7, ParentBodyName = "deputy", IsHidden = hidden,
+                                                 Vertices = { 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0 }, // [m]
+                                                 Color = { 255, 0, 0, 255 } };
+        var draw = Object.Instantiate(Resources.Load<GameObject>("Prefabs/QuadMap"), root.transform)
+                       .GetComponent<QuadMapMethods>();
+        Assert.IsTrue(draw.InitializeQuadMap(map, 0));
+        return draw;
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void InstrumentIgnoresSpriteSuppressionButHonorsMapVisibility(bool hidden)
+    {
+        var draw = CreateTestMap(hidden);
+        deputy.spacecraftSprite.SetActive(true);
+        draw.SendMessage("ConfigureHUDForSpriteMode", true);
+        Assert.IsFalse(draw.meshObject.activeSelf);
+        var camera = new GameObject("Sensor").AddComponent<Camera>();
+        camera.transform.SetParent(target.transform, false);
+        var projection = new InstrumentSceneProjection();
+        try
+        {
+            projection.Apply(camera.transform, false);
+            Assert.AreEqual(!hidden, draw.meshObject.activeSelf);
+        }
+        finally
+        {
+            projection.RestoreDisplay();
+        }
+        Assert.IsFalse(draw.meshObject.activeSelf);
+    }
 }
 #endif

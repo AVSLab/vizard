@@ -334,6 +334,13 @@ public class QuadMapMethods : MonoBehaviour
         RefreshVisibility();
     }
 
+    internal bool ShowMeshForInstrument()
+    {
+        if (!spriteMode || hidden || beforeCreation || meshObject.activeSelf) return false;
+        meshObject.SetActive(true);
+        return true;
+    }
+
     private void RefreshVisibility()
     {
         bool visible = !beforeCreation && !spriteMode && !hidden;

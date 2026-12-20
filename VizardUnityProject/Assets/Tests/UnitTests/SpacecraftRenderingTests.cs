@@ -473,5 +473,122 @@ public class SpacecraftRenderingTests : PlaybackTestFixture
         Assert.IsFalse(target.spacecraftModel.activeSelf);
         Assert.IsTrue(target.spacecraftSprite.activeSelf);
     }
+
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    public void SeekingAcrossCameraChangesRestoresSetup(int seek)
+    {
+        var old = (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage);
+        try
+        {
+            DataManager.IsLiveSim = true;
+            var instrument = Instrument(2).GetComponent<InstrumentCameraMethods>();
+            var first = Reconfigure(32, 32);
+            var second = Reconfigure(80, 60);
+            second.RenderMode = 1;
+            var update = Reconfigure(40, 40);
+            update.UpdateCameraParameters = true;
+            MessageList.AddLiveMessage(new VizMessage { Settings = new VizMessage.Types.VizSettingsPb(), Cameras = { first } });
+            MessageList.AddLiveMessage(new VizMessage { Cameras = { first.Clone() } });
+            MessageList.AddLiveMessage(new VizMessage { Settings = new VizMessage.Types.VizSettingsPb(), Cameras = { second } });
+            MessageList.AddLiveMessage(new VizMessage { Cameras = { second.Clone() } });
+            MessageList.AddLiveMessage(new VizMessage { Cameras = { update } });
+            MessageList.AddLiveMessage(new VizMessage());
+            void Check(int index, int width, bool depth)
+            {
+                MessageList.CurrentIndex = index;
+                instrument.SendMessage("Update");
+                Assert.AreEqual(width, instrument.reqWidth, $"Frame {index}");
+                Assert.AreEqual(depth, instrument.GetComponent<EnableDepthLayer>().enabled);
+            }
+            Check(5, 40, false);
+            DataManager.DisplayMostRecentMessage = false;
+            Check(seek, seek < 2 ? 32 : 80, seek >= 2);
+            Check(5, 40, false);
+            MessageList.CompressLiveMessages(1, 3); // Retain frame 3, dropping setup 2.
+            Check(0, 32, false);
+            Check(1, 80, true);
+        }
+        finally { (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage) = old; }
+    }
+
+    [Test]
+    public void SeekingAcrossCameraChangesInBufferedRecordingUsesSkippedSetup()
+    {
+        var path = System.IO.Path.GetTempFileName();
+        var old = DataManager.IsLiveSim;
+        try
+        {
+            DataManager.IsLiveSim = false;
+            var instrument = Instrument(2).GetComponent<InstrumentCameraMethods>();
+            using (var stream = System.IO.File.Create(path))
+            {
+                for (int i = 0; i < 80; i++)
+                {
+                    var frame = new VizMessage { CurrentTime = new VizMessage.Types.TimeStamp { FrameNumber = i } };
+                    if (i == 0 || i == 40)
+                    {
+                        frame.Settings = new VizMessage.Types.VizSettingsPb();
+                        frame.Cameras.Add(i == 0 ? Reconfigure(32, 32) : Reconfigure(80, 60));
+                    }
+                    else frame.Cameras.Add(Reconfigure(24, 24)); // Telemetry without an update flag.
+                    Google.Protobuf.MessageExtensions.WriteDelimitedTo(frame, stream);
+                }
+            }
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(path, 1));
+            Assert.Less(MessageList.NumberOfMessagesInBuffer(), 40);
+            foreach (int i in new[] { 60, 5 })
+            {
+                MessageList.SetNextIndex(i);
+                MessageList.SetNextIndex(i);
+                instrument.SendMessage("Update");
+                Assert.AreEqual(i == 60 ? 80 : 32, instrument.reqWidth);
+            }
+        }
+        finally
+        {
+            System.IO.File.Delete(path);
+            DataManager.IsLiveSim = old;
+        }
+    }
+
+    [Test]
+    public void CompressedCameraChangesSurviveRecordingAndReload()
+    {
+        var path = System.IO.Path.GetTempFileName();
+        var old = (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage);
+        try
+        {
+            DataManager.IsLiveSim = true;
+            var instrument = Instrument(2).GetComponent<InstrumentCameraMethods>();
+            var setup = Reconfigure(80, 60);
+            setup.RenderMode = 1;
+            for (int i = 0; i < 3; i++)
+            {
+                var frame = new VizMessage { CurrentTime = new VizMessage.Types.TimeStamp { FrameNumber = i } };
+                if (i != 2) frame.Settings = new VizMessage.Types.VizSettingsPb();
+                frame.Cameras.Add(i == 0 ? Reconfigure(32, 32) : setup.Clone());
+                MessageList.AddLiveMessage(frame);
+            }
+            MessageList.CompressLiveMessages(1, 2);
+            using (var stream = System.IO.File.Create(path))
+                for (int i = 0; i < MessageList.TimestepsTotal; i++)
+                    Google.Protobuf.MessageExtensions.WriteDelimitedTo(MessageList.MessageForRecording(i, 0), stream);
+            Assert.IsFalse(MessageList.GetMessageAtIndex(1).Cameras[0].UpdateCameraParameters);
+            DataManager.IsLiveSim = false;
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(path));
+            MessageList.SetNextIndex(1);
+            instrument.SendMessage("Update");
+            Assert.AreEqual(80, instrument.reqWidth);
+            Assert.IsTrue(instrument.GetComponent<EnableDepthLayer>().enabled);
+        }
+        finally
+        {
+            System.IO.File.Delete(path);
+            (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage) = old;
+        }
+    }
 }
 #endif

@@ -212,6 +212,76 @@ public static class MessageList
             messages.TryRemove(messageIndex - HeadlessHistoryLength, out _);
     }
 
+    // The first file scan and live reception both visit samples in order. Keep
+    // just the changes, independent of which playback buffer is resident.
+    private sealed class FrameHistory<T> where T : class
+    {
+        private readonly List<(int index, T value)> changes = new List<(int, T)>();
+
+        public void Record(int index, T value)
+        {
+            int last = changes.Count - 1;
+            if (last >= 0 && changes[last].value.Equals(value)) return;
+            if (last >= 0 && changes[last].index == index) changes[last] = (index, value);
+            else changes.Add((index, value));
+        }
+
+        public T At(int index)
+        {
+            int last = changes.Count - 1;
+            if (last < 0 || changes[0].index > index) return null;
+            if (changes[last].index <= index) return changes[last].value;
+            int lo = 0, hi = last;
+            while (hi - lo > 1)
+            {
+                int mid = lo + (hi - lo) / 2;
+                if (changes[mid].index <= index) lo = mid;
+                else hi = mid;
+            }
+            return changes[lo].value;
+        }
+
+        public void Compress(int numerator, int denominator)
+        {
+            // A discarded change takes effect on the next retained sample.
+            // This also covers a pinned last exposure and a pending next append.
+            int written = 0;
+            for (int i = 0; i < changes.Count; i++)
+            {
+                var (index, value) = changes[i];
+                int mapped = index / denominator * numerator + Math.Min(index % denominator, numerator);
+                if (written > 0 && changes[written - 1].index == mapped) written--;
+                changes[written++] = (mapped, value);
+            }
+            changes.RemoveRange(written, changes.Count - written);
+        }
+    }
+
+    private static readonly Dictionary<long, FrameHistory<VizMessage.Types.CameraConfig>> cameraHistory =
+        new Dictionary<long, FrameHistory<VizMessage.Types.CameraConfig>>();
+
+    private static void RecordPlaybackSettings(int index, VizMessage message)
+    {
+        if (message.Cameras.Count == 0) return;
+        bool setup = index == 0 || message.Settings != null;
+        foreach (var camera in message.Cameras)
+        {
+            if (!setup && !camera.UpdateCameraParameters) continue;
+            if (!cameraHistory.TryGetValue(camera.CameraID, out var history))
+                cameraHistory.Add(camera.CameraID, history = new FrameHistory<VizMessage.Types.CameraConfig>());
+            history.Record(index, camera);
+        }
+    }
+
+    internal static VizMessage.Types.CameraConfig GetPlaybackCameraSettings(long id)
+    {
+        lock (liveHistoryLock)
+        {
+            if (DataManager.InNoDisplayMode) return GetLiveCameraSettings(id);
+            return cameraHistory.TryGetValue(id, out var history) ? history.At(CurrentIndex) : null;
+        }
+    }
+
     // A complete setup can arrive between Unity ticks. Keep its effective camera
     // settings until explicitly superseded, even when the next sample omits them.
     private static readonly Dictionary<long, VizMessage.Types.CameraConfig> liveCameraSettings =
@@ -231,15 +301,13 @@ public static class MessageList
     {
         lock (liveHistoryLock)
         {
-            bool setup = timestepsTotal == 0 || message.Settings != null;
-            if (setup) liveCameraSettings.Clear();
-            foreach (var camera in message.Cameras)
+            if (DataManager.InNoDisplayMode)
             {
-                // OpNav applies each supplied definition at capture time. DirectComm
-                // instruments require the explicit update flag between setups.
-                if (setup || DataManager.InNoDisplayMode || camera.UpdateCameraParameters)
-                    liveCameraSettings[camera.CameraID] = camera;
+                // OpNav applies each supplied definition, with no display history.
+                if (timestepsTotal == 0 || message.Settings != null) liveCameraSettings.Clear();
+                foreach (var camera in message.Cameras) liveCameraSettings[camera.CameraID] = camera;
             }
+            else RecordPlaybackSettings(timestepsTotal, message);
             AddMessage(timestepsTotal, message);
             DataManager.DisplayMostRecentMessage = true;
             timestepsTotal++;
@@ -348,6 +416,7 @@ public static class MessageList
                                         firstMsg = false;
                                 }
 
+                                RecordPlaybackSettings(timestepsTotal, message);
                                 AddMessage(timestepsTotal, message);
                                 bufferEndIndex = timestepsTotal;
 
@@ -357,6 +426,7 @@ public static class MessageList
                                 Debug.Log($"Message {messageReadAttempt} was empty.");
                             }
                         }else{
+                            RecordPlaybackSettings(timestepsTotal, message);
                             if (msgFile.Position < bufferLimit)
                             {
                                 AddMessage(timestepsTotal, message);
@@ -504,6 +574,7 @@ public static class MessageList
         lock (liveHistoryLock)
         {
             liveCameraSettings.Clear();
+            cameraHistory.Clear();
             timestepsTotal = 0;
             ClearBuffer();
         }
@@ -516,6 +587,32 @@ public static class MessageList
             Debug.Log("In -noDisplay mode, only the twenty most recently received messages are retained in memory. Saving these remaining messages to file.");
         }
         SaveMessageSubset(filename, 0, MessageList.TimestepsTotal - 1); //indexing using frame number
+    }
+
+    // Restore sparse metadata if compression removed its original frame.
+    // Never alter messages that are being displayed or used for capture.
+    internal static VizMessage MessageForRecording(int index, int start)
+    {
+        lock (liveHistoryLock)
+        {
+            var source = messages[index];
+            var output = source;
+            foreach (var entry in cameraHistory)
+            {
+                var setup = entry.Value.At(index);
+                if (setup == null || (index != start && setup == entry.Value.At(index - 1))) continue;
+                int slot = 0;
+                while (slot < source.Cameras.Count && source.Cameras[slot].CameraID != entry.Key) slot++;
+                if (slot < source.Cameras.Count && setup.Equals(source.Cameras[slot]) &&
+                    (index == start || source.Settings != null || source.Cameras[slot].UpdateCameraParameters)) continue;
+                if (output == source) output = source.Clone();
+                var update = setup.Clone();
+                update.UpdateCameraParameters = true;
+                if (slot < source.Cameras.Count) output.Cameras[slot] = update;
+                else output.Cameras.Add(update);
+            }
+            return output;
+        }
     }
 
     public static string SaveMessageSubset(string filename, int startingFrame, int endingFrame)
@@ -544,7 +641,7 @@ public static class MessageList
             {
                 try
                 {
-                    Google.Protobuf.MessageExtensions.WriteDelimitedTo(messages[i], output);
+                    Google.Protobuf.MessageExtensions.WriteDelimitedTo(MessageForRecording(i, startID), output);
                 }
                 catch
                 {
@@ -800,7 +897,8 @@ public static class MessageList
     {
         get
         {
-            lock (liveHistoryLock) return !DataManager.SocketIsReceiveOnly && liveCameraSettings.Count != 0;
+            lock (liveHistoryLock) return !DataManager.SocketIsReceiveOnly &&
+                (liveCameraSettings.Count != 0 || cameraHistory.Count != 0);
         }
     }
 
@@ -830,6 +928,8 @@ public static class MessageList
                 retained++;
             }
             for (int i = retained; i < count; i++) messages.TryRemove(i, out _);
+
+            foreach (var history in cameraHistory.Values) history.Compress(numerator, denominator);
 
             // Stay on the selected sample, or the preceding retained sample if it was removed.
             CurrentIndex = selected;
@@ -871,6 +971,7 @@ public static class MessageList
         startMsgIndexToPlot=0;
         endMsgIndexToPlot =0;
         VisibleHistoryUpdateCount = 0;
+        cameraHistory.Clear();
         firstMessageAdded=false;
         DesiredNextIndex = -1;
         timestepsTotal=0;

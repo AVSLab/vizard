@@ -124,9 +124,9 @@ public class InstrumentCameraMethods : MonoBehaviour {
 
 			if (!isTestCamera)
 			{
-				var live = DataManager.IsLiveSim ? MessageList.GetLiveCameraSettings(cameraID) : null;
-				var config = live ?? CameraMessageUtilities.GetCurrentCameraMessage(cameraID);
-				if (config != null && config != appliedConfig && (live != null || config.UpdateCameraParameters))
+				var setup = MessageList.GetPlaybackCameraSettings(cameraID);
+				var config = setup ?? CameraMessageUtilities.GetCurrentCameraMessage(cameraID);
+				if (config != null && config != appliedConfig && (setup != null || config.UpdateCameraParameters))
 				{
 					ConfigureInstrumentCamera(config);
 				}

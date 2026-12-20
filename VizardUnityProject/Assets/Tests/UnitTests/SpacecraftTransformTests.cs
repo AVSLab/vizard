@@ -2015,6 +2015,40 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         });
     }
 
+    [TestCase(1, false)]
+    [TestCase(2, false)]
+    [TestCase(1, true)]
+    [TestCase(2, true)]
+    public void PartialStationColorCannotChangeVisibleOrSavedState(int components, bool export)
+    {
+        WithStation((site, full) =>
+        {
+            var initial = site.GetCurrentLocationSettings().Clone();
+            initial.Color.Add(new[] { 0, 255, 0, 255 });
+            site.ProcessLocationMessage(initial, 0);
+            MessageList.CurrentMessage.Locations.Add(initial);
+            var next = MessageList.CurrentMessage.Clone();
+            var invalid = new VizMessage.Types.Location
+            {
+                StationName = "Site", Label = "Bad", IsHidden = true, Color = { 255 }
+            };
+            if (components == 2) invalid.Color.Add(0);
+            next.Locations.Clear();
+            next.Locations.Add(invalid);
+            MessageList.AddLiveMessage(next);
+            MessageList.CurrentIndex = 1;
+            site.ProcessLocationMessage(invalid, 1);
+            if (export)
+                Assert.AreEqual(initial, MessageList.MessageForRecording(1, 1).Locations[0]);
+            Assert.AreEqual(initial, site.GetCurrentLocationSettings());
+            Assert.IsTrue(full.gameObject.activeSelf);
+            var valid = new VizMessage.Types.Location { StationName = "Site", Label = "Updated" };
+            site.ProcessLocationMessage(valid, 2);
+            Assert.AreEqual("Updated", site.GetCurrentLocationSettings().Label);
+            CollectionAssert.AreEqual(initial.Color, site.GetCurrentLocationSettings().Color);
+        });
+    }
+
     [TestCase(1)]
     [TestCase(2)]
     public void IncompleteMapColorCannotPartlyApplyAnUpdate(int components)

@@ -296,7 +296,8 @@ public static class MessageList
     {
         // A sparse update may omit either vector, but cannot supply part of one.
         var normal = station.GHatP;
-        return (station.RGPP.Count == 0 || FiniteTriple(station.RGPP)) &&
+        return (station.Color.Count == 0 || station.Color.Count >= 3) &&
+               (station.RGPP.Count == 0 || FiniteTriple(station.RGPP)) &&
                (normal.Count == 0 || (FiniteTriple(normal) &&
                    new Vector3((float)normal[0], (float)normal[1], (float)normal[2]) != Vector3.zero)) &&
                float.IsFinite((float)station.FieldOfView) && float.IsFinite((float)station.Range) &&

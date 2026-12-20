@@ -161,7 +161,7 @@ public class DrawLocationMarker : MonoBehaviour
             (next.ParentBodyName != previous.ParentBodyName &&
              !CelestialBodyStateUtilities.GetGameObjectWithBodyName(next.ParentBodyName)))
         {
-            VizardGUISettings.UpdateErrorMessages($"Ignoring invalid coordinates or unknown parent for station {name}.");
+            VizardGUISettings.UpdateErrorMessages($"Ignoring invalid coordinates, incomplete color or unknown parent for station {name}.");
             return;
         }
         if (previous.Equals(next)) return;

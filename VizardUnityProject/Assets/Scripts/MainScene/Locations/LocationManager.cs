@@ -147,7 +147,7 @@ public class LocationManager : MonoBehaviour
         if (newStation.GHatP.Count != 3 || !MessageList.ValidStationFields(newStation))
         {
             VizardGUISettings.UpdateErrorMessages(
-                $"Location {stationName} requires finite coordinates and a nonzero three-component normal.");
+                $"Location {stationName} requires finite coordinates, a nonzero three-component normal and RGB or RGBA if a color is supplied.");
             return false;
         }
 

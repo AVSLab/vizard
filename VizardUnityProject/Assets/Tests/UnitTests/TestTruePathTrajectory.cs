@@ -1576,5 +1576,61 @@ public class TestTruePathTrajectory : PlaybackTestFixture
         UpdateLines();
         CollectionAssert.AreEqual(new double[] { 1, 0, 0, 0, 1, 0, 0, 0, 1 }, line1.Sample_rotatingFrameDCMs(1));
     }
+
+    [TestCase(-1, -1)]
+    [TestCase(0, 0)]
+    [TestCase(1, 999)]
+    [TestCase(0, 1)]
+    public void TrainerRotatingFrameValidatesBothIndicesBeforeSwitching(int first, int second)
+    {
+        var old = (DataManager.SocketIsReceiveOnly, DataManager.FirstMessageDisplayed,
+            VizInputUtilities.ForceBroadcastSyncSettings);
+        try
+        {
+            DataManager.SocketIsReceiveOnly = true;
+            DataManager.FirstMessageDisplayed = false;
+            VizInputUtilities.ForceBroadcastSyncSettings = true;
+            Settings.TruePathLineMode = 1;
+            var manager = root.AddComponent<BroadcastSyncSettingsManager>();
+            var sync = new VizProtobufferMessage.VizBroadcastSyncSettings
+            {
+                TrueTrajectoryLinesOn = 4, ForceTrainerSettings = true
+            };
+            if (first >= 0) sync.TruePathBodySetting.Add(new[] { -1, first, second });
+            MessageList.LatestBroadcastSyncSettings = sync;
+            manager.SendMessage("FixedUpdate");
+            if (first != 0 || second != 1)
+            {
+                Assert.AreEqual(1, Settings.TruePathLineMode);
+                return;
+            }
+            void CheckPair(int a, int b)
+            {
+                Assert.AreEqual(4, Settings.TruePathLineMode);
+                Assert.AreEqual((a, b), (Settings.RotatingFrameBody1Index, Settings.RotatingFrameBody2Index));
+                Assert.DoesNotThrow(UpdateLines);
+            }
+            CheckPair(0, 1);
+            sync.TruePathBodySetting[1] = 1;
+            sync.TruePathBodySetting[2] = 0;
+            manager.SendMessage("FixedUpdate");
+            CheckPair(1, 0);
+            sync.TruePathBodySetting[2] = 1;
+            manager.SendMessage("FixedUpdate");
+            CheckPair(1, 0);
+        }
+        finally
+        {
+            (DataManager.SocketIsReceiveOnly, DataManager.FirstMessageDisplayed,
+                VizInputUtilities.ForceBroadcastSyncSettings) = old;
+        }
+    }
+
+    [Test]
+    public void MissingRotatingFramePairDoesNotBreakDrawing()
+    {
+        Settings.TruePathLineMode = 4;
+        Assert.DoesNotThrow(UpdateLines);
+    }
 }
 #endif

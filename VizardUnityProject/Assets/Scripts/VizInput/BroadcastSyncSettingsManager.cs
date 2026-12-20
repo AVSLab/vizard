@@ -101,45 +101,45 @@ public class BroadcastSyncSettingsManager : MonoBehaviour
 			VizardGUISettings.OsculatingOrbitLinesVisible = false;
 		}
 
-		if (syncSettings.TrueTrajectoryLinesOn >= 1)
+		int mode = syncSettings.TrueTrajectoryLinesOn;
+		var indices = syncSettings.TruePathBodySetting;
+		// Keep the last good selection if a trainer sends an incomplete frame.
+		bool valid = mode switch
 		{
-			VizardGUISettings.TruePathLinesVisible = true;
-			if (syncSettings.TrueTrajectoryLinesOn > 0)
-			{
-				VizardGUISettings.TruePathLineMode = syncSettings.TrueTrajectoryLinesOn;
-				switch (VizardGUISettings.TruePathLineMode)
-				{
-					case 2: //Spacecraft relative
-						VizardGUISettings.SetChiefToCamTgt = syncSettings.TruePathBodySetting[1] == -1;
-						VizardGUISettings.ChiefSpacecraftIndex = VizardGUISettings.SetChiefToCamTgt
-							? MainCameraUtilities.CameraTargetIndex
-							: syncSettings.TruePathBodySetting[1];
-						break;
-					case 3: //celestial body relative
-						VizardGUISettings.UseSpacecraftParentBodyForRelativeTraj=syncSettings.TruePathBodySetting[1] == -1;
-						VizardGUISettings.RelativeBodyIndex = syncSettings.TruePathBodySetting[1];
-						break;
-					case 4: //rotating frame
-						VizardGUISettings.RotatingFrameBody1Index = syncSettings.TruePathBodySetting[1];
-						VizardGUISettings.RotatingFrameBody1Index = syncSettings.TruePathBodySetting[2];
-						break;
-					case 5: // fixed frame
-						VizardGUISettings.FixedBodyIsSpacecraft=syncSettings.TruePathBodySetting[0] == 1;
-						VizardGUISettings.UseSpacecraftParentBodyForFixedFrameTraj =
-							syncSettings.TruePathBodySetting[1] == -1;
-						VizardGUISettings.FixedBodyIndex = syncSettings.TruePathBodySetting[1];
-						break;
-				}
-				VizardGUISettings.TruePathLinesVisible = true;
-			}
-			else
-			{
-				VizardGUISettings.TruePathLinesVisible = false;
-			}
-		}
-		else
+			4 => indices.Count >= 3 && CelestialBodyStateUtilities.ValidRotatingPair(indices[1], indices[2]),
+			2 or 3 or 5 => indices.Count >= 2,
+			_ => mode <= 1
+		};
+		if (valid)
 		{
-			VizardGUISettings.TruePathLinesVisible = false;
+			switch (mode)
+			{
+				case 2:
+					VizardGUISettings.SetChiefToCamTgt = indices[1] == -1;
+					VizardGUISettings.ChiefSpacecraftIndex = VizardGUISettings.SetChiefToCamTgt
+						? MainCameraUtilities.CameraTargetIndex : indices[1];
+					break;
+				case 3:
+					VizardGUISettings.UseSpacecraftParentBodyForRelativeTraj = indices[1] == -1;
+					VizardGUISettings.RelativeBodyIndex = indices[1];
+					break;
+				case 4:
+					if (VizardGUISettings.RotatingFrameBody1Index != indices[1] ||
+					    VizardGUISettings.RotatingFrameBody2Index != indices[2])
+					{
+						VizardGUISettings.RotatingFrameBody1Index = indices[1];
+						VizardGUISettings.RotatingFrameBody2Index = indices[2];
+						VizardGUISettings.RelativeTruePathChangeCount++;
+					}
+					break;
+				case 5:
+					VizardGUISettings.FixedBodyIsSpacecraft = indices[0] == 1;
+					VizardGUISettings.UseSpacecraftParentBodyForFixedFrameTraj = indices[1] == -1;
+					VizardGUISettings.FixedBodyIndex = indices[1];
+					break;
+			}
+			if (mode > 0) VizardGUISettings.TruePathLineMode = mode;
+			VizardGUISettings.TruePathLinesVisible = mode > 0;
 		}
 		foreach (GameObject line in SpacecraftStateUtilities.SpacecraftOrbitLinesList)
 		{

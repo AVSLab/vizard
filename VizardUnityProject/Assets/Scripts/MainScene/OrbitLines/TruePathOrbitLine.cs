@@ -89,6 +89,11 @@ public class TruePathOrbitLine : MonoBehaviour
         if (!VizardGUISettings.TruePathLinesVisible || MessageList.InBufferLoad) return;
         if (!truePathLinePlotter.plotWithLineRenderers && !truePathLinePlotter.plotWithOpenGL) return;
 
+        if (VizardGUISettings.TruePathLineMode == 4 &&
+            !CelestialBodyStateUtilities.ValidRotatingPair(VizardGUISettings.RotatingFrameBody1Index,
+                VizardGUISettings.RotatingFrameBody2Index))
+            VizardGUISettings.TruePathLineMode = 1;
+
         // A broadcast can add messages while we draw. Use one range for every array on this line.
         int firstMessage = MessageList.FirstMessageIndexOfPlottedMessages;
         int count = MessageList.LastMessageIndexOfPlottedMessages - firstMessage + 1;

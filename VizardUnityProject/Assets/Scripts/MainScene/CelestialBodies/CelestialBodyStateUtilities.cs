@@ -589,6 +589,13 @@ public static class CelestialBodyStateUtilities{
         EnsureRotatingFrameHistory(0, currentMsgCount);
     }
 
+    internal static bool ValidRotatingPair(int first, int second)
+    {
+        var bodies = MessageList.FirstMessage?.CelestialBodies;
+        return bodies != null && first != second && (uint)first < bodies.Count && (uint)second < bodies.Count &&
+               IndexToBodyDictionary.ContainsKey(first) && IndexToBodyDictionary.ContainsKey(second);
+    }
+
     internal static void EnsureRotatingFrameHistory(int firstMessage, int count)
     {
         int firstBody = VizardGUISettings.RotatingFrameBody1Index;

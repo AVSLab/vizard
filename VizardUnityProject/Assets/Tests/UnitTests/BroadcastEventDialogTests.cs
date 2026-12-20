@@ -582,5 +582,27 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         }
         finally { (DataManager.InNoDisplayMode, DataManager.SaveMsgFileOnQuit) = old; }
     }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void TrainerSnapshotMinimizesExistingAndNewPanels(bool first)
+    {
+        var sync =
+            new VizBroadcastSyncSettings { ForceTrainerSettings = true, CurrentEventDialogs = { Dialog("Command") } };
+        if (!first) Advance(sync: sync);
+        var next = sync.Clone();
+        next.CurrentEventDialogs[0].HideOnSelection = -100;
+        Advance(sync: next);
+        var panel = SinglePanel("Command");
+        Assert.IsFalse(panel.eventDialogPanel.activeSelf,
+            "Explicit trainer state -100 with transient minimize event lost");
+        Assert.IsTrue(manager.alertIconMgr.notificationButton.gameObject.activeSelf);
+        next = next.Clone();
+        next.CurrentEventDialogs[0].HideOnSelection = -101;
+        Advance(sync: next);
+        Assert.IsTrue(panel.eventDialogPanel.activeSelf);
+        Assert.IsFalse(manager.alertIconMgr.notificationButton.gameObject.activeSelf);
+        Assert.IsEmpty(manager.CurrentReplies, "Snapshots must not echo a viewer action");
+    }
 }
 #endif

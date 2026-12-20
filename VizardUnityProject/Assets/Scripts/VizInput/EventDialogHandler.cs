@@ -185,10 +185,7 @@ public class EventDialogHandler : MonoBehaviour
 
         useSimTimeForDisplayDuration = dialogMsg.UseSimElapsedTimeForDuration;
 
-        if (hideOnSelection == -100)
-        {
-            PanelMinimizeButtonWasClicked();
-        }
+        if (hideOnSelection == -100) ApplyPanelVisibility(false);
     }
 
     private void OptionButtonWasClicked(string buttonOption)
@@ -250,6 +247,23 @@ public class EventDialogHandler : MonoBehaviour
             myManager.SetPanelRelayCurrentStatus(eventHandlerID, -101);
         }
         confirmationOptionString = "";
+    }
+
+    // Applying a trainer snapshot is not a local button press. In particular,
+    // it must not send a reply or create duplicate minimized-panel buttons.
+    internal void ApplyPanelVisibility(bool visible)
+    {
+        confirmationOptionString = "";
+        confirmationPanel.SetActive(false);
+        eventDialogPanel.SetActive(visible);
+        if (visible)
+        {
+            RemovePanelFromInventory();
+        }
+        else
+        {
+            myManager.EventDialogMinimized(gameObject, panelType);
+        }
     }
 
     public void PanelMinimizeButtonWasClicked()

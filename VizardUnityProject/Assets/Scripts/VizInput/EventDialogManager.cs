@@ -197,16 +197,12 @@ public class EventDialogManager : MonoBehaviour
                 // The trainer can open a dialog long after the first snapshot.
                 // Apply access control independently of its initial visibility.
                 handler.BlockButtonAccess(syncSettings.ForceTrainerSettings);
-                if (!VizInputUtilities.FirstSync) continue;
-                if (vizEventDialogMsg.HideOnSelection == -100)
-                {
-                    if (handler.eventDialogPanel.activeSelf) handler.PanelMinimizeButtonWasClicked();
-                }
-                else if (vizEventDialogMsg.HideOnSelection == -101 || vizEventDialogMsg.HideOnSelection == 0)
-                {
-                    handler.eventDialogPanel.SetActive(true);
-                    alertIconMgr.RemoveButtonAndPanelFromInventory(panel);
-                }
+                // Visibility commands in a complete snapshot survive a dropped
+                // transient reply. A default value only sets initial visibility.
+                int status = vizEventDialogMsg.HideOnSelection;
+                if (status == -100) handler.ApplyPanelVisibility(false);
+                else if (status == -101 || (VizInputUtilities.FirstSync && status == 0))
+                    handler.ApplyPanelVisibility(true);
             }
 
             alertIconMgr.BlockButtonAccess(syncSettings.ForceTrainerSettings && existingPanels.Count > 0);

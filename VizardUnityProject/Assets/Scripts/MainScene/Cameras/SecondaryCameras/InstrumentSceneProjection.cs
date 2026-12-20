@@ -35,6 +35,14 @@ internal sealed class InstrumentSceneProjection
 
     private readonly List<DisplayState> display = new List<DisplayState>();
 
+    private readonly List<(GameObject obj, int layer)> changedLayers = new List<(GameObject, int)>();
+    private readonly List<Transform> children = new List<Transform>();
+    private readonly List<(double3 center, double radius)> occluders = new List<(double3, double)>();
+    private SunBuilder source;
+    private bool pointActive, directionalActive;
+    private Quaternion lightRotation;
+    private float intensity;
+
     private double3 eye;
     private bool linear;
 
@@ -66,14 +74,19 @@ internal sealed class InstrumentSceneProjection
                     var delta = MainCameraUtilities.ObjectPositionBSK(planet.planetIndex, false) - origin;
                     var helper = !depth && planet.planetModel
                         ? planet.planetModel.GetComponent<AtmosphereShaderHelper>() : null;
+                    if (!depth) occluders.Add((delta, planet.planetRadius));
                     Place(obj.transform, delta, scale, planet.planetRadius, planet.planetModel, planet.planetSprite, helper);
                 }
                 else if (obj.TryGetComponent<SunBuilder>(out var sun))
                 {
                     var delta = MainCameraUtilities.ObjectPositionBSK(sun.msgIndex, false) - origin;
                     Place(obj.transform, delta, scale, sun.sunRadius, sun.sunMesh, null);
+                    if (!depth && !source && sun.sunDirectionalLight && sun.sunPointLight && math.lengthsq(delta) > 0)
+                        ApplySun(sun, delta);
                 }
             }
+            if (source)
+                ApplyEclipses(origin, MainCameraUtilities.ObjectPositionBSK(source.msgIndex, false) - origin);
             RefreshAtmospheres();
         }
         catch
@@ -113,6 +126,61 @@ internal sealed class InstrumentSceneProjection
         if (model && !model.activeSelf) model.SetActive(true);
     }
 
+    private void ApplySun(SunBuilder sun, double3 delta)
+    {
+        source = sun;
+        var light = sun.sunDirectionalLight;
+        directionalActive = light.gameObject.activeSelf;
+        pointActive = sun.sunPointLight.gameObject.activeSelf;
+        lightRotation = light.transform.localRotation;
+        intensity = light.intensity;
+
+        sun.sunPointLight.gameObject.SetActive(false);
+        light.gameObject.SetActive(true);
+        light.transform.forward = (float3)math.normalize(-OrbitVectorMath.TransformFromBSKCStoUnity(delta));
+        var settings = PersistentUserSettings.persistentSettingsFromLastSave;
+        if (settings?.AttenuateSunLightWithDistance == 1)
+        {
+            double au = CelestialBodyStateUtilities.GetAveDistanceToSun("earth") * 1000; // [m]
+            light.intensity = (float)(settings.SunIntensity * au * au / math.lengthsq(delta));
+        }
+    }
+
+    // Display colliders move with the viewer. Test the physical segment to the Sun
+    // against body radii before projection, using the same lit and unlit layers.
+    private void ApplyEclipses(double3 origin, double3 sun)
+    {
+        foreach (var obj in SpacecraftStateUtilities.SpacecraftList)
+        {
+            var craft = obj.GetComponent<SpacecraftController>();
+            var model = craft.spacecraftModel;
+            if (!model || (model.layer != 7 && model.layer != 11)) continue;
+            double3 position = MainCameraUtilities.ObjectPositionBSK(craft.spacecraftIndex, true) - origin;
+            double3 ray = sun - position;
+            double lengthSquared = math.lengthsq(ray);
+            int layer = 11;
+            foreach (var body in occluders)
+            {
+                double3 center = body.center - position;
+                double along = math.dot(center, ray);
+                if (along <= 0 || along >= lengthSquared) continue;
+                if (math.lengthsq(center - ray * (along / lengthSquared)) >= body.radius * body.radius) continue;
+                layer = 7;
+                break;
+            }
+            if (model.layer == layer) continue;
+            model.GetComponentsInChildren(true, children);
+            foreach (var child in children)
+            {
+                var part = child.gameObject;
+                if (part.layer != 7 && part.layer != 11) continue;
+                changedLayers.Add((part, part.layer));
+                part.layer = layer;
+            }
+            children.Clear();
+        }
+    }
+
     private void RefreshAtmospheres()
     {
         foreach (var state in display)
@@ -121,6 +189,19 @@ internal sealed class InstrumentSceneProjection
 
     internal void RestoreDisplay()
     {
+        foreach (var saved in changedLayers)
+            if (saved.obj) saved.obj.layer = saved.layer;
+        changedLayers.Clear();
+        occluders.Clear();
+        if (source)
+        {
+            var light = source.sunDirectionalLight;
+            light.transform.localRotation = lightRotation;
+            light.intensity = intensity;
+            light.gameObject.SetActive(directionalActive);
+            source.sunPointLight.gameObject.SetActive(pointActive);
+        }
+        source = null;
         foreach (var state in display)
         {
             if (!state.body) continue;

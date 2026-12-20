@@ -590,5 +590,66 @@ public class SpacecraftRenderingTests : PlaybackTestFixture
             (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage) = old;
         }
     }
+
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void InstrumentLightFollowsHostAndRestoresDisplay(bool local, bool eclipsed)
+    {
+        var camera = Instrument(1);
+        Bodies.ViewIsLocal = Bodies.ViewIsSpacecraftLocal = local;
+        var sun = new GameObject("Sun").AddComponent<SunBuilder>();
+        sun.transform.SetParent(root.transform);
+        sun.sunPointLight = new GameObject("Point").AddComponent<Light>();
+        sun.sunDirectionalLight = new GameObject("Directional").AddComponent<Light>();
+        var light = sun.sunDirectionalLight;
+        light.type = LightType.Directional;
+        light.transform.SetParent(sun.transform);
+        sun.sunPointLight.transform.SetParent(sun.transform);
+        light.gameObject.SetActive(local);
+        sun.sunPointLight.gameObject.SetActive(!local);
+        light.intensity = 3;
+        Bodies.CelestialBodiesList.Add(sun.gameObject);
+        double distance = 2e3 * Bodies.GetAveDistanceToSun("earth"); // [m]
+        var frame = new VizMessage
+        {
+            Spacecraft = { new VizMessage.Types.Spacecraft { Position = { 0, 0, 0 } } },
+            CelestialBodies = { new VizMessage.Types.CelestialBody { Position = { 0, distance, 0 } } }
+        };
+        if (eclipsed)
+        {
+            var planet = new GameObject("Planet").AddComponent<PlanetController>();
+            planet.transform.SetParent(root.transform);
+            planet.planetIndex = 1;
+            planet.planetRadius = 1000; // [m]
+            Bodies.CelestialBodiesList.Add(planet.gameObject);
+            frame.CelestialBodies.Add(new VizMessage.Types.CelestialBody { Position = { 0, 10000, 0 } });
+        }
+        MessageList.AddLiveMessage(frame);
+        chaser.gameObject.layer = eclipsed ? 11 : 7;
+        var settings = PersistentUserSettings.persistentSettingsFromLastSave;
+        var projection = new InstrumentSceneProjection();
+        try
+        {
+            PersistentUserSettings.persistentSettingsFromLastSave = new VizMessage.Types.VizSettingsPb
+                { AttenuateSunLightWithDistance = 1, SunIntensity = 2 };
+            projection.Apply(camera.transform, false);
+            Assert.IsTrue(light.gameObject.activeSelf);
+            Assert.IsFalse(sun.sunPointLight.gameObject.activeSelf);
+            Assert.Less(Vector3.Angle(Vector3.left, light.transform.forward), 0.01f);
+            Assert.AreEqual(0.5f, light.intensity, 1e-5f);
+            Assert.AreEqual(eclipsed ? 7 : 11, chaser.gameObject.layer);
+        }
+        finally
+        {
+            projection.RestoreDisplay();
+            PersistentUserSettings.persistentSettingsFromLastSave = settings;
+        }
+        Assert.AreEqual(local, light.gameObject.activeSelf);
+        Assert.AreEqual(!local, sun.sunPointLight.gameObject.activeSelf);
+        Assert.AreEqual(Vector3.forward, light.transform.forward);
+        Assert.AreEqual(3, light.intensity);
+        Assert.AreEqual(eclipsed ? 11 : 7, chaser.gameObject.layer);
+    }
 }
 #endif

@@ -3,8 +3,11 @@
 """Drive and verify the Unity probe against the original suite and three Basilisk examples."""
 
 import re
+import tempfile
 import time
+from pathlib import Path
 
+import recordings
 from images import CAPTURES, compare
 from player import FATAL, launch, read_log
 
@@ -41,6 +44,29 @@ EXAMPLES = {
 }
 
 
+def verify_schedule(text):
+    """Count actual writes per visit, including files overwritten on a later visit."""
+    pending, visits = [], []
+    for line in text.splitlines():
+        if line.startswith("Took screenshot to:"):
+            match = re.search(r"InstrumentCamera(\d+)_1024x1024_(\d+)\.png$", line)
+            if not match:
+                raise ValueError(f"Unexpected capture {line}")
+            pending.append(tuple(map(int, match.groups())))
+        if line.startswith("ACCEPT VISIT "):
+            n = int(line.split()[-1])
+            visits.append(n)
+            timestamp = n * 100_000_000  # ns
+            expected = [(1, timestamp)]
+            if n in (5, 10):
+                expected.append((2, timestamp))
+            if sorted(pending) != expected:
+                raise ValueError(f"Visit {n} expected {expected}, got {pending}")
+            pending.clear()
+    if visits != [*range(1, 11), 5] or pending:
+        raise ValueError(f"Incomplete schedule or extra captures: {visits}, {pending}")
+
+
 def verify(case, text, status, minimum):
     failures = [line for line in text.splitlines() if line.startswith("ACCEPT FAIL") or FATAL.search(line)]
     if failures:
@@ -51,6 +77,8 @@ def verify(case, text, status, minimum):
         raise RuntimeError(f"Exit {status}, completion {completed}, {passed} of {minimum} checks")
     if case == "scenarioBasicOrbit_UnityViz" and "All pixel color depth checks passed." not in text:
         raise RuntimeError("No passing depth pixel test result")
+    if case == "cameraSchedule":
+        verify_schedule(text)
     return f"{passed} assertions"
 
 
@@ -66,7 +94,17 @@ def run_scene(app, recording, folder, minimum):
         return verify(folder.name, read_log(log), child.poll(), minimum)
 
 
+def camera_schedule(app, suite, basilisk, folder):
+    with tempfile.TemporaryDirectory() as temp:
+        recording = Path(temp) / "cameraSchedule.bin"
+        recordings.schedule_pair(suite / "renderRateOnTwoCams1000_and_5000ns.bin",
+                                 recording, recordings.schema(basilisk))
+        return run_scene(app, recording, folder, 12)
+
+
 def run(report, app, suite, basilisk):
+    report.check("Scene", "cameraSchedule", camera_schedule, app, suite, basilisk,
+                 report.output / "scenes/cameraSchedule")
     cases = {name: (suite, name, count) for name, count in SUITE.items()}
     if (suite / "PREPARED.txt").is_file():
         for name, (recording, count) in PREPARED.items():

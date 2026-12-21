@@ -465,6 +465,19 @@ public sealed class AcceptanceProbe : MonoBehaviour
             case "quadrupleMOIMST":
                 yield return LargeFile();
                 break;
+            case "cameraSchedule":
+                Check(Messages.TimestepsTotal == 10 && Messages.CurrentIndex == 0 && Messages.PlaybackPaused,
+                      "schedule starts on first sample");
+                foreach (int n in new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 5 })
+                {
+                    if (n != 1)
+                        yield return Seek(n);
+                    // Several render frames at one timestamp must still cause a single write.
+                    for (int i = 0; i < 4; ++i)
+                        yield return null;
+                    Debug.Log("ACCEPT VISIT " + n);
+                }
+                break;
             case "postProcessingTest1":
             case "twoInstCams_DepthRenderRateOn2nd10ns":
                 yield return Cameras(file);

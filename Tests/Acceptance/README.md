@@ -23,7 +23,7 @@ py="../basilisk/.venv/bin/python"
     --suite "$originals" --output "$results/negative" --negative
 ```
 
-With the 34 listed recordings and an existing profile, expect 99 release checks
+With the 34 listed recordings and an existing profile, expect 100 release checks
 in `release/Summary.md` and seven separate regression checks in `negative/Summary.md`.
 Use the same candidate for both runs. If needed, pass `--app` to both invocations
 of `run.py` and `--basilisk` to all three commands.
@@ -37,7 +37,7 @@ nonzero status for any findings. Read `Summary.md` before interpreting the exit 
 | `--output` | Required. New directory outside both checkouts, the app, the suite and Vizard's profile. |
 | `--app` | Defaults to `../vizardBuilds/Vizard.app` relative to the Vizard checkout. |
 | `--basilisk` | Defaults to the sibling `../basilisk` checkout. Use its Python environment. |
-| `--scenes` | Build a temporary test player and drive 22 scenes, including four reference captures. |
+| `--scenes` | Build a temporary test player and drive 23 scenes, including four reference captures. |
 | `--unity` | Full path to the Editor executable, e.g. `/Applications/Unity/Hub/Editor/6000.0.74f1/Unity.app/Contents/MacOS/Unity`. Defaults to the project's version in Unity Hub. |
 | `--opnav` | Run all nine live Basilisk OpNav scenarios serially on local TCP port 5556. |
 | `--negative` | Test only the original findings. Run separately from `--scenes` and `--opnav`. |
@@ -130,6 +130,10 @@ local paths and scenario data.
   schedule divisibility in the two render-rate recordings. Their sampled times
   are multiples of both periods, so they cannot demonstrate the rate ratio.
   Startup success alone says nothing about later playback.
+- **Camera cadence.** The diagnostic player selects ten samples of a temporary
+  copy at 100 ms intervals and returns to sample 5. The first camera must write
+  on every visit and the second only at 5, 10 and the return to 5. The checker
+  counts individual write events during each pause, including overwritten files.
 - **Scheduled Earth capture.** In a temporary copy of `postProcessingTest1.bin`,
   set the recording interval to 85.4 s. Compare the app's first scheduled image
   against the original reference. The scene states and timestamps are preserved.

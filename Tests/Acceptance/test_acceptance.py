@@ -95,7 +95,7 @@ class SceneTests(unittest.TestCase):
     def test_dispatch_and_fixture_inventory(self):
         source = Path(__file__).with_name("AcceptanceProbe.cs").read_text()
         names = set(re.findall(r'case "([^"]+)":', source))
-        self.assertEqual(names, scenes.SUITE.keys() | scenes.PREPARED.keys() | scenes.EXAMPLES.keys())
+        self.assertEqual(names, {"cameraSchedule"} | scenes.SUITE.keys() | scenes.PREPARED.keys() | scenes.EXAMPLES.keys())
         manifest = Path(__file__).with_name("recordings.txt").read_text().splitlines()
         self.assertTrue(all(name + ".bin" in manifest for name in scenes.SUITE))
         self.assertTrue(all(name + ".bin" in manifest for name, _ in scenes.PREPARED.values()))
@@ -114,11 +114,23 @@ class SceneTests(unittest.TestCase):
                 report.reset_mock()
                 scenes.run(report, Path("Vizard.app"), suite, root / "basilisk")
                 paths = {c.args[1]: (c.args[4], c.args[5].name) for c in report.check.call_args_list
-                         if c.args[0] == "Scene"}
+                         if c.args[2] is scenes.run_scene}
                 self.assertEqual(paths[case], (root / "basilisk/examples/_VizFiles" / (case + ".bin"), case))
                 self.assertEqual("ryuguArrival" in paths, prepared)
                 if prepared:
                     self.assertEqual(paths["ryuguArrival"], (suite / (case + ".bin"), "ryuguArrival"))
+
+    def test_camera_schedule_requires_every_capture_and_one_write_per_visit(self):
+        lines = []
+        for n in [*range(1, 11), 5]:
+            for camera in ([1, 2] if n % 5 == 0 else [1]):
+                lines.append(f"Took screenshot to: /tmp/InstrumentCamera{camera}_1024x1024_{n}00000000.png")
+            lines.append(f"ACCEPT VISIT {n}")
+        scenes.verify_schedule("\n".join(lines))
+        for bad in (lines[1:], lines[:-3], lines + [lines[0]], [lines[0]] + lines,
+                    [lines[0].replace("Camera1", "Camera2")] + lines[1:]):
+            with self.assertRaises(ValueError):
+                scenes.verify_schedule("\n".join(bad))
 
     def test_false_success_markers_cannot_pass(self):
         text = "ACCEPT PASS initial\nACCEPT COMPLETE sample 0\n"

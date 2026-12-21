@@ -3,6 +3,7 @@
 """Validate length-delimited VizMessage recordings without loading the whole file."""
 
 import mmap
+from itertools import islice
 from pathlib import Path
 import sys
 
@@ -71,5 +72,25 @@ def schedule_earth(source, destination, message_type):
             if not index or (message.cameras and message.cameras[0].updateCameraParameters):
                 message.cameras[0].renderRate = 85_400_000_000  # ns
             payload = message.SerializeToString()
+            stream.write(_VarintBytes(len(payload)))
+            stream.write(payload)
+
+
+def schedule_pair(source, destination, message_type):
+    """Write ten paused samples with camera periods of 100 and 500 ms."""
+    rates = {1: 100_000_000, 2: 500_000_000}  # ns
+    samples = list(islice(frames(source, message_type), 10))
+    if len(samples) != 10:
+        raise ValueError("Need ten samples for the schedule check")
+    with destination.open("xb") as stream:
+        for index, sample in enumerate(samples, 1):
+            cameras = sample.cameras
+            if (sample.currentTime.simTimeElapsed != index * 100_000_000
+                    or sorted(c.cameraID for c in cameras) != [1, 2]):
+                raise ValueError(f"Unexpected schedule input at sample {index}")
+            sample.liveSettings.playbackPaused = True
+            for camera in cameras:
+                camera.renderRate = rates[camera.cameraID]
+            payload = sample.SerializeToString()
             stream.write(_VarintBytes(len(payload)))
             stream.write(payload)

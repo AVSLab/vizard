@@ -23,7 +23,7 @@ py="../basilisk/.venv/bin/python"
     --suite "$originals" --output "$results/negative" --negative
 ```
 
-With the 34 listed recordings and an existing profile, expect 94 release checks
+With the 34 listed recordings and an existing profile, expect 99 release checks
 in `release/Summary.md` and seven separate regression checks in `negative/Summary.md`.
 Use the same candidate for both runs. If needed, pass `--app` to both invocations
 of `run.py` and `--basilisk` to all three commands.
@@ -37,7 +37,7 @@ nonzero status for any findings. Read `Summary.md` before interpreting the exit 
 | `--output` | Required. New directory outside both checkouts, the app, the suite and Vizard's profile. |
 | `--app` | Defaults to `../vizardBuilds/Vizard.app` relative to the Vizard checkout. |
 | `--basilisk` | Defaults to the sibling `../basilisk` checkout. Use its Python environment. |
-| `--scenes` | Build a temporary test player and drive 17 scenes, including four reference captures. |
+| `--scenes` | Build a temporary test player and drive 22 scenes, including four reference captures. |
 | `--unity` | Full path to the Editor executable, e.g. `/Applications/Unity/Hub/Editor/6000.0.74f1/Unity.app/Contents/MacOS/Unity`. Defaults to the project's version in Unity Hub. |
 | `--opnav` | Run all nine live Basilisk OpNav scenarios serially on local TCP port 5556. |
 | `--negative` | Test only the original findings. Run separately from `--scenes` and `--opnav`. |
@@ -139,6 +139,10 @@ local paths and scenario data.
   only. If the optional native file browser prefab is installed, the copy enables
   the browser. The probe exercises controllers and reads Unity state. The driver
   requires matching case completion, successful exit and a minimum assertion count.
+  Prepared suites add five checks. They verify both Itokawa meshes and dimensions,
+  the yellow material, the 20 attached solar panel meshes, the final intact Ryugu
+  and array samples, and the synthetic wheel displays and thrusters. The Ryugu
+  and Bennu cases have distinct IDs and output directories despite sharing a filename.
   Never distribute the diagnostic build.
 - **Image comparisons.** The probe waits for the Earth HD material before taking
   its explicit captures. These assess settled rendering. Rapid cold seeks remain

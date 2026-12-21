@@ -95,9 +95,30 @@ class SceneTests(unittest.TestCase):
     def test_dispatch_and_fixture_inventory(self):
         source = Path(__file__).with_name("AcceptanceProbe.cs").read_text()
         names = set(re.findall(r'case "([^"]+)":', source))
-        self.assertEqual(names, scenes.SUITE.keys() | scenes.EXAMPLES.keys())
+        self.assertEqual(names, scenes.SUITE.keys() | scenes.PREPARED.keys() | scenes.EXAMPLES.keys())
         manifest = Path(__file__).with_name("recordings.txt").read_text().splitlines()
         self.assertTrue(all(name + ".bin" in manifest for name in scenes.SUITE))
+        self.assertTrue(all(name + ".bin" in manifest for name, _ in scenes.PREPARED.values()))
+        self.assertFalse(scenes.PREPARED.keys() & (scenes.EXAMPLES.keys() | scenes.SUITE.keys()))
+
+    def test_prepared_and_basilisk_asteroids_do_not_replace_each_other(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            suite = root / "suite"
+            suite.mkdir()
+            report = Mock(output=root / "report")
+            case = "scenarioAsteroidArrival_UnityViz"
+            for prepared in (False, True):
+                if prepared:
+                    (suite / "PREPARED.txt").touch()
+                report.reset_mock()
+                scenes.run(report, Path("Vizard.app"), suite, root / "basilisk")
+                paths = {c.args[1]: (c.args[4], c.args[5].name) for c in report.check.call_args_list
+                         if c.args[0] == "Scene"}
+                self.assertEqual(paths[case], (root / "basilisk/examples/_VizFiles" / (case + ".bin"), case))
+                self.assertEqual("ryuguArrival" in paths, prepared)
+                if prepared:
+                    self.assertEqual(paths["ryuguArrival"], (suite / (case + ".bin"), "ryuguArrival"))
 
     def test_false_success_markers_cannot_pass(self):
         text = "ACCEPT PASS initial\nACCEPT COMPLETE sample 0\n"

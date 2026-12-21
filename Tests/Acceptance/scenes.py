@@ -26,6 +26,14 @@ SUITE = {
     "twoInstCams_DepthRenderRateOn2nd10ns": 5,
     "quadrupleMOIMST": 13,
 }
+# IDs are independent of filenames. The Basilisk asteroid arrival is Bennu.
+PREPARED = {
+    "planetOBJCustomColor": ("planetOBJCustomColor", 5),
+    "planetOBJReq0WeirdScale4": ("planetOBJReq0WeirdScale4", 4),
+    "ryuguArrival": ("scenarioAsteroidArrival_UnityViz", 4),
+    "scenarioDeployingSolarArrays_UnityViz": ("scenarioDeployingSolarArrays_UnityViz", 5),
+    "wheelDisplays": ("quadrupleMOIMST", 5),
+}
 EXAMPLES = {
     "scenarioAsteroidLanding_UnityViz": ("mujoco/_VizFiles", 10),
     "scenarioAsteroidArrival_UnityViz": ("_VizFiles", 7),
@@ -55,16 +63,19 @@ def run_scene(app, recording, folder, minimum):
             if FATAL.search(read_log(log)):
                 break
             time.sleep(0.3)
-        return verify(recording.stem, read_log(log), child.poll(), minimum)
+        return verify(folder.name, read_log(log), child.poll(), minimum)
 
 
 def run(report, app, suite, basilisk):
-    cases = {name: (suite, count) for name, count in SUITE.items()}
+    cases = {name: (suite, name, count) for name, count in SUITE.items()}
+    if (suite / "PREPARED.txt").is_file():
+        for name, (recording, count) in PREPARED.items():
+            cases[name] = (suite, recording, count)
     for name, (subdir, count) in EXAMPLES.items():
-        cases[name] = (basilisk / "examples" / subdir, count)
-    for name, (root, count) in cases.items():
+        cases[name] = (basilisk / "examples" / subdir, name, count)
+    for name, (root, recording, count) in cases.items():
         folder = report.output / "scenes" / name
-        report.check("Scene", name, run_scene, app, root / f"{name}.bin", folder, count)
+        report.check("Scene", name, run_scene, app, root / f"{recording}.bin", folder, count)
         for camera, message in CAPTURES.get(name, []):
             capture = folder / f"InstrumentCamera{camera}-{message}.png"
             report.check("Image", capture.name, compare, suite, name, camera, message, capture)

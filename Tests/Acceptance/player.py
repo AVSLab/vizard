@@ -62,6 +62,7 @@ def launch(app, folder, recording=None, mode="assets", diagnostic=False):
         env = profile(home, mode)
         if diagnostic:
             env["VIZARD_TEST_RESULTS"] = str(folder)
+            env["VIZARD_TEST_CASE"] = folder.name
         with (folder / "stdout.log").open("wb") as output:
             child = subprocess.Popen(command, cwd=folder, env=env, stdout=output,
                                      stderr=subprocess.STDOUT)

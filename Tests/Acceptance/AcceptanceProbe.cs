@@ -290,6 +290,38 @@ public sealed class AcceptanceProbe : MonoBehaviour
         yield return Seek(1);
     }
 
+    void Itokawa(bool yellow)
+    {
+        var planet = All<PlanetController>().Single(x =>
+            String.Equals(x.bodyDictionaryKey, "itokawa", StringComparison.OrdinalIgnoreCase));
+        var model = planet.planetModel;
+        var mesh = model.GetComponentsInChildren<MeshFilter>(true).Single(x =>
+            x.sharedMesh && x.sharedMesh.triangles.Length == 49152 * 3);
+        Check(mesh.GetComponent<MeshRenderer>() != null, "Itokawa mesh attached to planet");
+        var bounds = model.GetComponent<ModelBounds>();
+        var km = Vector3.Scale(bounds.unitModelExtents, model.transform.localScale) * (planet.planetRadius / 1000f);
+        var expected = yellow ? new Vector3(.280835f, .152540f, .121705f)
+                              : new Vector3(.561670f, 1.525400f, .608525f); // km, Unity axes
+        Check(Vector3.Distance(km, expected) < .0001f, "Itokawa half extents (km) " + km.ToString("F6"));
+        if (yellow)
+        {
+            Color color = mesh.GetComponent<MeshRenderer>().sharedMaterial.color;
+            Check(color.r > .99f && color.g > .99f && color.b < .01f, "yellow mesh " + color);
+        }
+        Check(Messages.TimestepsTotal == 6706, "complete Itokawa history");
+    }
+
+    void WheelDisplays()
+    {
+        var wheels = All<ReactionWheelHUDMethods>();
+        Check(wheels.Select(x => x.rwIndex).OrderBy(x => x).SequenceEqual(new[] { 0, 1, 2, 3 }),
+              "four indexed wheel displays");
+        Check(wheels.All(x => x.rwLabel && Mathf.Abs(x.spinAxisVector.magnitude - 1) < .0001f) &&
+              wheels.Select(x => x.spinAxisVector).Distinct().Count() == 4, "wheel labels and distinct unit axes");
+        Check(All<ThrusterHUDMethods>().Length == 14, "fourteen thruster displays");
+        Check(Messages.TimestepsTotal == 522388, "all wheel samples");
+    }
+
     IEnumerator LargeFile()
     {
         Check(Messages.TimestepsTotal == 522388, "complete large recording");
@@ -385,7 +417,7 @@ public sealed class AcceptanceProbe : MonoBehaviour
     IEnumerator Start()
     {
         yield return Ready();
-        var file = Path.GetFileNameWithoutExtension(DataManager.FilePath);
+        var file = Environment.GetEnvironmentVariable("VIZARD_TEST_CASE");
         Debug.Log("ACCEPT INFO " + file + " messages=" + Messages.TimestepsTotal +
                   " target=" + CameraState.CameraTargetName);
         Shot("initial");
@@ -408,6 +440,27 @@ public sealed class AcceptanceProbe : MonoBehaviour
                 break;
             case "groundTracksWithBodySetColorChange":
                 yield return Tracks();
+                break;
+            case "planetOBJCustomColor":
+            case "planetOBJReq0WeirdScale4":
+                Itokawa(file == "planetOBJCustomColor");
+                break;
+            case "ryuguArrival":
+                Check(Messages.TimestepsTotal == 18321, "Ryugu complete samples");
+                Check(Messages.CurrentMessage.CelestialBodies.Any(x => x.BodyName == "Ryugu"), "Ryugu present");
+                yield return Seek(18321);
+                break;
+            case "scenarioDeployingSolarArrays_UnityViz":
+                Check(Messages.TimestepsTotal == 2118, "solar array complete samples");
+                Check(CameraState.CameraTargetName == "OriginCameraTarget", "array origin target");
+                var panels = All<SpacecraftController>().Where(x => x.name.StartsWith("Array", StringComparison.Ordinal)).ToArray();
+                Check(panels.Length == 20 && panels.All(x => x.spacecraftModel &&
+                      x.spacecraftModel.GetComponentsInChildren<MeshFilter>(true).Any(m =>
+                          m.sharedMesh && m.sharedMesh.triangles.Length == 8 * 3)), "20 triangular panel meshes");
+                yield return Seek(2118);
+                break;
+            case "wheelDisplays":
+                WheelDisplays();
                 break;
             case "quadrupleMOIMST":
                 yield return LargeFile();

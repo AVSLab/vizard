@@ -27,7 +27,7 @@ def arguments():
     parser.add_argument("--output", required=True, type=Path, help="New results directory outside the inputs")
     parser.add_argument("--app", type=Path, default=build.REPO.parent / "vizardBuilds/Vizard.app")
     parser.add_argument("--basilisk", type=Path, default=build.REPO.parent / "basilisk")
-    parser.add_argument("--scenes", action="store_true", help="Build and run the 17 diagnostic cases")
+    parser.add_argument("--scenes", action="store_true", help="Build and run the diagnostic cases")
     parser.add_argument("--unity", type=Path, default=build.default_editor(), help="Unity Editor executable")
     parser.add_argument("--opnav", action="store_true", help="Use local port 5556 for nine live scenarios")
     parser.add_argument("--negative", action="store_true",

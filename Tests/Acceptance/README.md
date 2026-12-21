@@ -126,8 +126,10 @@ local paths and scenario data.
 | Large files | Seek forward and back through 522,388 messages and switch files twice | Extended memory use, Saturn's rings and panel responsiveness |
 | Models and cameras | Import diagnostics, scheduled writes, pixel depth test and five image comparisons | Material appearance, cold loading, visible DirectComm and multi-client broadcast |
 
-Some historical inputs need review on macOS. Three backslash-path files may fail
-to import the relative teddy bear model. The two planet OBJ files refer to an
+The three BackwardSlashTest recordings must register the relative teddy bear OBJ
+and report a successful import under the original Windows-style path.
+
+Some historical inputs need review. The two planet OBJ files refer to an
 external Itokawa model. The suite's asteroid arrival and deploying solar arrays
 files have incomplete final messages. Four reaction wheel mounts in
 `quadrupleMOIMST.bin` are invalid. Keep these findings visible. Supply repaired

@@ -16,6 +16,7 @@ from report import Review
 
 USER_DATA = Path.home() / "Library/Application Support/Vizard/Vizard"
 SETTINGS = "VizardPersistentSettings.bin"
+WINDOWS_MODEL_CASES = {"BackwardSlashTest", "backwardSlashTest2", "backwardSlashTest3"}
 SCHEDULES = {
     "renderRateOnTwoCams1000_and_5000ns": {1: 1000, 2: 5000},
     "twoInstCams_DepthRenderRateOn2nd10ns": {2: 10},
@@ -89,6 +90,17 @@ def diagnostics(text):
     return list(dict.fromkeys(line.strip() for line in lines if WARNING.search(line)))
 
 
+def check_windows_model(text):
+    """Require preloading and successful import with the original recording key."""
+    key = r"..\..\testRelPath\teddybear.obj"
+    queued = f"Loading custom model from: {key} with OBJ runtime importer."
+    loaded = f"{key} asset loaded successfully."
+    # Consume complete lines in order so a path with the same suffix cannot pass.
+    lines = iter(text.splitlines())
+    if queued not in lines or loaded not in lines:
+        raise RuntimeError(f"Missing model registration or completed import for {key}")
+
+
 def check_schedule(name, text):
     rates = SCHEDULES[name]
     shots = [(int(cam), int(t)) for cam, t in re.findall(
@@ -125,6 +137,9 @@ def startup(app, folder, recording=None, mode="assets"):
         text = read_log(log)
         warnings = diagnostics(text)
         detail = f"Acknowledged in {ready:.2f} s"
+        if recording and recording.stem in WINDOWS_MODEL_CASES:
+            check_windows_model(text)
+            detail += ", teddy bear OBJ loaded"
         if recording and recording.stem in SCHEDULES:
             detail += f", {check_schedule(recording.stem, text)} scheduled writes"
         if warnings:

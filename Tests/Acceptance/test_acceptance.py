@@ -63,6 +63,16 @@ class PlayerTests(unittest.TestCase):
         text = "model.obj asset load failed.\nSkipping reaction wheel 0 on inertial"
         self.assertEqual(player.diagnostics(text), text.splitlines())
 
+    def test_windows_model_requires_registration_and_success_for_the_same_key(self):
+        key = r"..\..\testRelPath\teddybear.obj"
+        queued = f"Loading custom model from: {key} with OBJ runtime importer.\n"
+        loaded = f"{key} asset loaded successfully.\n"
+        player.check_windows_model(queued + loaded)
+        for text in ("", queued, loaded, loaded + queued, queued + "other\\" + loaded,
+                     queued + loaded.replace("\\", "/")):
+            with self.subTest(text=text), self.assertRaises(RuntimeError):
+                player.check_windows_model(text)
+
     def test_scheduled_writes_require_the_right_cameras_and_times(self):
         case = "renderRateOnTwoCams1000_and_5000ns"
         a = "Took screenshot to: /tmp/InstrumentCamera1_1024x1024_1000.png\n"

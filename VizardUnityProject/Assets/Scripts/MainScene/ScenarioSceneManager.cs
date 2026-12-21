@@ -321,13 +321,7 @@ public class ScenarioSceneManager : MonoBehaviour
 
 			if (loadType == 1)
 			{
-				string fullPath = modelPath;
-				if ((!DataManager.IsLiveSim)&&(modelPath.StartsWith(".")))
-				{
-					fullPath = Path.GetFullPath(modelPath, Path.GetDirectoryName(DataManager.FilePath));
-				}
-
-				if (File.Exists(fullPath))
+				if (File.Exists(ImportModelMethods.ResolveAssetPath(modelPath)))
 				{
 					VizardGUISettings.AddRemoteAssetLoadToList(modelPath, loadType);
 				}

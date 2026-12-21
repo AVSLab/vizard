@@ -113,14 +113,30 @@ public class ImportModelMethods : MonoBehaviour
         useStandardShaderToggle.GetComponentInChildren<TextMeshProUGUI>().color = (isOBJ ? Color.white : Color.gray);
     }
 
+    /// <summary>Resolve model files and material images without changing the recorded asset key.</summary>
+    internal static string ResolveAssetPath(string path)
+    {
+        if (DataManager.IsLiveSim || string.IsNullOrEmpty(DataManager.FilePath) || string.IsNullOrEmpty(path))
+            return path;
+
+        // Leave model names and absolute paths (including Windows drive and UNC paths) alone.
+        bool hasBackslash = path.Contains('\\');
+        if ((!hasBackslash && path[0] != '.') || Path.IsPathRooted(path) ||
+            path[0] == '\\' || (path.Length > 1 && path[1] == ':'))
+            return path;
+
+        string directory = Path.GetDirectoryName(Path.GetFullPath(DataManager.FilePath));
+        // On Unix a backslash can also be part of a real filename. Prefer that file if present.
+        if (hasBackslash && Path.DirectorySeparatorChar == '/' && !File.Exists(Path.Combine(directory, path)))
+            path = path.Replace('\\', '/');
+
+        return Path.GetFullPath(path, directory);
+    }
+
     public void ImportModelAtRuntime(string incomingModelFilePath, VizMessage.Types.CustomModel settings,
         bool triggerTuningPanel = false)
     {
-        string fullPath = incomingModelFilePath;
-        if ((!DataManager.IsLiveSim) && (fullPath.StartsWith(".")))
-        {
-            fullPath = Path.GetFullPath(fullPath, Path.GetDirectoryName(DataManager.FilePath));
-        }
+        string fullPath = ResolveAssetPath(incomingModelFilePath);
 
         if (!File.Exists(fullPath))
         {

@@ -1,0 +1,149 @@
+# Vizard pre-release checks for macOS
+
+Run this suite against a built macOS player before distributing a candidate.
+It complements the [Unity Play Mode tests](../../README.md#running-vizard-tests).
+The tests use local recordings, GPU rendering and optional live Basilisk scenarios.
+
+## Run the suite
+
+From the repository root, set `suite` to the **unpacked directory** containing
+`postProcessingTest1.bin`. For a Finder alias, use **Show Original** to get the
+real path. Set `editor` to your Unity installation. Keep paths with spaces quoted.
+
+```sh
+suite="/path/to/PreReleaseTestSuite"
+editor="/Applications/Unity/Hub/Editor/6000.0.74f1/Unity.app/Contents/MacOS/Unity"
+results="$(mktemp -d /private/tmp/vizard-acceptance.XXXXXXXX)"
+../basilisk/.venv/bin/python -B Tests/Acceptance/run.py \
+    --suite "$suite" --output "$results/run" --unity "$editor" --scenes --opnav
+```
+
+Use a new output directory for each run. The runner prints its location and returns a
+nonzero status for any findings. Read `Summary.md` before interpreting the exit status.
+
+| Option | Behavior |
+| --- | --- |
+| `--suite` | Required. Unpacked external recordings, associated models, textures and reference images. |
+| `--output` | Required. New directory outside both checkouts, the app, the suite and Vizard's profile. |
+| `--app` | Defaults to `../vizardBuilds/Vizard.app` relative to the Vizard checkout. |
+| `--basilisk` | Defaults to the sibling `../basilisk` checkout. Use its Python environment. |
+| `--scenes` | Build a temporary test player and drive 17 scenes, including four reference captures. |
+| `--unity` | Full path to the Editor executable, e.g. `/Applications/Unity/Hub/Editor/6000.0.74f1/Unity.app/Contents/MacOS/Unity`. Defaults to the project's version in Unity Hub. |
+| `--opnav` | Run all nine live Basilisk OpNav scenarios serially on local TCP port 5556. |
+
+Omit `--scenes` and `--opnav` for the recording scan, profile startups, playback
+checks and scheduled Earth image only. No Unity Editor is needed for those checks.
+
+### Inputs
+
+- Use a Mac with Metal and a local, non-VR Mono build of Vizard. Install the HD
+  materials and the model catalogs used by the suite, including the asteroid,
+  EMM and MAX assets. Each player gets a private home and copies of installed
+  catalogs and bundles. The fresh-profile case starts without them. The existing
+  profile case runs only if `VizardPersistentSettings.bin` is present, using a copy.
+- Use Python 3.10 or newer with NumPy, Pillow and the protobuf runtime supported by
+  your Basilisk build. The runner uses the generated `src/utilities/vizProtobuffer/vizMessage_pb2.py`.
+  Build Basilisk with `vizInterface` enabled. Live tests additionally require
+  `opNav`, the Basilisk test dependencies and the version of `test_bskTestOpNav.py`
+  that validates live camera exposures. Use normal Python assertions. The live
+  process reuses the Basilisk support data cache and may fetch missing kernels.
+- Keep the relative paths in [recordings.txt](recordings.txt) and the directories
+  `testRelPath`, `TestImages_postProcessingTest1` and
+  `TestImages_twoInstCams_DepthRenderRateOn2nd10ns`. The scanner includes additional
+  unpacked `.bin` files. It reports any missing required file. ZIP archives are ignored.
+  The external suite, commercial assets and generated output are excluded from this repository.
+- For `--scenes`, use a licensed Unity Editor matching the project's major and
+  minor version, Git LFS assets and several GB of free space. Build the candidate
+  from the same project revision. The diagnostic build checks the version string
+  and locked package versions. Record the actual build commit separately if the
+  checkout has moved. The runner also expects these local Basilisk recordings.
+
+```text
+examples/_VizFiles/scenarioBasicOrbit_UnityViz.bin
+examples/_VizFiles/scenarioAsteroidArrival_UnityViz.bin
+examples/mujoco/_VizFiles/scenarioAsteroidLanding_UnityViz.bin
+```
+
+The full Bennu recording in Basilisk and the older Ryugu recording in the suite
+share a filename. Keep both in their original directories.
+
+## Interpreting results
+
+| Exit after a completed run | Meaning |
+| --- | --- |
+| 0 | All requested checks passed. |
+| 1 | A check failed, timed out or could not run. See `failures.log`. |
+| 2 | At least one check needs review and no check failed. |
+
+A usage error can also exit with 2. A completed run writes `Summary.md` and
+`results.json`, including the checkout revisions, app assembly digest and enabled
+stages. `results.csv` is updated after every check. Each stage counts its own
+checks. A truncated recording can appear in both the scan and playback findings.
+The live stage counts as one check and lists individual scenarios in `live/opnav.log`.
+Inspect the individual logs and PNGs in the results directory. They may contain
+local paths and scenario data.
+
+### What is covered
+
+- **Recording and playback.** Decode every length-delimited message and check
+  for a timestamp. Launch the supplied app in batch mode for each recording.
+  Check Metal and file acknowledgement, observe the next three seconds and
+  report selected diagnostics. Check the camera IDs, unique timestamps and
+  schedule divisibility in the two render-rate recordings. Their sampled times
+  are multiples of both periods, so they cannot demonstrate the rate ratio.
+  Startup success alone says nothing about later playback.
+- **Scheduled Earth capture.** In a temporary copy of `postProcessingTest1.bin`,
+  set the recording interval to 85.4 s. Compare the app's first scheduled image
+  against the original reference. The scene states and timestamps are preserved.
+- **Diagnostic scenes.** While the installed player checks run, Unity builds a
+  disposable copy containing [AcceptanceProbe.cs](AcceptanceProbe.cs) and the
+  depth-test scene. The editor settings and dependency pins apply to that copy
+  only. If the optional native file browser prefab is installed, the copy enables
+  the browser. The probe exercises controllers and reads Unity state. The driver
+  requires matching case completion, successful exit and a minimum assertion count.
+  Never distribute the diagnostic build.
+- **Image comparisons.** The probe waits for the Earth HD material before taking
+  its explicit captures. These assess settled rendering. Rapid cold seeks remain
+  a separate test. Compare mean absolute RGB differences on a 0–255 scale and
+  decoded depth on a 0–1 scale. Initial review limits are 2.0 RGB levels and
+  0.001 normalized depth, based on the reference Mac. The runner also flags a flat
+  output for a nonflat reference and a color mismatch worse than an all-black
+  image. Inspect outliers on the same GPU with matching assets before accepting
+  any reference changes.
+- **Live OpNav.** Use Basilisk's own stop-time, camera ID, timestamp and PNG checks
+  against the supplied player. Two cameras at ten exposures in each of nine
+  scenarios give 180 images. This checks valid delivery and decoding. It does
+  not compare each navigation image with a reference.
+
+### Follow-up from the 2.4 checklist
+
+| Test group | Automated evidence | Still check manually |
+| --- | --- | --- |
+| Startup and file selection | Fresh and copied profile startup, reload and subset reopen | Native picker, cancel, keyboard focus and upgrade from an actual older profile |
+| Cameras and trajectories | Earth target, chief changes, unnamed craft, landing targets, actual and osculating toggles, planet-to-spacecraft angle | Occlusion, relative path shape, dashed arcs, reflections, shadows, scale and smooth camera motion |
+| Ground tracks and markers | First craft's Earth–Moon transitions, track colors, arc lengths, rewind and marker hide flags | Other spacecraft, trajectory history colors, fading and visible near-side pixels |
+| Sensors, panels and maps | Sensor readings, HUD counts, label changes, hidden states, rejected map IDs, subset persistence | Panel controls, alert tray, labels and visual alignment on effectors |
+| Large files | Seek forward and back through 522,388 messages and switch files twice | Extended memory use, Saturn's rings and panel responsiveness |
+| Models and cameras | Import diagnostics, scheduled writes, pixel depth test and five image comparisons | Material appearance, cold loading, visible DirectComm and multi-client broadcast |
+
+Some historical inputs need review on macOS. Three backslash-path files may fail
+to import the relative teddy bear model. The two planet OBJ files refer to an
+external Itokawa model. The suite's asteroid arrival and deploying solar arrays
+files have incomplete final messages. Four reaction wheel mounts in
+`quadrupleMOIMST.bin` are invalid. Keep these findings visible. Supply repaired
+positive examples separately and preserve the original recordings.
+
+## Maintaining the checks
+
+Run the runner's unit tests independently, without Unity or the recordings.
+
+```sh
+../basilisk/.venv/bin/python -B -m unittest discover -s Tests/Acceptance -v
+```
+
+For a new required recording, add its path to the manifest. For a behavioral
+case, update the dispatch in `AcceptanceProbe.cs` and the matching entry in
+`scenes.py`. Verify the actual message numbers, the assertion count and a
+failure case. Go To is one-based and saved subset indices are zero-based.
+Keep the probe outside `VizardUnityProject/Assets` so production players never
+include the test driver.

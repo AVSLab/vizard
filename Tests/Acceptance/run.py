@@ -1,0 +1,105 @@
+# Copyright (c) 2026 Autonomous Vehicle Systems Lab, University of Colorado at Boulder
+# SPDX-License-Identifier: ISC
+"""Run macOS Vizard pre-release checks. See README.md for external test data."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+from pathlib import Path
+import plistlib
+import subprocess
+import sys
+import tempfile
+
+import build
+import images
+import opnav
+import player
+import recordings
+from report import Report
+import scenes
+
+
+def arguments():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--suite", required=True, type=Path, help="Unpacked PreReleaseTestSuite directory")
+    parser.add_argument("--output", required=True, type=Path, help="New results directory outside the inputs")
+    parser.add_argument("--app", type=Path, default=build.REPO.parent / "vizardBuilds/Vizard.app")
+    parser.add_argument("--basilisk", type=Path, default=build.REPO.parent / "basilisk")
+    parser.add_argument("--scenes", action="store_true", help="Build and run the 17 diagnostic cases")
+    parser.add_argument("--unity", type=Path, default=build.default_editor(), help="Unity Editor executable")
+    parser.add_argument("--opnav", action="store_true", help="Use local port 5556 for nine live scenarios")
+    args = parser.parse_args()
+    for name, path in vars(args).items():
+        if isinstance(path, Path):
+            setattr(args, name, path.expanduser().resolve())
+    if sys.platform != "darwin":
+        parser.error("The player checks currently require macOS")
+    if not args.suite.is_dir():
+        parser.error("Supply the actual directory behind any Finder alias")
+    if not (args.app / "Contents/MacOS/Vizard").is_file():
+        parser.error("Supply a macOS Vizard.app with --app")
+    inputs = (build.REPO, args.app, args.basilisk, args.suite, player.USER_DATA)
+    if args.output.exists() or any(args.output.is_relative_to(p) for p in inputs):
+        parser.error("Supply a new results directory outside the application, checkouts, profile and suite")
+    return args
+
+
+def revision(path):
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=path, text=True).strip()
+
+
+def main():
+    args = arguments()
+    info = plistlib.loads((args.app / "Contents/Info.plist").read_bytes())
+    version = info["CFBundleShortVersionString"]
+    assembly = args.app / "Contents/Resources/Data/Managed/Assembly-CSharp.dll"
+    metadata = {
+        "candidate": f"Vizard {version} at {args.app}",
+        "assembly_sha256": hashlib.sha256(assembly.read_bytes()).hexdigest(),
+        "source": revision(build.REPO),
+        "basilisk": revision(args.basilisk),
+        "suite": str(args.suite),
+        "opnav": args.opnav,
+        "scenes": args.scenes,
+    }
+    message_type = recordings.schema(args.basilisk)
+    args.output.mkdir(parents=True)
+    report = Report(args.output)
+    if args.scenes:
+        metadata["editor"] = str(args.unity)
+        # Only the disposable build overlaps the installed-player tests. Run players
+        # serially so that captures and the shared OpNav port do not compete.
+        with tempfile.TemporaryDirectory(prefix="vizard-diagnostic-", dir="/private/tmp") as work:
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(
+                    build.build, Path(work), args.unity, args.output / "unity.log", version
+                )
+                check_release(args, report, message_type)
+                app = report.check("Unity", "Diagnostic build", future.result)
+            if app:
+                scenes.run(report, app, args.suite, args.basilisk)
+    else:
+        check_release(args, report, message_type)
+    return report.finish(metadata)
+
+
+def check_release(args, report, message_type):
+    paths = recordings.inventory(args.suite)
+    for name in paths:
+        report.check("Recording", name, recordings.scan, args.suite / name, message_type)
+
+    report.check("Profile", "fresh", player.startup, args.app, args.output / "fresh", None, "fresh")
+    if (player.USER_DATA / player.SETTINGS).is_file():
+        report.check("Profile", "existing", player.startup, args.app, args.output / "existing", None, "existing")
+    for name in paths:
+        folder = args.output / "playback" / name
+        report.check("Playback", name, player.startup, args.app, folder, args.suite / name)
+    report.check("Scheduled", "Earth at 85.4 s", images.scheduled_capture, args.app,
+                 args.suite, args.output / "scheduled", message_type)
+    if args.opnav:
+        report.check("Live", "Basilisk OpNav", opnav.run, args.app, args.basilisk, args.output / "live")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,65 @@
+# Copyright (c) 2026 Autonomous Vehicle Systems Lab, University of Colorado at Boulder
+# SPDX-License-Identifier: ISC
+"""Validate length-delimited VizMessage recordings without loading the whole file."""
+
+import mmap
+from pathlib import Path
+import sys
+
+from google.protobuf.internal.decoder import _DecodeVarint32
+from google.protobuf.internal.encoder import _VarintBytes
+
+from report import Review
+
+
+def schema(basilisk):
+    folder = basilisk / "src/utilities/vizProtobuffer"
+    if not (folder / "vizMessage_pb2.py").is_file():
+        raise FileNotFoundError(f"Build Basilisk with vizInterface enabled. Missing schema in {folder}")
+    sys.path.insert(0, str(folder))
+    from vizMessage_pb2 import VizMessage
+    return VizMessage
+
+
+def inventory(suite):
+    """Include new recordings and report missing manifest entries explicitly."""
+    expected = Path(__file__).with_name("recordings.txt").read_text().splitlines()
+    found = {p.relative_to(suite).as_posix() for p in suite.rglob("*.bin") if p.is_file()}
+    return sorted(found.union(expected))
+
+
+def frames(path, message_type):
+    size = path.stat().st_size
+    if not size:
+        raise ValueError("Empty recording")
+    with path.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        pos = count = 0
+        while pos < size:
+            length, start = _DecodeVarint32(data, pos)
+            end = start + length
+            if end > size:
+                raise Review(f"After {count} messages, final payload has {size - start} of {length} bytes")
+            message = message_type.FromString(data[start:end])
+            if not message.HasField("currentTime"):
+                raise ValueError(f"Message {count + 1} has no timestamp")
+            yield message
+            pos = end
+            count += 1
+
+
+def scan(path, message_type):
+    count = 0
+    for message in frames(path, message_type):
+        count += 1
+    return f"{count} messages, last time {message.currentTime.simTimeElapsed / 1e9:g} s"
+
+
+def schedule_earth(source, destination, message_type):
+    """Enable the 85.4 s exposure in a temporary copy, preserving the recorded states."""
+    with destination.open("xb") as stream:
+        for index, message in enumerate(frames(source, message_type)):
+            if not index or (message.cameras and message.cameras[0].updateCameraParameters):
+                message.cameras[0].renderRate = 85_400_000_000  # ns
+            payload = message.SerializeToString()
+            stream.write(_VarintBytes(len(payload)))
+            stream.write(payload)

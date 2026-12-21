@@ -1,0 +1,451 @@
+// Copyright (c) 2026 Autonomous Vehicle Systems Lab, University of Colorado at Boulder
+// SPDX-License-Identifier: ISC
+
+using System;
+using System.Collections;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using TMPro;
+using Object = UnityEngine.Object;
+using CameraState = MainCameraUtilities;
+using Settings = VizardGUISettings;
+using Messages = MessageList;
+
+/// <summary>
+/// Drives a standalone diagnostic player. The harness copies this file into a temporary
+/// project only. Case names match the external recordings listed in scenes.py.
+/// </summary>
+public sealed class AcceptanceProbe : MonoBehaviour
+{
+    static string dir;
+    int failed;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Attach()
+    {
+        dir = Environment.GetEnvironmentVariable("VIZARD_TEST_RESULTS");
+        if (String.IsNullOrEmpty(dir))
+            return;
+        var go = new GameObject("AcceptanceProbe");
+        DontDestroyOnLoad(go);
+        go.AddComponent<AcceptanceProbe>();
+    }
+
+    static T[] All<T>()
+        where T : Object => Object.FindObjectsByType<T>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+
+    static T Read<T>(object obj, string name)
+    {
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
+        var field = obj.GetType().GetField(name, flags);
+        if (field == null)
+            throw new MissingFieldException(obj.GetType().Name, name);
+        return (T)field.GetValue(obj);
+    }
+
+    void Check(bool ok, string what)
+    {
+        Debug.Log("ACCEPT " + (ok ? "PASS " : "FAIL ") + what);
+        if (!ok)
+            failed++;
+    }
+
+    IEnumerator Wait(float seconds = .18f)
+    {
+        yield return new WaitForSecondsRealtime(seconds);
+        yield return null;
+        yield return new WaitForEndOfFrame();
+    }
+
+    void Shot(string key)
+    {
+        var cam = CameraState.MainCamera;
+        if (!cam)
+            throw new InvalidOperationException("No main camera for " + key);
+        var rt = RenderTexture.GetTemporary(1280, 800, 24);
+        var old = cam.targetTexture;
+        var prev = RenderTexture.active;
+        var img = new Texture2D(rt.width, rt.height, TextureFormat.RGB24, false);
+        try
+        {
+            cam.targetTexture = rt;
+            cam.Render();
+            RenderTexture.active = rt;
+            img.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+            img.Apply();
+            File.WriteAllBytes(Path.Combine(dir, key + ".png"), img.EncodeToPNG());
+        }
+        finally
+        {
+            cam.targetTexture = old;
+            RenderTexture.active = prev;
+            RenderTexture.ReleaseTemporary(rt);
+            Destroy(img);
+        }
+    }
+
+    // Go To uses one-based message numbers. Each telemetry ID in the large file
+    // spans four samples, starting at 0.2 s with 50 ms between samples.
+    IEnumerator Seek(int n)
+    {
+        Settings.PlaybackManager.GoToMessage(n.ToString());
+        float deadline = Time.realtimeSinceStartup + 10f;
+        while ((Messages.DesiredNextIndex != -1 || Messages.CurrentIndex != n - 1) &&
+               Time.realtimeSinceStartup < deadline)
+            yield return null;
+        yield return Wait();
+        var sample = Messages.CurrentMessage.CurrentTime;
+        bool large = Path.GetFileNameWithoutExtension(DataManager.FilePath) == "quadrupleMOIMST";
+        bool expected = large ? sample.FrameNumber == ((n + 3) / 4) &&
+                                    sample.SimTimeElapsed == 200000000.0 + 50000000.0 * (n - 1)
+                              : sample.FrameNumber == n;
+        Check(Messages.CurrentIndex == n - 1 && Messages.DesiredNextIndex == -1 && expected,
+              "seek " + n + " selected " + (Messages.CurrentIndex + 1) + " telemetry " + sample.FrameNumber +
+                  " time ns " + sample.SimTimeElapsed);
+    }
+
+    IEnumerator Ready()
+    {
+        float deadline = Time.realtimeSinceStartup + 30f;
+        while (!DataManager.FirstMessageDisplayed || !Settings.AssetLoadingComplete || !Settings.PlaybackManager)
+        {
+            if (Time.realtimeSinceStartup >= deadline)
+                throw new TimeoutException("Timed out waiting for first frame and assets");
+            yield return null;
+        }
+        Check(Messages.TimestepsTotal > 0, "first frame and asset loading");
+        if (Path.GetFileNameWithoutExtension(DataManager.FilePath) == "playbackPausedRealTime2xb")
+            Check(Messages.PlaybackPaused, "recording starts paused");
+        if (!Messages.PlaybackPaused)
+            Settings.PlaybackManager.TogglePlaybackPause();
+        yield return Wait(.4f);
+    }
+
+    IEnumerator Reload(string path)
+    {
+        DataManager.FilePath = path;
+        DataManager.LoadFile();
+        yield return null;
+        yield return Ready();
+        Check(Messages.TimestepsTotal > 0 && DataManager.FilePath == path,
+              "reload " + Path.GetFileName(path) + " messages " + Messages.TimestepsTotal);
+    }
+
+    void Map(bool hidden, string label)
+    {
+        var q = All<QuadMapMethods>().Single(x => Read<int>(x, "quadMapID") == 99);
+        var txt = Read<GameObject>(q, "myLabel").GetComponent<TextMeshProUGUI>().text;
+        var h = Read<bool>(q, "hidden");
+        Check(h == hidden && txt == label, "map 99 hidden=" + h + " label=" + txt);
+    }
+
+    IEnumerator Maps()
+    {
+        foreach (int n in new[] { 401, 601, 801, 901, 951, 1101, 401, 601, 801, 1101, 650 })
+        {
+            yield return Seek(n);
+            Map(n >= 601 && n < 801, n >= 1101 ? "The label returns!" : n >= 901 ? "" : "Made you look!");
+            if (n >= 951)
+                Check(!All<QuadMapMethods>().Any(x => new[] { 55, 56 }.Contains(Read<int>(x, "quadMapID"))),
+                      "no rejected maps");
+        }
+        string subset =
+            Messages.SaveMessageSubset("ReleaseSubset" + Guid.NewGuid().ToString("N") + ".bin", 650, 850);
+        yield return Reload(subset);
+        Check(Messages.TimestepsTotal == 201, "subset has 201 samples");
+        Settings.PlaybackManager.GoToMessage("1");
+        yield return Wait();
+        Map(true, "Made you look!");
+        Settings.PlaybackManager.GoToMessage("151");
+        yield return Wait();
+        Check(Messages.CurrentIndex == 150, "subset seek 151");
+        Map(false, "Made you look!");
+    }
+
+    IEnumerator Stations(int count)
+    {
+        foreach (int n in new[] { 100, 101, 199, 200, 101, 100, 200 })
+        {
+            yield return Seek(n);
+            var xs = All<DrawLocationMarker>();
+            int off = xs.Count(x => Read<bool>(x, "hidden"));
+            Check(xs.Length == count && off == ((n >= 101 && n <= 199) ? count : 0),
+                  "hidden " + off + " of " + xs.Length);
+        }
+    }
+
+    IEnumerator Sensors()
+    {
+        var parent = new GameObject("SensorPanelProbe", typeof(RectTransform));
+        var panel = Instantiate(Resources.Load<CSSGroupPanelData>("Prefabs/SpacecraftPanels/CSSGroupPanel"),
+                                parent.transform);
+        panel.BuildSubpanel(1, new System.Collections.Generic.List<int> { 0, 1 });
+        var labels = panel.GetComponentsInChildren<HoveringLabel>(true);
+        foreach (int n in new[] { 1, 500, 1200, 500, 1 })
+        {
+            yield return Seek(n);
+            var actual = Messages.CurrentMessage.Spacecraft[1].CSS;
+            Check(labels.Length == 2 &&
+                      Enumerable.Range(0, 2).All(i => labels[i].labelText.text ==
+                                                      actual[i].CurrentMsmt.ToString("#.000")),
+                  "panel1 " + String.Join(" ", labels.Select(z => z.labelText.text)));
+        }
+        Check(All<ThrusterHUDMethods>().Length == 6 && All<ReactionWheelHUDMethods>().Length == 3 &&
+                  All<CSSHUDMethods>().Length == 4,
+              "six thrusters, three wheels, four sun sensors");
+        Destroy(parent);
+    }
+
+    IEnumerator Tracks()
+    {
+        var menu = All<ViewMenuMethods>().First();
+        for (var node = menu.transform; node != null; node = node.parent)
+            if (!node.gameObject.activeSelf)
+                node.gameObject.SetActive(true);
+        yield return Wait();
+        Check(menu.isActiveAndEnabled, "view menu started");
+        menu.truePathGroundTracksToggle.isOn = true;
+        menu.oscGroundTracksToggle.isOn = true;
+        var line = All<GroundTrackOsculating>().First(x => Read<int>(x, "spacecraftIndex") == 0);
+        var path = All<GroundTrackTruePath>().First(x => Read<int>(x, "scIndex") == 0);
+        var lr = line.GetComponent<LineRenderer>();
+
+        foreach (int start in new[] { -180, -90, -180 })
+        {
+            var r = PersistentUserSettings.persistentSettingsFromLastSave.OsculatingGroundTrackRange;
+            r.Clear();
+            r.Add(start);
+            r.Add(start == -180 ? 180 : -30);
+            line.UpdateOrbitLineSegmentCountAndGroundTrackRange();
+            yield return Seek(300);
+            int len = lr.positionCount;
+
+            Check(lr.enabled && len == (start == -180 ? 181 : 31), "arc " + start + " vertices " + len);
+        }
+        foreach (int n in new[] { 300, 301, 700, 701, 700, 300 })
+        {
+            yield return Seek(n);
+            int b = Read<int>(path, "bodyIndex");
+            string body = b < 0 ? "uninitialized" : Messages.CurrentMessage.CelestialBodies[b].BodyName;
+            Check(Settings.TruePathGroundTrackOn && Settings.OsculatingGroundTrackOn,
+                  "both track types enabled");
+            var expected = n < 301   ? new Color32(255, 0, 0, 60)
+                           : n < 701 ? new Color32(0, 255, 0, 255)
+                                     : new Color32(255, 155, 0, 100);
+            Check(body == (n >= 301 && n <= 700 ? "moon" : "earth") && Read<int>(path, "markerIndex") == n - 1,
+                  "true track body " + body + " marker " + Read<int>(path, "markerIndex"));
+            Check(((Color32)lr.startColor).Equals(expected) && lr.positionCount > 1,
+                  "osculating track " + (Color32)lr.startColor);
+        }
+    }
+
+    IEnumerator Cameras(string file)
+    {
+        bool post = file == "postProcessingTest1";
+        // Explicit captures only. Automatic scheduling is checked separately in the release app.
+        foreach (var cam in All<InstrumentCameraMethods>())
+            if (!cam.isTestCamera)
+                typeof(InstrumentCameraMethods)
+                    .GetField("renderRate", BindingFlags.NonPublic | BindingFlags.Instance)
+                    .SetValue(cam, 0d);
+        foreach (int msg in (post ? new[] { 854, 1333 } : new[] { 12007 }))
+        {
+            yield return Seek(msg);
+            // File acknowledgement and first display can precede completion of HD loading.
+            float deadline = Time.realtimeSinceStartup + 15f;
+            while (!CelestialBodyStateUtilities.AtmosphereMaterialAvailable("earth") &&
+                   Time.realtimeSinceStartup < deadline)
+                yield return null;
+            if (!CelestialBodyStateUtilities.AtmosphereMaterialAvailable("earth"))
+                throw new TimeoutException("Earth HD material unavailable");
+            yield return Wait();
+            var cams =
+                All<InstrumentCameraMethods>().Where(x => !x.isTestCamera && x.isActiveAndEnabled).ToArray();
+            Check(cams.Length == (post ? 1 : 2), "instrument cameras " + cams.Length);
+            foreach (var cam in cams)
+            {
+                var bytes = cam.CaptureImageFromOutputTexture(false);
+                File.WriteAllBytes(Path.Combine(dir, Path.GetFileName(cam.name) + "-" + msg + ".png"), bytes);
+                Check(bytes.Length > 200 && bytes[0] == 137,
+                      "PNG " + cam.name + " at " + Messages.CurrentMessage.CurrentTime.SimTimeElapsed + " ns");
+            }
+        }
+    }
+
+    IEnumerator Playback()
+    {
+        Check(Read<bool>(Settings.PlaybackManager, "runInRealTimeMode") &&
+                  Read<float>(Settings.PlaybackManager, "playbackControlMultiplier") == 4,
+              "real time 4x");
+        Check(Messages.PlaybackPaused && Messages.CurrentIndex == 0, "paused at first message");
+        Settings.PlaybackManager.TogglePlaybackPause();
+        yield return Wait(3);
+        Settings.PlaybackManager.TogglePlaybackPause();
+        int index = Messages.CurrentIndex;
+        yield return Wait();
+        Check(index > 0 && Messages.CurrentIndex == index, "play and pause at " + (index + 1));
+        yield return Seek(1);
+    }
+
+    IEnumerator LargeFile()
+    {
+        Check(Messages.TimestepsTotal == 522388, "complete large recording");
+        foreach (var q in new[] { 470149, 52239, 470149, 1 })
+            yield return Seek(q);
+        var p = DataManager.FilePath;
+        yield return Reload(Path.Combine(Path.GetDirectoryName(p), "solarSystem_locationsX400.bin"));
+        Check(Messages.TimestepsTotal == 4379, "replacement recording");
+        yield return Reload(p);
+        Check(Messages.TimestepsTotal == 522388, "large recording restored");
+        yield return Seek(470149);
+    }
+
+    IEnumerator Chief()
+    {
+        int first = Settings.ChiefSpacecraftIndex;
+        foreach (int idx in new[] { (first + 1) % 3, first })
+        {
+            Settings.SetChiefToCamTgt = false;
+            Settings.RelativeTruePathChangeCount++;
+            SpacecraftStateUtilities.UpdateChiefSpacecraft(idx);
+            yield return Wait();
+            Check(Settings.ChiefSpacecraftIndex == idx && SpacecraftStateUtilities.SpacecraftList.Count == 3,
+                  "chief " + idx);
+            Shot("chief-" + idx);
+        }
+    }
+
+    IEnumerator Landing()
+    {
+        var targets = SpacecraftStateUtilities.SpacecraftList.ToArray();
+        Check(targets.Length == 8 && targets.Any(t => t.name == "hub") &&
+                  targets.Any(t => t.name == "asteroid"),
+              "landing scene targets");
+        foreach (var obj in targets)
+        {
+            All<MainCameraViewManager>().First().SetupChangeOfMainCameraTarget(obj);
+            yield return Wait(.7f);
+            Check(CameraState.CameraTarget == obj, "camera target " + obj.name);
+            Shot("target-" + obj.GetComponent<SpacecraftController>().spacecraftIndex);
+        }
+    }
+
+    IEnumerator Asteroid()
+    {
+        var view = All<ViewMenuMethods>().First();
+        for (var node = view.transform; node != null; node = node.parent)
+            if (!node.gameObject.activeSelf)
+                node.gameObject.SetActive(true);
+        yield return Wait();
+        Check(view.isActiveAndEnabled, "view menu started");
+        yield return Seek(748); // 14,960 s in both asteroid recordings
+        view.truePathLinesToggle.isOn = false;
+        view.orbitLinesToggle.isOn = true;
+        yield return Wait();
+        Check(Settings.OsculatingOrbitLinesVisible && !Settings.TruePathLinesVisible, "osculating only");
+        Shot("osculating");
+        view.orbitLinesToggle.isOn = false;
+        view.truePathLinesToggle.isOn = true;
+        yield return Wait();
+        Check(!Settings.OsculatingOrbitLinesVisible && Settings.TruePathLinesVisible, "actual only");
+        Shot("actual");
+        var manager = All<MainCameraViewManager>().First();
+        var target = CameraState.CameraTarget;
+        if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
+        {
+            manager.triggerZoomTransitionToLocalView = true;
+            yield return Wait(.6f);
+        }
+        Check(!CelestialBodyStateUtilities.ViewIsSpacecraftLocal && CelestialBodyStateUtilities.ViewIsLocal,
+              "planet view");
+        var rotation = CameraState.MainCamera.transform.rotation;
+        Shot("planet");
+        manager.SetupChangeOfMainCameraTarget(target);
+        yield return Wait(.75f);
+        var change = Quaternion.Angle(rotation, CameraState.MainCamera.transform.rotation);
+        Check(CameraState.CameraTarget == target && CelestialBodyStateUtilities.ViewIsSpacecraftLocal &&
+                  change < 2,
+              "return to spacecraft rotation delta (degrees) " + change);
+        Shot("restored");
+    }
+
+    IEnumerator DepthTest()
+    {
+        SceneManager.LoadScene("ScriptsAndDepthMapTestScene");
+        yield return Wait(.7f);
+        var test = All<DepthShaderCalculator>().First();
+        test.runTestButton.onClick.Invoke();
+        yield return Wait(.6f);
+        Check(!test.testCamera.takeTestImage, "depth button consumed");
+    }
+
+    IEnumerator Start()
+    {
+        yield return Ready();
+        var file = Path.GetFileNameWithoutExtension(DataManager.FilePath);
+        Debug.Log("ACCEPT INFO " + file + " messages=" + Messages.TimestepsTotal +
+                  " target=" + CameraState.CameraTargetName);
+        Shot("initial");
+        switch (file)
+        {
+            case "playbackPausedRealTime2xb":
+                yield return Playback();
+                break;
+            case "quadMapTest":
+                yield return Maps();
+                break;
+            case "forceLocMarkersHiding":
+                yield return Stations(100);
+                break;
+            case "fullLocFadingAndHiding":
+                yield return Stations(200);
+                break;
+            case "multiSCwEffThRw_TxGsGst2":
+                yield return Sensors();
+                break;
+            case "groundTracksWithBodySetColorChange":
+                yield return Tracks();
+                break;
+            case "quadrupleMOIMST":
+                yield return LargeFile();
+                break;
+            case "postProcessingTest1":
+            case "twoInstCams_DepthRenderRateOn2nd10ns":
+                yield return Cameras(file);
+                break;
+            case "scWithoutNames":
+                var names = SpacecraftStateUtilities.SpacecraftList.Select(x => x.name).ToArray();
+                Check(names.OrderBy(x => x).SequenceEqual(new[] { "SC0", "SC1", "SC2" }),
+                      "unnamed spacecraft " + String.Join(",", names));
+                break;
+            case "cubesatRelOrbit":
+                yield return Chief();
+                break;
+            case "earthCamTgtHaloOrbit":
+                Check(string.Equals(CameraState.CameraTargetName, "earth", StringComparison.OrdinalIgnoreCase),
+                      "Earth camera target");
+                break;
+            case "relativePathTest4":
+                Check(CameraState.InstrumentCameras.Count == 2,
+                      "two imported cameras " + CameraState.InstrumentCameras.Count);
+                break;
+            case "scenarioAsteroidLanding_UnityViz":
+                yield return Landing();
+                break;
+            case "scenarioAsteroidArrival_UnityViz":
+            case "asteroidArrival_originInAsteroid":
+                yield return Asteroid();
+                break;
+            case "scenarioBasicOrbit_UnityViz":
+                yield return DepthTest();
+                break;
+            default:
+                throw new InvalidOperationException("No acceptance case for " + file);
+        }
+        Debug.Log("ACCEPT COMPLETE " + file + " " + failed);
+        Application.Quit(failed == 0 ? 0 : 1);
+    }
+}

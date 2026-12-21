@@ -1,0 +1,141 @@
+# Copyright (c) 2026 Autonomous Vehicle Systems Lab, University of Colorado at Boulder
+# SPDX-License-Identifier: ISC
+"""Unit tests for the runner. No recordings, Unity installation or running player required."""
+
+from contextlib import redirect_stdout
+from io import StringIO
+import json
+from pathlib import Path
+import re
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+import numpy as np
+
+import images
+import player
+import recordings
+from report import Report, Review
+import scenes
+
+
+class RecordingTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.file = self.root / "sample.bin"
+
+    def test_manifest_keeps_missing_files_and_distinct_relative_names(self):
+        self.file.touch()
+        (self.root / "nested").mkdir()
+        (self.root / "nested/sample.bin").touch()
+        names = recordings.inventory(self.root)
+        self.assertIn("quadrupleMOIMST.bin", names)
+        self.assertIn("sample.bin", names)
+        self.assertIn("nested/sample.bin", names)
+
+    def test_incomplete_final_payload_keeps_complete_count(self):
+        self.file.write_bytes(b"\x01a\x03bc")
+        with self.assertRaisesRegex(Review, "After 1 messages.*2 of 3"):
+            list(recordings.frames(self.file, Mock()))
+
+    def test_empty_and_untimed_inputs_fail(self):
+        self.file.touch()
+        with self.assertRaisesRegex(ValueError, "Empty"):
+            recordings.scan(self.file, Mock())
+        self.file.write_bytes(b"\x01a")
+        schema = Mock()
+        schema.FromString.return_value.HasField.return_value = False
+        with self.assertRaisesRegex(ValueError, "no timestamp"):
+            recordings.scan(self.file, schema)
+
+
+class PlayerTests(unittest.TestCase):
+    def test_caught_parse_diagnostic_cannot_mask_player_exception(self):
+        line = "Parsing failed on message 2118 in file with exception:"
+        self.assertEqual(player.diagnostics(line), [line])
+        with self.assertRaisesRegex(RuntimeError, "NullReference"):
+            player.diagnostics(line + "\nNullReferenceException: missing target")
+
+    def test_missing_assets_and_invalid_wheels_are_flagged(self):
+        text = "model.obj asset load failed.\nSkipping reaction wheel 0 on inertial"
+        self.assertEqual(player.diagnostics(text), text.splitlines())
+
+    def test_scheduled_writes_require_the_right_cameras_and_times(self):
+        case = "renderRateOnTwoCams1000_and_5000ns"
+        a = "Took screenshot to: /tmp/InstrumentCamera1_1024x1024_1000.png\n"
+        b = "Took screenshot to: /tmp/InstrumentCamera2_1024x1024_5000.png\n"
+        self.assertEqual(player.check_schedule(case, a + b), 2)
+        for text in ("", a, a + a + b, a + b.replace("_5000", "_2000")):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                player.check_schedule(case, text)
+
+    def test_process_exit_is_not_a_successful_start(self):
+        process = Mock()
+        process.poll.return_value = 0
+        with patch.object(player, "launch") as launch:
+            launch.return_value.__enter__.return_value = (process, None, None)
+            with self.assertRaisesRegex(RuntimeError, "exited early"):
+                player.startup(None, None)
+
+
+class SceneTests(unittest.TestCase):
+    def test_dispatch_and_fixture_inventory(self):
+        source = Path(__file__).with_name("AcceptanceProbe.cs").read_text()
+        names = set(re.findall(r'case "([^"]+)":', source))
+        self.assertEqual(names, scenes.SUITE.keys() | scenes.EXAMPLES.keys())
+        manifest = Path(__file__).with_name("recordings.txt").read_text().splitlines()
+        self.assertTrue(all(name + ".bin" in manifest for name in scenes.SUITE))
+
+    def test_false_success_markers_cannot_pass(self):
+        text = "ACCEPT PASS initial\nACCEPT COMPLETE sample 0\n"
+        self.assertEqual(scenes.verify("sample", text, 0, 1), "1 assertions")
+        for invalid, status, minimum in [
+            ("", 0, 1), (text, None, 1), (text, 1, 1), (text, 0, 2),
+            (text.replace("sample", "different"), 0, 1), (text * 2, 0, 1),
+            (text + "ACCEPT FAIL wrong body\n", 0, 1),
+            (text + "IndexOutOfRangeException: missing sample\n", 0, 1),
+        ]:
+            with self.subTest(text=invalid, status=status), self.assertRaises(RuntimeError):
+                scenes.verify("sample", invalid, status, minimum)
+
+    def test_depth_requires_actual_pixel_result(self):
+        case = "scenarioBasicOrbit_UnityViz"
+        text = f"ACCEPT PASS button consumed\nACCEPT COMPLETE {case} 0\n"
+        with self.assertRaisesRegex(RuntimeError, "pixel"):
+            scenes.verify(case, text, 0, 1)
+
+    def test_depth_uses_decoded_values_at_byte_carry(self):
+        a = np.array([[[0., 254., 0.]]])
+        b = np.array([[[1., 0., 0.]]])
+        self.assertGreater(images.difference(a, b), 80)
+        self.assertAlmostEqual(images.difference(a, b, depth=True), 1 / 255**2)
+
+    def test_blank_capture_requires_review_even_for_dark_reference(self):
+        reference = np.zeros((8, 8, 3))
+        reference[0, 0] = 1
+        with patch.object(images, "pixels", side_effect=[reference, np.zeros_like(reference)]):
+            with self.assertRaises(Review):
+                images.compare(Path("."), images.POST, 1, 1333, None)
+
+
+class ReportTests(unittest.TestCase):
+    def test_failure_takes_precedence_and_remaining_checks_still_run(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()):
+            report = Report(Path(tmp))
+            meta = {"candidate": "unit test"}
+            report.check("test", "ok", lambda: "started")
+            self.assertEqual(report.finish(meta), 0)
+            report.check("test", "warning", Mock(side_effect=Review("missing model")))
+            self.assertEqual(report.finish(meta), 2)
+            report.check("test", "failure", Mock(side_effect=TimeoutError("timeout")))
+            report.check("test", "next", lambda: "completed")
+            self.assertEqual(report.finish(meta), 1)
+            data = json.loads((Path(tmp) / "results.json").read_text())
+            self.assertEqual(data["counts"], {"PASS": 2, "REVIEW": 1, "FAIL": 1})
+
+
+if __name__ == "__main__":
+    unittest.main()

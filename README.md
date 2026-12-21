@@ -94,6 +94,10 @@ Unity -batchmode -projectPath "$PWD/VizardUnityProject" -runTests -testPlatform 
 To run one suite, add a filter such as `-testFilter TestTruePathTrajectory`.
 For the separate manual depth check, open `ScriptsAndDepthMapTestScene`, press Play, and click **Run Depth Map Test**.
 
+For macOS release candidates, see the [automated acceptance tests](Tests/Acceptance/README.md).
+They run the standalone player against the external PreReleaseTestSuite recordings and
+can also check live Basilisk OpNav and scene behavior in an isolated diagnostic build.
+
 Building a Vizard Application with the Unity Editor
 ---------------------------------
 1. In the Unity Editor, open the Build panel (File>Build Profiles)

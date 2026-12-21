@@ -165,7 +165,8 @@ def station_links(app, suite, basilisk, folder):
     source = next(recordings.frames(suite / "fullLocFadingAndHiding.bin", message))
 
     def samples():
-        for n, altitude in enumerate((400000, 600000, 500000, 500000, 400000, 400000, 400000, 400000), 1):  # m
+        altitudes = (400000, 600000, 500000, 500000, 400000, 400000, 400000, 400000, 400000)  # m
+        for n, altitude in enumerate(altitudes, 1):
             msg = live.scene(message, 0)
             msg.ClearField("cameras")
             msg.currentTime.frameNumber = n
@@ -180,7 +181,9 @@ def station_links(app, suite, basilisk, folder):
             receiver, other = msg.spacecraft
             receiver.position[:] = [radius + altitude, 0, 0]
             receiver.rotation[1] = 1 if n == 4 else 0  # half-turn about Y
-            other.position[:] = [radius + (399950 if n == 8 else 200000), 0 if n in (5, 8) else 800000, 0]  # m
+            # At 5 the 4 m cube blocks Chaser. At 9 it clears the same link by 3 m.
+            lateral = {5: 0, 8: 0, 9: 5}.get(n, 800000)  # m
+            other.position[:] = [radius + (399950 if n == 8 else 200000), lateral, 0]  # m
             for craft in msg.spacecraft:
                 craft.velocity[1] = 7600  # m/s
             if n == 1:
@@ -193,7 +196,7 @@ def station_links(app, suite, basilisk, folder):
     with tempfile.TemporaryDirectory() as temp:
         recording = Path(temp) / "links.bin"
         recordings.write_frames(recording, samples())
-        return run_scene(app, recording, folder, 63)
+        return run_scene(app, recording, folder, 80)
 
 
 def sparse_tracks(app, suite, basilisk, folder):

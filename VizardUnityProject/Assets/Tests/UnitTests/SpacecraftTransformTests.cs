@@ -2002,6 +2002,107 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         });
     }
 
+    [TestCase(0, false, 0, TestName = "ProjectedStationFindsTheNearerVehicleOutsideTheDisplayedCone")]
+    [TestCase(0, true, 0, TestName = "ProjectedStationRechecksAnIncorrectTriggerCandidate")]
+    [TestCase(5, false, 0, TestName = "ProjectedStationSeesBothVehiclesWhenTheBlockerMovesClear")]
+    [TestCase(0, false, 30, TestName = "ProjectedStationKeepsTheRotatedAntennaInRange")]
+    public void ProjectedStationLinks(double lateral, bool nearInTrigger, int offset)
+    {
+        WithStation((site, full) =>
+        {
+            // Keep the real camera and projection code. At this range the display
+            // places a 200 km receiver beyond the surface of the scaled planet.
+            planet.planetRadius = 6600000; // [m]
+            planet.gameObject.SetActive(true);
+            planet.UpdateCelestialBody();
+            panel.gameObject.SetActive(false);
+            var state = MessageList.CurrentMessage.Spacecraft[1];
+            state.Position[0] = TargetX - 200000; // [m]
+            state.Position[1] = lateral; // [m]
+            state.Position[2] = 0;
+            state.Rotation[0] = state.Rotation[2] = 0;
+            state.Rotation[1] = offset == 0 ? 0 : 1; // half-turn about Y
+            if (!deputy.spacecraftModel.TryGetComponent<ModelBounds>(out var bounds))
+                bounds = deputy.spacecraftModel.AddComponent<ModelBounds>();
+            bounds.unitModelExtents = Vector3.one * 2; // [m]
+            foreach (var craft in new[] { target, deputy })
+            {
+                craft.gameObject.SetActive(true);
+                craft.UpdateSpacecraftPose();
+                var antenna = craft.antennaCollider;
+                antenna.transform.localPosition = craft == deputy ? Vector3.back * offset : Vector3.zero;
+                var collider = antenna.GetComponent<SphereCollider>();
+                collider.enabled = true;
+                collider.radius = .25f; // [m]
+            }
+            site.ProcessLocationMessage(new VizMessage.Types.Location
+            {
+                StationName = "Site", ParentBodyName = planet.name, RGPP = { planet.planetRadius, 0, 0 }, // [m]
+                GHatP = { 1, 0, 0 }, FieldOfView = 90, Range = offset == 0 ? 500000 : 199990 // [deg], [m]
+            }, 1);
+            Assert.Greater(deputy.transform.position.z, site.transform.position.z);
+            Assert.Greater(site.transform.position.z, target.transform.position.z);
+            full.AntennaEnteredStationRange(target.gameObject);
+            if (nearInTrigger) full.AntennaEnteredStationRange(deputy.gameObject);
+            Physics.SyncTransforms();
+            full.SendMessage("DrawLinesToAntennaInRange");
+            var expected = new List<Vector3> { deputy.antennaCollider.transform.position };
+            if (lateral != 0) expected.Add(target.antennaCollider.transform.position);
+            CollectionAssert.AreEquivalent(expected, full.antennasInRangeCoords);
+        });
+    }
+
+    [TestCase(0, false, true)]
+    [TestCase(100000, true, false)]
+    public void ProjectedStationChecksThePhysicalConeFromANearbyVehicle(double lateral, bool triggerHit, bool inView)
+    {
+        WithStation((site, full) =>
+        {
+            panel.gameObject.SetActive(false);
+            var state = MessageList.CurrentMessage.Spacecraft[1];
+            state.Position[0] = TargetX + 200000; // [m]
+            state.Position[1] = lateral; // [m]
+            state.Position[2] = 0;
+            target.UpdateSpacecraftPose();
+            deputy.UpdateSpacecraftPose();
+            deputy.antennaCollider.GetComponent<SphereCollider>().enabled = true;
+            site.ProcessLocationMessage(new VizMessage.Types.Location
+            {
+                StationName = "Site", FieldOfView = 30, Range = 500000 // [deg], [m]
+            }, 1);
+            if (triggerHit) full.AntennaEnteredStationRange(deputy.gameObject);
+            Physics.SyncTransforms();
+            full.SendMessage("DrawLinesToAntennaInRange");
+            Assert.AreEqual(inView ? 1 : 0, full.antennasInRangeCoords.Count);
+            if (inView) Assert.AreEqual(deputy.antennaCollider.transform.position, full.antennasInRangeCoords[0]);
+        });
+    }
+
+    [Test]
+    public void ProjectedStationCannotSeeThroughItsPlanet()
+    {
+        WithStation((site, full) =>
+        {
+            deputy.gameObject.SetActive(false);
+            panel.gameObject.SetActive(false);
+            planet.gameObject.SetActive(true);
+            planet.UpdateCelestialBody();
+            target.UpdateSpacecraftPose();
+            target.antennaCollider.GetComponent<SphereCollider>().enabled = true;
+            // Deliberately point through Earth from the far side. WithStation
+            // disables the displayed colliders so only physical occlusion can help.
+            site.ProcessLocationMessage(new VizMessage.Types.Location
+            {
+                StationName = "Site", ParentBodyName = planet.name, RGPP = { -planet.planetRadius, 0, 0 }, // [m]
+                GHatP = { 1, 0, 0 }, FieldOfView = 90, Range = -1 // [deg], unlimited
+            }, 1);
+            full.AntennaEnteredStationRange(target.gameObject);
+            Physics.SyncTransforms();
+            full.SendMessage("DrawLinesToAntennaInRange");
+            Assert.IsEmpty(full.antennasInRangeCoords);
+        });
+    }
+
     [Test]
     public void UnrelatedAntennasNeitherConfirmNorBlockAnotherLink()
     {

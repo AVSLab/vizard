@@ -25,7 +25,7 @@ public sealed partial class AcceptanceProbe
         yield return Wait();
         Check(Bodies.ViewIsSpacecraftLocal && marker.isFullLocation && label.text == "Relay",
               "full Earth station in spacecraft view");
-        foreach (int n in new[] { 1, 2, 3, 4, 6, 7, 8, 1 })
+        foreach (int n in new[] { 1, 2, 3, 4, 5, 9, 5, 6, 7, 8, 1 })
         {
             yield return Seek(n);
             if (n == 8)
@@ -71,20 +71,26 @@ public sealed partial class AcceptanceProbe
             // The marker is hidden by telemetry at 6 and by the near vehicle at 8.
             Check(label.isActiveAndEnabled == (n != 6 && n != 8), tag + " label " + label.isActiveAndEnabled);
             bool visible = n != 2 && n != 3 && n != 6;
-            Check(lines.Length == (visible ? 1 : 0) && station.antennasInRangeCoords.Count == lines.Length,
+            int expected = n == 9 ? 2 : visible ? 1 : 0;
+            Check(lines.Length == expected && station.antennasInRangeCoords.Count == lines.Length,
                   tag + " links " + lines.Length);
-            if (!visible || lines.Length != 1) return;
+            if (!visible) return;
 
             // At 5 and 8 only the intervening spacecraft should receive a link.
-            var craft = n == 5 || n == 8 ? other : receiver;
-            var line = lines[0];
-            var start = marker.transform.position;
-            var end = craft.antennaCollider.transform.position;
-            Check(line.useWorldSpace && line.positionCount == 2 && line.GetPosition(0) == start &&
-                  line.GetPosition(1) == end && start != end, tag + " endpoints to " + craft.name);
-            var color = n < 4 ? Color.red : Color.green;
-            Check(line.startColor == color && line.endColor == color && line.sharedMaterial.color == color,
-                  tag + " line and material color " + line.startColor);
+            if (n != 5 && n != 8) InspectLink(receiver);
+            if (n == 5 || n == 8 || n == 9) InspectLink(other);
+
+            void InspectLink(SpacecraftController craft)
+            {
+                var start = marker.transform.position;
+                var end = craft.antennaCollider.transform.position;
+                var line = lines.FirstOrDefault(x => x.positionCount == 2 && x.GetPosition(1) == end);
+                Check(line && line.useWorldSpace && line.GetPosition(0) == start && start != end,
+                      tag + " endpoints to " + craft.name);
+                var color = n < 4 ? Color.red : Color.green;
+                Check(line && line.startColor == color && line.endColor == color && line.sharedMaterial.color == color,
+                      tag + " line and material color to " + craft.name);
+            }
         }
     }
 }

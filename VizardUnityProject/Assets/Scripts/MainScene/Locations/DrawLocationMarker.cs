@@ -45,6 +45,8 @@ public class DrawLocationMarker : MonoBehaviour
 
     [HideInInspector]public GameObject parentBody;
     internal bool ParentBodyIsSpacecraft { get; private set; }
+    internal StationLinkGeometry LinkGeometry { get; set; }
+    internal bool AntennaVisible => myMarker && myMarker.activeInHierarchy;
     private int parentBodyIndex;
 
     internal double[] GetRawAntennaPosition() =>

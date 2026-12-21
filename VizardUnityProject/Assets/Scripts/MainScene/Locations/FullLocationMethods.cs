@@ -340,11 +340,22 @@ public class FullLocationMethods : MonoBehaviour
     private void DrawLinesToAntennaInRange()
     {
         antennasInRangeCoords.Clear();
+        // Projection can reverse the order of the station and the vehicles.
+        // A displayed cone may omit an antenna entirely, even before raycasting.
+        var geometry = CelestialBodyStateUtilities.ViewIsLocal && CelestialBodyStateUtilities.ViewIsSpacecraftLocal
+            ? parentLocation.LinkGeometry : null;
+        if (geometry != null && geometry.AppendLinks(parentLocation, FOV, stationRange, antennasInRangeCoords))
+        {
+            UpdateLineRenderers();
+            return;
+        }
+
         double[] stationPositionInertial = GetRawAntennaPosition();
         foreach (GameObject antBody in antennaInView)
         {
             if (antBody != null)
             {
+                if (geometry != null && geometry.IsProjectedReceiver(antBody)) continue;
                 antBody.TryGetComponent<SpacecraftController>(out var craft);
                 var endpoint = craft ? craft.antennaCollider.transform : antBody.transform;
                 if (stationRange >= 0)

@@ -156,9 +156,10 @@ local paths and scenario data.
 - **Station links.** Use a generated Earth relay and a 0.25 m antenna offset.
   At the 500 km limit, a half-turn reverses which side of the cutoff the antenna
   occupies. Check the displayed endpoints, line and material colors, labels,
-  hiding and rewind across a zoom transition. Check obstruction 50 m from the
-  receiver in spacecraft view and 200 km away in planet view. The distant
-  obstruction in spacecraft view remains a separate projection issue.
+  hiding and rewind across a zoom transition. A 4 m cube halfway along the
+  400 km station link must block the far receiver in both views. Move it 5 m
+  sideways, require both links and rewind to confirm the obstruction returns.
+  Also check an obstruction 50 m away and an unrelated antenna trigger.
 - **Broadcast.** Launch a receive-only viewer through its startup controls.
   A private loopback XPUB socket waits for both subscriptions before sending
   sparse telemetry, a setup and one numbered event. Check a single delivery

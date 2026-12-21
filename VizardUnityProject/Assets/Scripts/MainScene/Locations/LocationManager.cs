@@ -32,6 +32,7 @@ public class LocationManager : MonoBehaviour
     private int lastProcessedIndex = -1;
     private bool firstUpdate = true;
     private bool useFullLocations;
+    private readonly StationLinkGeometry linkGeometry = new();
     
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     private void Awake() => MessageList.OverlayHistoryCompressed += RemapAfterCompression;
@@ -167,6 +168,7 @@ public class LocationManager : MonoBehaviour
         bool buildSuccess = newLoc.InitializeLocationMarker(newStation, msgIndex, isFullLocation);
         if (buildSuccess)
         {
+            newLoc.LinkGeometry = linkGeometry;
             CelestialBodyStateUtilities.LocationsDictionary.Add(newLocMarker.name, newLoc);
             return newLocMarker;
         }

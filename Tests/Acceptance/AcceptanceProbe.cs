@@ -425,13 +425,18 @@ public sealed partial class AcceptanceProbe : MonoBehaviour
 
     IEnumerator Start()
     {
-        yield return Ready();
         var file = Environment.GetEnvironmentVariable("VIZARD_TEST_CASE");
+        if (file == "broadcast")
+            yield return Subscribe();
+        yield return Ready();
         Debug.Log("ACCEPT INFO " + file + " messages=" + Messages.TimestepsTotal +
                   " target=" + CameraState.CameraTargetName);
         Shot("initial");
         switch (file)
         {
+            case "broadcast":
+                yield return Broadcast();
+                break;
             case "playbackPausedRealTime2xb":
                 yield return Playback();
                 break;

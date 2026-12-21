@@ -4,6 +4,7 @@
 
 from itertools import islice
 import re
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -97,6 +98,68 @@ def run_scene(app, recording, folder, minimum):
         return verify(folder.name, read_log(log), child.poll(), minimum)
 
 
+def broadcast(app, suite, basilisk, folder):
+    """Wait for both subscriptions, then send each requested packet exactly once."""
+    import zmq
+
+    message = recordings.schema(basilisk)
+    sync_type = sys.modules[message.__module__].VizBroadcastSyncSettings
+
+    def dialog(items, text):
+        items.add(eventHandlerID="event-43", displayString=text, userOptions=[text + " option"])
+
+    def frame(number, setup=False, event=None):
+        msg = live.scene(message, 0)
+        msg.ClearField("cameras")
+        if not setup:
+            msg.ClearField("settings")
+        msg.currentTime.frameNumber = number
+        msg.currentTime.simTimeElapsed = number * 100_000_000  # ns
+        if event:
+            dialog(msg.vizEventDialogs, event)
+        pub.send_multipart([b"SIM_UPDATE", msg.SerializeToString()])
+
+    with zmq.Context() as context, context.socket(zmq.XPUB) as pub:
+        pub.linger = 0
+        pub.setsockopt(zmq.XPUB_VERBOSE, 1)
+        port = pub.bind_to_random_port("tcp://127.0.0.1")
+        args = ("-acceptPublisher", f"tcp://127.0.0.1:{port}")
+        with launch(app, folder, diagnostic=True, extra=args) as (child, log, _):
+            topics = set()
+            deadline = time.monotonic() + 45  # s
+            while topics != {b"SIM_UPDATE", b"SYNC_SETTINGS"}:
+                if child.poll() is not None or time.monotonic() > deadline:
+                    raise RuntimeError(f"Expected both subscriptions, received {topics}")
+                if pub.poll(100):
+                    packet = pub.recv()
+                    if packet[:1] != b"\x01" or packet[1:] in topics:
+                        raise RuntimeError(f"Unexpected subscription {packet!r}")
+                    topics.add(packet[1:])
+            frame(41)
+            frame(42, setup=True)
+            for stage in ("event", "Trainer", "Revised", "close", "Old", "restart"):
+                deadline = time.monotonic() + 40  # s
+                while True:
+                    text = read_log(log)
+                    if child.poll() is not None or FATAL.search(text) or time.monotonic() > deadline:
+                        raise RuntimeError(f"Viewer stopped before {stage}. See {log}")
+                    if pub.poll(10):
+                        raise RuntimeError(f"Unexpected subscription change {pub.recv()!r}")
+                    if f"ACCEPT REQUEST {stage}" in text.splitlines():
+                        break
+                if stage == "event":
+                    frame(43, event="Event 43")
+                elif stage == "restart":
+                    frame(1, setup=True, event="Restart")
+                else:
+                    sync = sync_type(forceTrainerSettings=True)
+                    if stage != "close":
+                        dialog(sync.currentEventDialogs, stage)
+                    pub.send_multipart([b"SYNC_SETTINGS", sync.SerializeToString()])
+            status = child.wait(timeout=25)
+    return verify(folder.name, read_log(log), status, 24)
+
+
 def sparse_tracks(app, suite, basilisk, folder):
     def samples():
         source = suite / "groundTracksWithBodySetColorChange.bin"
@@ -145,6 +208,7 @@ def camera_schedule(app, suite, basilisk, folder):
 
 
 GENERATED = {
+    "broadcast": broadcast,
     "sparseTracks": sparse_tracks,
     "bufferedHistory": buffered_history,
     "liveHistory": live_history,

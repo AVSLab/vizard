@@ -23,7 +23,7 @@ py="../basilisk/.venv/bin/python"
     --suite "$originals" --output "$results/negative" --negative
 ```
 
-With the 34 listed recordings and an existing profile, expect 114 release checks
+With the 34 listed recordings and an existing profile, expect 115 release checks
 in `release/Summary.md` and seven separate regression checks in `negative/Summary.md`.
 Use the same candidate for both runs. If needed, pass `--app` to both invocations
 of `run.py` and `--basilisk` to all three commands.
@@ -37,7 +37,7 @@ nonzero status for any findings. Read `Summary.md` before interpreting the exit 
 | `--output` | Required. New directory outside both checkouts, the app, the suite and Vizard's profile. |
 | `--app` | Defaults to `../vizardBuilds/Vizard.app` relative to the Vizard checkout. |
 | `--basilisk` | Defaults to the sibling `../basilisk` checkout. Use its Python environment. |
-| `--scenes` | Build a temporary test player and drive 28 scenes, including four reference captures. |
+| `--scenes` | Build a temporary test player and drive 29 scenes, including four reference captures. |
 | `--unity` | Full path to the Editor executable, e.g. `/Applications/Unity/Hub/Editor/6000.0.74f1/Unity.app/Contents/MacOS/Unity`. Defaults to the project's version in Unity Hub. |
 | `--opnav` | Exercise DirectComm on a private loopback port and run nine live Basilisk OpNav scenarios serially on local TCP port 5556. |
 | `--negative` | Test only the original findings. Run separately from `--scenes` and `--opnav`. |
@@ -153,6 +153,11 @@ local paths and scenario data.
   and array samples, and the synthetic wheel displays and thrusters. The Ryugu
   and Bennu cases have distinct IDs and output directories despite sharing a filename.
   Never distribute the diagnostic build.
+- **Broadcast.** Launch a receive-only viewer through its startup controls.
+  A private loopback XPUB socket waits for both subscriptions before sending
+  sparse telemetry, a setup and one numbered event. Check a single delivery
+  and panel without a trainer. Change choices during pause, close the panel,
+  then restart with a locked panel and check that stale controls disappear.
 - **Docking.** At approach, contact and separation, focus and zoom on each
   hub, pick it with the production raycast and compare renders with and without
   its mesh. Repeat picking with an overlapping inertial-axis collider.

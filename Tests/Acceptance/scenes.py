@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Autonomous Vehicle Systems Lab, University of Colorado at Boulder
 # SPDX-License-Identifier: ISC
-"""Drive and verify the Unity probe against the original suite and three Basilisk examples."""
+"""Drive and verify the Unity probe against the original suite and Basilisk examples."""
 
 from itertools import islice
 import re
@@ -40,6 +40,7 @@ PREPARED = {
     "wheelDisplays": ("quadrupleMOIMST", 5),
 }
 EXAMPLES = {
+    "scenarioSimpleDocking_UnityViz": ("mujoco/_VizFiles", 27),
     "scenarioAsteroidLanding_UnityViz": ("mujoco/_VizFiles", 10),
     "scenarioAsteroidArrival_UnityViz": ("_VizFiles", 19),
     "scenarioBasicOrbit_UnityViz": ("_VizFiles", 2),

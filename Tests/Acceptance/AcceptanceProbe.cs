@@ -517,6 +517,9 @@ public sealed partial class AcceptanceProbe : MonoBehaviour
                 Check(CameraState.InstrumentCameras.Count == 2,
                       "two imported cameras " + CameraState.InstrumentCameras.Count);
                 break;
+            case "scenarioSimpleDocking_UnityViz":
+                yield return Docking();
+                break;
             case "scenarioAsteroidLanding_UnityViz":
                 yield return Landing();
                 break;

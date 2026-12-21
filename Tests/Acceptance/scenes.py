@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: ISC
 """Drive and verify the Unity probe against the original suite and three Basilisk examples."""
 
+from itertools import islice
 import re
 import tempfile
 import time
@@ -17,11 +18,11 @@ from player import FATAL, launch, read_log
 SUITE = {
     "playbackPausedRealTime2xb": 6,
     "multiSCwEffThRw_TxGsGst2": 12,
-    "groundTracksWithBodySetColorChange": 32,
+    "groundTracksWithBodySetColorChange": 53,
     "forceLocMarkersHiding": 15,
     "fullLocFadingAndHiding": 15,
     "quadMapTest": 32,
-    "cubesatRelOrbit": 3,
+    "cubesatRelOrbit": 24,
     "scWithoutNames": 2,
     "earthCamTgtHaloOrbit": 2,
     "relativePathTest4": 2,
@@ -95,6 +96,21 @@ def run_scene(app, recording, folder, minimum):
         return verify(folder.name, read_log(log), child.poll(), minimum)
 
 
+def sparse_tracks(app, suite, basilisk, folder):
+    def samples():
+        source = suite / "groundTracksWithBodySetColorChange.bin"
+        for n, msg in enumerate(islice(recordings.frames(source, recordings.schema(basilisk)), 710), 1):
+            if n not in (1, 301, 701):
+                for craft in msg.spacecraft:
+                    craft.ClearField("groundTrackLineColor")
+            yield msg
+
+    with tempfile.TemporaryDirectory() as temp:
+        recording = Path(temp) / "tracks.bin"
+        recordings.write_frames(recording, samples())
+        return run_scene(app, recording, folder, 53)
+
+
 def buffered_history(app, suite, basilisk, folder):
     with tempfile.TemporaryDirectory() as temp:
         recording = Path(temp) / "history.bin"
@@ -128,6 +144,7 @@ def camera_schedule(app, suite, basilisk, folder):
 
 
 GENERATED = {
+    "sparseTracks": sparse_tracks,
     "bufferedHistory": buffered_history,
     "liveHistory": live_history,
     "smallOrbit": small_orbit,

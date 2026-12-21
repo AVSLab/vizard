@@ -228,7 +228,12 @@ public sealed partial class AcceptanceProbe : MonoBehaviour
 
             Check(lr.enabled && len == (start == -180 ? 181 : 31), "arc " + start + " vertices " + len);
         }
-        foreach (int n in new[] { 300, 301, 700, 701, 700, 300 })
+        yield return Seek(1);
+        CheckOpenTrack();
+        var geo = All<GroundTrackTruePath>().Single(x => Read<int>(x, "scIndex") == 1);
+        var geoLine = All<GroundTrackOsculating>().Single(x => Read<int>(x, "spacecraftIndex") == 1)
+            .GetComponent<LineRenderer>();
+        foreach (int n in new[] { 300, 301, 700, 701, 705, 700, 300 })
         {
             yield return Seek(n);
             int b = Read<int>(path, "bodyIndex");
@@ -242,6 +247,12 @@ public sealed partial class AcceptanceProbe : MonoBehaviour
                   "true track body " + body + " marker " + Read<int>(path, "markerIndex"));
             Check(((Color32)lr.startColor).Equals(expected) && lr.positionCount > 1,
                   "osculating track " + (Color32)lr.startColor);
+            int geoBody = Read<int>(geo, "bodyIndex");
+            var color = n < 301 ? new Color32(0, 0, 255, 60) :
+                n < 701 ? new Color32(200, 0, 255, 255) : new Color32(100, 200, 200, 200);
+            Check(geoBody == b && Read<int>(geo, "markerIndex") == n - 1, "GEO reference and marker " + n);
+            Check(geoLine.enabled && geoLine.positionCount > 1 && ((Color32)geoLine.startColor).Equals(color),
+                  "GEO color " + n + " " + (Color32)geoLine.startColor);
         }
     }
 
@@ -336,21 +347,6 @@ public sealed partial class AcceptanceProbe : MonoBehaviour
         yield return Reload(p);
         Check(Messages.TimestepsTotal == 522388, "large recording restored");
         yield return Seek(470149);
-    }
-
-    IEnumerator Chief()
-    {
-        int first = Settings.ChiefSpacecraftIndex;
-        foreach (int idx in new[] { (first + 1) % 3, first })
-        {
-            Settings.SetChiefToCamTgt = false;
-            Settings.RelativeTruePathChangeCount++;
-            SpacecraftStateUtilities.UpdateChiefSpacecraft(idx);
-            yield return Wait();
-            Check(Settings.ChiefSpacecraftIndex == idx && SpacecraftStateUtilities.SpacecraftList.Count == 3,
-                  "chief " + idx);
-            Shot("chief-" + idx);
-        }
     }
 
     IEnumerator Landing()
@@ -451,6 +447,7 @@ public sealed partial class AcceptanceProbe : MonoBehaviour
             case "multiSCwEffThRw_TxGsGst2":
                 yield return Sensors();
                 break;
+            case "sparseTracks":
             case "groundTracksWithBodySetColorChange":
                 yield return Tracks();
                 break;

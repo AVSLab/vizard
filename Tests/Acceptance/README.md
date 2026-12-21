@@ -23,7 +23,7 @@ py="../basilisk/.venv/bin/python"
     --suite "$originals" --output "$results/negative" --negative
 ```
 
-With the 34 listed recordings and an existing profile, expect 109 release checks
+With the 34 listed recordings and an existing profile, expect 110 release checks
 in `release/Summary.md` and seven separate regression checks in `negative/Summary.md`.
 Use the same candidate for both runs. If needed, pass `--app` to both invocations
 of `run.py` and `--basilisk` to all three commands.
@@ -37,7 +37,7 @@ nonzero status for any findings. Read `Summary.md` before interpreting the exit 
 | `--output` | Required. New directory outside both checkouts, the app, the suite and Vizard's profile. |
 | `--app` | Defaults to `../vizardBuilds/Vizard.app` relative to the Vizard checkout. |
 | `--basilisk` | Defaults to the sibling `../basilisk` checkout. Use its Python environment. |
-| `--scenes` | Build a temporary test player and drive 23 scenes, including four reference captures. |
+| `--scenes` | Build a temporary test player and drive 24 scenes, including four reference captures. |
 | `--unity` | Full path to the Editor executable, e.g. `/Applications/Unity/Hub/Editor/6000.0.74f1/Unity.app/Contents/MacOS/Unity`. Defaults to the project's version in Unity Hub. |
 | `--opnav` | Exercise DirectComm on a private loopback port and run nine live Basilisk OpNav scenarios serially on local TCP port 5556. |
 | `--negative` | Test only the original findings. Run separately from `--scenes` and `--opnav`. |
@@ -152,6 +152,12 @@ local paths and scenario data.
   and array samples, and the synthetic wheel displays and thrusters. The Ryugu
   and Bennu cases have distinct IDs and output directories despite sharing a filename.
   Never distribute the diagnostic build.
+- **Orbit visibility.** At Bennu message 748, the probe isolates near and far
+  sections of the existing actual and osculating lines in both spacecraft and
+  planet views. Render each section with and without Bennu to count occluded
+  pixels. The center of the disk must hide the far arc and show the near arc.
+  A separate 6U circular orbit checks 201 points along the first two degrees
+  against an analytic projection with a half-pixel tolerance.
 - **Image comparisons.** The probe waits for the Earth HD material before taking
   its explicit captures. These assess settled rendering. Rapid cold seeks remain
   a separate test. Compare mean absolute RGB differences on a 0–255 scale and
@@ -182,7 +188,7 @@ local paths and scenario data.
 | Test group | Automated evidence | Still check manually |
 | --- | --- | --- |
 | Startup and file selection | Fresh and copied profile startup, reload and subset reopen | Native picker, cancel, keyboard focus and upgrade from an actual older profile |
-| Cameras and trajectories | Earth target, chief changes, unnamed craft, landing targets, actual and osculating toggles, planet-to-spacecraft angle | Occlusion, relative path shape, dashed arcs, reflections, shadows, scale and smooth camera motion |
+| Cameras and trajectories | Earth target, chief changes, unnamed craft, landing targets, actual and osculating toggles, planet-to-spacecraft angle | Occlusion from additional angles, relative path shape, dashed arcs, reflections, shadows, scale and smooth camera motion |
 | Ground tracks and markers | First craft's Earth–Moon transitions, track colors, arc lengths, rewind and marker hide flags | Other spacecraft, trajectory history colors, fading and visible near-side pixels |
 | Sensors, panels and maps | Sensor readings, HUD counts, label changes, hidden states, rejected map IDs, subset persistence | Panel controls, alert tray, labels and visual alignment on effectors |
 | Large files | Seek forward and back through 522,388 messages and switch files twice | Extended memory use, Saturn's rings and panel responsiveness |

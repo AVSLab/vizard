@@ -59,6 +59,8 @@ def prepare(project, unity):
     (assets / "Editor").mkdir(exist_ok=True)
     shutil.copy2(TOOLS / "AcceptanceBuild.cs", assets / "Editor")
     shutil.copy2(TOOLS / "AcceptanceProbe.cs", assets)
+    for checks in TOOLS.glob("*Checks.cs"):
+        shutil.copy2(checks, assets)
     return {key: value["version"] for key, value in locked.items()}
 
 

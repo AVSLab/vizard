@@ -94,3 +94,21 @@ def schedule_pair(source, destination, message_type):
             payload = sample.SerializeToString()
             stream.write(_VarintBytes(len(payload)))
             stream.write(payload)
+
+
+def small_orbit(source, destination, message_type):
+    """Use a circular orbit with an analytic projection and the standard 6U model."""
+    msg = next(frames(source, message_type))
+    radius = 7_000_000  # m
+    earth = next(b for b in msg.celestialBodies if b.bodyName == "earth")
+    craft = msg.spacecraft[0]
+    craft.modelDictionaryKey = "6USat"
+    craft.position[:] = [radius, 0, 0]
+    craft.velocity[:] = [0, (earth.mu * 1e9 / radius)**.5, 0]  # m/s
+    msg.settings.forceStartAtSpacecraftLocalView = 1
+    msg.settings.orbitLinesOn = 1
+    msg.settings.trueTrajectoryLinesOn = -1
+    msg.settings.osculatingOrbitLineRange[:] = [-180, 180]  # degrees
+    msg.liveSettings.playbackPaused = True
+    payload = msg.SerializeToString()
+    destination.write_bytes(_VarintBytes(len(payload)) + payload)

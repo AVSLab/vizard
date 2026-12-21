@@ -18,7 +18,7 @@ using Messages = MessageList;
 /// Drives a standalone diagnostic player. The harness copies this file into a temporary
 /// project only. Case names match the external recordings listed in scenes.py.
 /// </summary>
-public sealed class AcceptanceProbe : MonoBehaviour
+public sealed partial class AcceptanceProbe : MonoBehaviour
 {
     static string dir;
     int failed;
@@ -60,7 +60,7 @@ public sealed class AcceptanceProbe : MonoBehaviour
         yield return new WaitForEndOfFrame();
     }
 
-    void Shot(string key)
+    Color32[] Shot(string key, bool sample = false)
     {
         var cam = CameraState.MainCamera;
         if (!cam)
@@ -77,6 +77,7 @@ public sealed class AcceptanceProbe : MonoBehaviour
             img.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
             img.Apply();
             File.WriteAllBytes(Path.Combine(dir, key + ".png"), img.EncodeToPNG());
+            return sample ? img.GetPixels32() : null;
         }
         finally
         {
@@ -365,7 +366,7 @@ public sealed class AcceptanceProbe : MonoBehaviour
         }
     }
 
-    IEnumerator Asteroid()
+    IEnumerator Asteroid(bool bennu)
     {
         var view = All<ViewMenuMethods>().First();
         for (var node = view.transform; node != null; node = node.parent)
@@ -379,11 +380,13 @@ public sealed class AcceptanceProbe : MonoBehaviour
         yield return Wait();
         Check(Settings.OsculatingOrbitLinesVisible && !Settings.TruePathLinesVisible, "osculating only");
         Shot("osculating");
+        if (bennu) CheckBennu(true);
         view.orbitLinesToggle.isOn = false;
         view.truePathLinesToggle.isOn = true;
         yield return Wait();
         Check(!Settings.OsculatingOrbitLinesVisible && Settings.TruePathLinesVisible, "actual only");
         Shot("actual");
+        if (bennu) CheckBennu(false);
         var manager = All<MainCameraViewManager>().First();
         var target = CameraState.CameraTarget;
         if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
@@ -395,6 +398,14 @@ public sealed class AcceptanceProbe : MonoBehaviour
               "planet view");
         var rotation = CameraState.MainCamera.transform.rotation;
         Shot("planet");
+        if (bennu)
+        {
+            CheckBennu(false);
+            view.truePathLinesToggle.isOn = false;
+            view.orbitLinesToggle.isOn = true;
+            yield return Wait();
+            CheckBennu(true);
+        }
         manager.SetupChangeOfMainCameraTarget(target);
         yield return Wait(.75f);
         var change = Quaternion.Angle(rotation, CameraState.MainCamera.transform.rotation);
@@ -465,6 +476,9 @@ public sealed class AcceptanceProbe : MonoBehaviour
             case "quadrupleMOIMST":
                 yield return LargeFile();
                 break;
+            case "smallOrbit":
+                yield return SmallOrbit();
+                break;
             case "cameraSchedule":
                 Check(Messages.TimestepsTotal == 10 && Messages.CurrentIndex == 0 && Messages.PlaybackPaused,
                       "schedule starts on first sample");
@@ -503,7 +517,7 @@ public sealed class AcceptanceProbe : MonoBehaviour
                 break;
             case "scenarioAsteroidArrival_UnityViz":
             case "asteroidArrival_originInAsteroid":
-                yield return Asteroid();
+                yield return Asteroid(file == "scenarioAsteroidArrival_UnityViz");
                 break;
             case "scenarioBasicOrbit_UnityViz":
                 yield return DepthTest();

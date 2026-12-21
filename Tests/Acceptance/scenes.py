@@ -39,7 +39,7 @@ PREPARED = {
 }
 EXAMPLES = {
     "scenarioAsteroidLanding_UnityViz": ("mujoco/_VizFiles", 10),
-    "scenarioAsteroidArrival_UnityViz": ("_VizFiles", 7),
+    "scenarioAsteroidArrival_UnityViz": ("_VizFiles", 19),
     "scenarioBasicOrbit_UnityViz": ("_VizFiles", 2),
 }
 
@@ -94,6 +94,14 @@ def run_scene(app, recording, folder, minimum):
         return verify(folder.name, read_log(log), child.poll(), minimum)
 
 
+def small_orbit(app, suite, basilisk, folder):
+    with tempfile.TemporaryDirectory() as temp:
+        recording = Path(temp) / "smallOrbit.bin"
+        recordings.small_orbit(basilisk / "examples/_VizFiles/scenarioBasicOrbit_UnityViz.bin",
+                               recording, recordings.schema(basilisk))
+        return run_scene(app, recording, folder, 4)
+
+
 def camera_schedule(app, suite, basilisk, folder):
     with tempfile.TemporaryDirectory() as temp:
         recording = Path(temp) / "cameraSchedule.bin"
@@ -103,6 +111,7 @@ def camera_schedule(app, suite, basilisk, folder):
 
 
 def run(report, app, suite, basilisk):
+    report.check("Scene", "smallOrbit", small_orbit, app, suite, basilisk, report.output / "scenes/smallOrbit")
     report.check("Scene", "cameraSchedule", camera_schedule, app, suite, basilisk,
                  report.output / "scenes/cameraSchedule")
     cases = {name: (suite, name, count) for name, count in SUITE.items()}

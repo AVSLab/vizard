@@ -23,7 +23,7 @@ py="../basilisk/.venv/bin/python"
     --suite "$originals" --output "$results/negative" --negative
 ```
 
-With the 34 listed recordings and an existing profile, expect 100 release checks
+With the 34 listed recordings and an existing profile, expect 101 release checks
 in `release/Summary.md` and seven separate regression checks in `negative/Summary.md`.
 Use the same candidate for both runs. If needed, pass `--app` to both invocations
 of `run.py` and `--basilisk` to all three commands.
@@ -39,7 +39,7 @@ nonzero status for any findings. Read `Summary.md` before interpreting the exit 
 | `--basilisk` | Defaults to the sibling `../basilisk` checkout. Use its Python environment. |
 | `--scenes` | Build a temporary test player and drive 23 scenes, including four reference captures. |
 | `--unity` | Full path to the Editor executable, e.g. `/Applications/Unity/Hub/Editor/6000.0.74f1/Unity.app/Contents/MacOS/Unity`. Defaults to the project's version in Unity Hub. |
-| `--opnav` | Run all nine live Basilisk OpNav scenarios serially on local TCP port 5556. |
+| `--opnav` | Exercise DirectComm on a private loopback port and run nine live Basilisk OpNav scenarios serially on local TCP port 5556. |
 | `--negative` | Test only the original findings. Run separately from `--scenes` and `--opnav`. |
 
 In the release run, omit `--scenes` and `--opnav` for the recording scan, profile startups, playback
@@ -55,9 +55,13 @@ checks and scheduled Earth image only. No Unity Editor is needed for those check
 - Use Python 3.10 or newer with NumPy, Pillow and the protobuf runtime supported by
   your Basilisk build. The runner uses the generated `src/utilities/vizProtobuffer/vizMessage_pb2.py`.
   Build Basilisk with `vizInterface` enabled. Live tests additionally require
-  `opNav`, the Basilisk test dependencies and the version of `test_bskTestOpNav.py`
+  `pyzmq`, `opNav`, the Basilisk test dependencies and the version of `test_bskTestOpNav.py`
   that validates live camera exposures. Use normal Python assertions. The live
   process reuses the Basilisk support data cache and may fetch missing kernels.
+  If `pyzmq` is missing, install it in the test environment. To keep Basilisk
+  untouched, use `"$py" -m pip install --target "$results/packages" pyzmq`
+  and `export PYTHONPATH="$results/packages${PYTHONPATH:+:$PYTHONPATH}"`
+  before running the suite.
 - Keep the relative paths in [recordings.txt](recordings.txt) and the directories
   `testRelPath`, `TestImages_postProcessingTest1` and
   `TestImages_twoInstCams_DepthRenderRateOn2nd10ns`. The scanner includes additional
@@ -156,6 +160,11 @@ local paths and scenario data.
   output for a nonflat reference and a color mismatch worse than an all-black
   image. Inspect outliers on the same GPU with matching assets before accepting
   any reference changes.
+- **DirectComm recovery.** Wait three seconds after the initial handshake.
+  Submit a two-spacecraft scene, then an incompatible one-spacecraft setup.
+  Check the mismatch reason and blocked input, image and sparse update requests.
+  Send a valid restart on the same connection and verify input resumes and the
+  rendered target moves to the opposite side of the frame.
 - **Live OpNav.** Use Basilisk's own stop-time, camera ID, timestamp and PNG checks
   against the supplied player. Two cameras at ten exposures in each of nine
   scenarios give 180 images. This checks valid delivery and decoding. It does

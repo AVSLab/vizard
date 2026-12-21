@@ -48,11 +48,11 @@ def profile(home, mode="assets"):
 
 
 @contextmanager
-def launch(app, folder, recording=None, mode="assets", diagnostic=False):
+def launch(app, folder, recording=None, mode="assets", diagnostic=False, extra=()):
     folder.mkdir(parents=True)
     log = folder / "player.log"
     command = [app / "Contents/MacOS/Vizard", "-batchmode", "-logFile", log,
-               "-screen-width", "1280", "-screen-height", "800"]
+               "-screen-width", "1280", "-screen-height", "800", *extra]
     if recording:
         if not recording.is_file():
             raise FileNotFoundError(recording)

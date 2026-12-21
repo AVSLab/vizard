@@ -13,6 +13,7 @@ import tempfile
 
 import build
 import images
+import live
 import negative
 import opnav
 import player
@@ -29,7 +30,7 @@ def arguments():
     parser.add_argument("--basilisk", type=Path, default=build.REPO.parent / "basilisk")
     parser.add_argument("--scenes", action="store_true", help="Build and run the diagnostic cases")
     parser.add_argument("--unity", type=Path, default=build.default_editor(), help="Unity Editor executable")
-    parser.add_argument("--opnav", action="store_true", help="Use local port 5556 for nine live scenarios")
+    parser.add_argument("--opnav", action="store_true", help="Exercise loopback DirectComm and nine OpNav scenarios")
     parser.add_argument("--negative", action="store_true",
                         help="Run only the seven expected diagnostics against the original recordings")
     args = parser.parse_args()
@@ -106,6 +107,8 @@ def check_release(args, report, message_type):
     report.check("Scheduled", "Earth at 85.4 s", images.scheduled_capture, args.app,
                  args.suite, args.output / "scheduled", message_type)
     if args.opnav:
+        report.check("Live", "DirectComm recovery", live.reconnect, args.app,
+                     args.output / "reconnect", message_type)
         report.check("Live", "Basilisk OpNav", opnav.run, args.app, args.basilisk, args.output / "live")
 
 

@@ -1,0 +1,36 @@
+# Copyright (c) 2026 Autonomous Vehicle Systems Lab, University of Colorado at Boulder
+# SPDX-License-Identifier: ISC
+"""Check live test failure paths without opening a socket."""
+
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock
+
+import numpy as np
+
+import live
+
+
+class LiveTests(unittest.TestCase):
+    def test_rejection_requires_the_expected_reason(self):
+        msg = SimpleNamespace(currentTime=SimpleNamespace(), SerializeToString=lambda: b"test")
+        send = Mock(return_value=[b"SCENE_MISMATCH", b"Expected 2 spacecraft, received 1."])
+        live.update(send, msg, 1, b"Expected 2 spacecraft")
+        send.assert_called_once_with(b"SIM_UPDATE", b"", b"", b"test")
+        for response in ([b"OK"], [b"SCENE_MISMATCH"], [b"SCENE_MISMATCH", b"Invalid camera"]):
+            send.return_value = response
+            with self.assertRaises(ValueError):
+                live.update(send, msg, 1, b"Expected 2 spacecraft")
+
+    def test_error_or_truncated_response_cannot_pass_as_an_image(self):
+        for reply in ([b"IMAGE_ERROR", b"failed"], [b"\x00\x05", b"abc"], [b"ERROR"]):
+            with self.assertRaises(ValueError):
+                live.capture(Mock(return_value=reply), Path("."), "invalid")
+
+    def test_target_must_be_visible(self):
+        image = np.zeros((256, 256, 3))
+        with self.assertRaises(ValueError):
+            live.target_column(image)
+        image[100:130, 60:71] = 255
+        self.assertEqual(live.target_column(image), 65)

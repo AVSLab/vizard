@@ -112,3 +112,58 @@ def small_orbit(source, destination, message_type):
     msg.liveSettings.playbackPaused = True
     payload = msg.SerializeToString()
     destination.write_bytes(_VarintBytes(len(payload)) + payload)
+
+
+def history_samples(suite, message_type):
+    """Two short runs with sparsely updated devices and overlays."""
+    station = next(frames(suite / "fullLocFadingAndHiding.bin", message_type)).locations[0]
+    for i, msg in enumerate(islice(frames(suite / "quadMapTest.bin", message_type), 160)):
+        run = int(i >= 100)
+        frame = i + 1 - 100 * run
+        msg.currentTime.frameNumber = frame
+        msg.currentTime.simTimeElapsed = frame * 1e9  # ns
+        del msg.spacecraft[1:]
+        if i == 0:
+            msg.settings.Clear()
+            msg.settings.mainCameraTarget = msg.spacecraft[0].spacecraftName
+            msg.settings.atmospheresOff = 1
+            setup = msg.settings
+            epoch = msg.epoch
+            quad = next(q for q in msg.quadMaps if q.ID == 99)
+        msg.ClearField("quadMaps")
+        craft = msg.spacecraft[0]
+        rw = craft.reactionWheels.add(wheelSpeed=frame)
+        if frame == 1:
+            msg.settings.CopyFrom(setup)
+            msg.settings.messageBufferSize = 1024  # bytes, rounded up by the player
+            msg.settings.trueTrajectoryLinesOn = 1
+            msg.epoch.CopyFrom(epoch)
+            msg.epoch.year = 2020 + run
+            rw.spinAxisVector[:] = [1, 0, 0]
+            rw.position[:] = [0, 0, 0]  # m
+            rw.maxSpeed = 500  # rad/s
+            rw.maxTorque = 1  # N m
+        if i in (0, 21, 100):
+            msg.cameras.add(cameraID=1, parentName=craft.spacecraftName,
+                            fieldOfView={0: 50, 21: 37, 100: 60}[i], resolution=[256, 256],
+                            cameraPos_B=[0, 0, 1], cameraDir_B=[0, 0, 0],
+                            updateCameraParameters=i == 21)
+        if i == 21:
+            msg.quadMaps.add().CopyFrom(quad)
+            msg.quadMaps[0].label = "Retained map"
+            msg.locations.add().CopyFrom(station)
+            msg.locations[0].label = "Retained station"
+            msg.vizEventDialogs.add(eventHandlerID="history", displayString="Retained dialog",
+                                    userOptions=["Continue"], useSimElapsedTimeForDuration=True,
+                                    durationOfDisplay=50e9)  # ns
+        if i == 23:
+            craft.trueTrajectoryLineColor[:] = [245, 35, 15, 255]
+        yield msg
+
+
+def write_frames(destination, samples):
+    with destination.open("xb") as stream:
+        for sample in samples:
+            payload = sample.SerializeToString()
+            stream.write(_VarintBytes(len(payload)))
+            stream.write(payload)

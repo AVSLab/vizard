@@ -15,7 +15,7 @@ import recordings
 
 
 @contextmanager
-def session(app, folder, mode, profile="assets"):
+def session(app, folder, mode, profile="assets", diagnostic=False):
     import zmq
 
     with socket.socket() as port:
@@ -25,15 +25,15 @@ def session(app, folder, mode, profile="assets"):
         peer.linger = 0
         peer.sndtimeo = peer.rcvtimeo = 20_000  # ms
         peer.connect(address)
-        with player.launch(app, folder, mode=profile, extra=(mode, address)) as (child, log, _):
+        with player.launch(app, folder, mode=profile, diagnostic=diagnostic, extra=(mode, address)) as (child, log, _):
             def request(command, *parts):
                 peer.send_multipart([command, *parts])
                 return peer.recv_multipart()
 
             if request(b"PING") != [b"PONG"]:
                 raise RuntimeError("Missing PONG")
-            yield request
-            if child.poll() is not None:
+            yield (request, child) if diagnostic else request
+            if not diagnostic and child.poll() is not None:
                 raise RuntimeError(f"Unexpected player exit {child.returncode}")
         warnings = player.diagnostics(player.read_log(log))
         if warnings:

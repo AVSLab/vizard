@@ -95,7 +95,7 @@ class SceneTests(unittest.TestCase):
     def test_dispatch_and_fixture_inventory(self):
         source = Path(__file__).with_name("AcceptanceProbe.cs").read_text()
         names = set(re.findall(r'case "([^"]+)":', source))
-        self.assertEqual(names, {"cameraSchedule", "smallOrbit"} | scenes.SUITE.keys() | scenes.PREPARED.keys() | scenes.EXAMPLES.keys())
+        self.assertEqual(names, scenes.GENERATED.keys() | scenes.SUITE.keys() | scenes.PREPARED.keys() | scenes.EXAMPLES.keys())
         manifest = Path(__file__).with_name("recordings.txt").read_text().splitlines()
         self.assertTrue(all(name + ".bin" in manifest for name in scenes.SUITE))
         self.assertTrue(all(name + ".bin" in manifest for name, _ in scenes.PREPARED.values()))

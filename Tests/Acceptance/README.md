@@ -23,7 +23,7 @@ py="../basilisk/.venv/bin/python"
     --suite "$originals" --output "$results/negative" --negative
 ```
 
-With the 34 listed recordings and an existing profile, expect 110 release checks
+With the 34 listed recordings and an existing profile, expect 112 release checks
 in `release/Summary.md` and seven separate regression checks in `negative/Summary.md`.
 Use the same candidate for both runs. If needed, pass `--app` to both invocations
 of `run.py` and `--basilisk` to all three commands.
@@ -37,7 +37,7 @@ nonzero status for any findings. Read `Summary.md` before interpreting the exit 
 | `--output` | Required. New directory outside both checkouts, the app, the suite and Vizard's profile. |
 | `--app` | Defaults to `../vizardBuilds/Vizard.app` relative to the Vizard checkout. |
 | `--basilisk` | Defaults to the sibling `../basilisk` checkout. Use its Python environment. |
-| `--scenes` | Build a temporary test player and drive 24 scenes, including four reference captures. |
+| `--scenes` | Build a temporary test player and drive 26 scenes, including four reference captures. |
 | `--unity` | Full path to the Editor executable, e.g. `/Applications/Unity/Hub/Editor/6000.0.74f1/Unity.app/Contents/MacOS/Unity`. Defaults to the project's version in Unity Hub. |
 | `--opnav` | Exercise DirectComm on a private loopback port and run nine live Basilisk OpNav scenarios serially on local TCP port 5556. |
 | `--negative` | Test only the original findings. Run separately from `--scenes` and `--opnav`. |
@@ -55,10 +55,10 @@ checks and scheduled Earth image only. No Unity Editor is needed for those check
 - Use Python 3.10 or newer with NumPy, Pillow and the protobuf runtime supported by
   your Basilisk build. The runner uses the generated `src/utilities/vizProtobuffer/vizMessage_pb2.py`.
   Build Basilisk with `vizInterface` enabled. Live tests additionally require
-  `pyzmq`, `opNav`, the Basilisk test dependencies and the version of `test_bskTestOpNav.py`
+  `opNav`, the Basilisk test dependencies and the version of `test_bskTestOpNav.py`
   that validates live camera exposures. Use normal Python assertions. The live
   process reuses the Basilisk support data cache and may fetch missing kernels.
-  If `pyzmq` is missing, install it in the test environment. To keep Basilisk
+  Both `--scenes` and `--opnav` need `pyzmq`. To keep Basilisk
   untouched, use `"$py" -m pip install --target "$results/packages" pyzmq`
   and `export PYTHONPATH="$results/packages${PYTHONPATH:+:$PYTHONPATH}"`
   before running the suite.
@@ -152,6 +152,11 @@ local paths and scenario data.
   and array samples, and the synthetic wheel displays and thrusters. The Ryugu
   and Bennu cases have distinct IDs and output directories despite sharing a filename.
   Never distribute the diagnostic build.
+- **History.** Build a 160-sample, two-run sequence using the quad map
+  and station recordings. Seek through a bounded file buffer, export 91 samples
+  across the restart and reopen the subset and a paused still. Replay the
+  sequence over DirectComm, compress while paused and verify the retained
+  selection, last camera sample, restart boundaries, overlays and trajectory strips.
 - **Orbit visibility.** At Bennu message 748, the probe isolates near and far
   sections of the existing actual and osculating lines in both spacecraft and
   planet views. Render each section with and without Bennu to count occluded

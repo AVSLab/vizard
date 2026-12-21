@@ -90,7 +90,7 @@ public sealed partial class AcceptanceProbe : MonoBehaviour
 
     // Go To uses one-based message numbers. Each telemetry ID in the large file
     // spans four samples, starting at 0.2 s with 50 ms between samples.
-    IEnumerator Seek(int n)
+    IEnumerator Seek(int n, int? telemetry = null)
     {
         Settings.PlaybackManager.GoToMessage(n.ToString());
         float deadline = Time.realtimeSinceStartup + 10f;
@@ -102,7 +102,7 @@ public sealed partial class AcceptanceProbe : MonoBehaviour
         bool large = Path.GetFileNameWithoutExtension(DataManager.FilePath) == "quadrupleMOIMST";
         bool expected = large ? sample.FrameNumber == ((n + 3) / 4) &&
                                     sample.SimTimeElapsed == 200000000.0 + 50000000.0 * (n - 1)
-                              : sample.FrameNumber == n;
+                              : sample.FrameNumber == (telemetry ?? n);
         Check(Messages.CurrentIndex == n - 1 && Messages.DesiredNextIndex == -1 && expected,
               "seek " + n + " selected " + (Messages.CurrentIndex + 1) + " telemetry " + sample.FrameNumber +
                   " time ns " + sample.SimTimeElapsed);
@@ -120,6 +120,8 @@ public sealed partial class AcceptanceProbe : MonoBehaviour
         Check(Messages.TimestepsTotal > 0, "first frame and asset loading");
         if (Path.GetFileNameWithoutExtension(DataManager.FilePath) == "playbackPausedRealTime2xb")
             Check(Messages.PlaybackPaused, "recording starts paused");
+        if (Messages.TimestepsTotal == 1)
+            Check(Messages.PlaybackPaused, "single sample begins paused");
         if (!Messages.PlaybackPaused)
             Settings.PlaybackManager.TogglePlaybackPause();
         yield return Wait(.4f);
@@ -475,6 +477,12 @@ public sealed partial class AcceptanceProbe : MonoBehaviour
                 break;
             case "quadrupleMOIMST":
                 yield return LargeFile();
+                break;
+            case "bufferedHistory":
+                yield return BufferedHistory();
+                break;
+            case "liveHistory":
+                yield return LiveHistory();
                 break;
             case "smallOrbit":
                 yield return SmallOrbit();

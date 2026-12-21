@@ -7,6 +7,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import live
 import recordings
 from images import CAPTURES, compare
 from player import FATAL, launch, read_log
@@ -94,6 +95,22 @@ def run_scene(app, recording, folder, minimum):
         return verify(folder.name, read_log(log), child.poll(), minimum)
 
 
+def buffered_history(app, suite, basilisk, folder):
+    with tempfile.TemporaryDirectory() as temp:
+        recording = Path(temp) / "history.bin"
+        recordings.write_frames(recording, recordings.history_samples(suite, recordings.schema(basilisk)))
+        return run_scene(app, recording, folder, 69)
+
+
+def live_history(app, suite, basilisk, folder):
+    samples = recordings.history_samples(suite, recordings.schema(basilisk))
+    with live.session(app, folder, "-directComm", diagnostic=True) as (request, child):
+        for msg in samples:
+            live.update(request, msg, msg.currentTime.frameNumber)
+        status = child.wait(timeout=60)
+    return verify(folder.name, read_log(folder / "player.log"), status, 21)
+
+
 def small_orbit(app, suite, basilisk, folder):
     with tempfile.TemporaryDirectory() as temp:
         recording = Path(temp) / "smallOrbit.bin"
@@ -110,10 +127,17 @@ def camera_schedule(app, suite, basilisk, folder):
         return run_scene(app, recording, folder, 12)
 
 
+GENERATED = {
+    "bufferedHistory": buffered_history,
+    "liveHistory": live_history,
+    "smallOrbit": small_orbit,
+    "cameraSchedule": camera_schedule,
+}
+
+
 def run(report, app, suite, basilisk):
-    report.check("Scene", "smallOrbit", small_orbit, app, suite, basilisk, report.output / "scenes/smallOrbit")
-    report.check("Scene", "cameraSchedule", camera_schedule, app, suite, basilisk,
-                 report.output / "scenes/cameraSchedule")
+    for name, check in GENERATED.items():
+        report.check("Scene", name, check, app, suite, basilisk, report.output / "scenes" / name)
     cases = {name: (suite, name, count) for name, count in SUITE.items()}
     if (suite / "PREPARED.txt").is_file():
         for name, (recording, count) in PREPARED.items():

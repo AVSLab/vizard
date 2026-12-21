@@ -6,17 +6,27 @@ The tests use local recordings, GPU rendering and optional live Basilisk scenari
 
 ## Run the suite
 
-From the repository root, set `suite` to the **unpacked directory** containing
+From the repository root, set `originals` to the **unpacked directory** containing
 `postProcessingTest1.bin`. For a Finder alias, use **Show Original** to get the
 real path. Set `editor` to your Unity installation. Keep paths with spaces quoted.
 
 ```sh
-suite="/path/to/PreReleaseTestSuite"
+originals="/path/to/PreReleaseTestSuite"
 editor="/Applications/Unity/Hub/Editor/6000.0.74f1/Unity.app/Contents/MacOS/Unity"
 results="$(mktemp -d /private/tmp/vizard-acceptance.XXXXXXXX)"
-../basilisk/.venv/bin/python -B Tests/Acceptance/run.py \
-    --suite "$suite" --output "$results/run" --unity "$editor" --scenes --opnav
+py="../basilisk/.venv/bin/python"
+"$py" -B Tests/Acceptance/prepare.py \
+    --suite "$originals" --output "$results/prepared" &&
+"$py" -B Tests/Acceptance/run.py \
+    --suite "$results/prepared" --output "$results/release" --unity "$editor" --scenes --opnav &&
+"$py" -B Tests/Acceptance/run.py \
+    --suite "$originals" --output "$results/negative" --negative
 ```
+
+With the 34 listed recordings and an existing profile, expect 94 release checks
+in `release/Summary.md` and seven separate regression checks in `negative/Summary.md`.
+Use the same candidate for both runs. If needed, pass `--app` to both invocations
+of `run.py` and `--basilisk` to all three commands.
 
 Use a new output directory for each run. The runner prints its location and returns a
 nonzero status for any findings. Read `Summary.md` before interpreting the exit status.
@@ -30,8 +40,9 @@ nonzero status for any findings. Read `Summary.md` before interpreting the exit 
 | `--scenes` | Build a temporary test player and drive 17 scenes, including four reference captures. |
 | `--unity` | Full path to the Editor executable, e.g. `/Applications/Unity/Hub/Editor/6000.0.74f1/Unity.app/Contents/MacOS/Unity`. Defaults to the project's version in Unity Hub. |
 | `--opnav` | Run all nine live Basilisk OpNav scenarios serially on local TCP port 5556. |
+| `--negative` | Test only the original findings. Run separately from `--scenes` and `--opnav`. |
 
-Omit `--scenes` and `--opnav` for the recording scan, profile startups, playback
+In the release run, omit `--scenes` and `--opnav` for the recording scan, profile startups, playback
 checks and scheduled Earth image only. No Unity Editor is needed for those checks.
 
 ### Inputs
@@ -66,6 +77,33 @@ examples/mujoco/_VizFiles/scenarioAsteroidLanding_UnityViz.bin
 
 The full Bennu recording in Basilisk and the older Ryugu recording in the suite
 share a filename. Keep both in their original directories.
+
+### Preparing the historical recordings
+
+Keep the originals unchanged. Allow several GB for a separate suite. The
+[preparation script](prepare.py) copies the recordings, reference images and
+relative model assets into a new directory. It changes five copies only.
+
+| Recording | Change in the positive copy | Expected behavior on the original |
+| --- | --- | --- |
+| `planetOBJCustomColor.bin` and `planetOBJReq0WeirdScale4.bin` | Substitute Basilisk's local Itokawa OBJ, material and texture for the unavailable HIFI model. | Report both the missing OBJ and the failed import for each recorded path. |
+| `scenarioAsteroidArrival_UnityViz.bin` (Ryugu) | Keep all 18,321 complete messages and omit the incomplete final payload. | Detect the exact short payload and log the parse error and recovery. |
+| `scenarioDeployingSolarArrays_UnityViz.bin` | Keep all 2,118 complete messages and use Basilisk's local triangular panel OBJ. | Detect the short payload and log the parse error and recovery. Also report the missing panel if the original absolute path is absent. |
+| `quadrupleMOIMST.bin` | Use four synthetic unit axes from Basilisk's `scenarioMomentumDumping.py` and zero mount positions. Preserve the recorded wheel speeds and torques. | Identify all four invalid wheel mounts by index and skip them. |
+
+Use the synthetic mounts for playback testing only. The original physical
+geometry is unknown. The substitute Itokawa model tests import and scaling
+without reproducing the exact appearance of the HIFI mesh.
+
+[fixtures.json](fixtures.json) pins the five original and prepared files and
+the four model assets by SHA-256. Preparation checks message counts and the
+two partial payload lengths before publishing the directory. If a hash changes,
+review the input and the resulting data before updating the manifest.
+
+The negative run checks two scanner results and five player logs against the
+originals. Missing or unexpected diagnostics, a crash or a timeout fail the
+run. Passing the originals to the regular release run still reports the
+historical findings.
 
 ## Interpreting results
 
@@ -128,12 +166,6 @@ local paths and scenario data.
 
 The three BackwardSlashTest recordings must register the relative teddy bear OBJ
 and report a successful import under the original Windows-style path.
-
-Some historical inputs need review. The two planet OBJ files refer to an
-external Itokawa model. The suite's asteroid arrival and deploying solar arrays
-files have incomplete final messages. Four reaction wheel mounts in
-`quadrupleMOIMST.bin` are invalid. Keep these findings visible. Supply repaired
-positive examples separately and preserve the original recordings.
 
 ## Maintaining the checks
 

@@ -12,6 +12,16 @@ from google.protobuf.internal.encoder import _VarintBytes
 from report import Review
 
 
+class TruncatedFrame(Review):
+    """A complete length prefix followed by only part of the final payload."""
+
+    def __init__(self, count, available, declared):
+        super().__init__(f"After {count} messages, final payload has {available} of {declared} bytes")
+        self.count = count
+        self.available = available
+        self.declared = declared
+
+
 def schema(basilisk):
     folder = basilisk / "src/utilities/vizProtobuffer"
     if not (folder / "vizMessage_pb2.py").is_file():
@@ -38,7 +48,7 @@ def frames(path, message_type):
             length, start = _DecodeVarint32(data, pos)
             end = start + length
             if end > size:
-                raise Review(f"After {count} messages, final payload has {size - start} of {length} bytes")
+                raise TruncatedFrame(count, size - start, length)
             message = message_type.FromString(data[start:end])
             if not message.HasField("currentTime"):
                 raise ValueError(f"Message {count + 1} has no timestamp")

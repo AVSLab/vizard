@@ -1,0 +1,39 @@
+{
+  "recordings": {
+    "planetOBJCustomColor.bin": {
+      "messages": 6706,
+      "original_sha256": "8910eba9ae2526bf8d4d65fe65ecf6c40bfb3e969d06b4753afeaf9082eec4c2",
+      "prepared_sha256": "97b86df73de269eb4edaebb1c06cb721ced586c0f766024355f8aa16c696f594"
+    },
+    "planetOBJReq0WeirdScale4.bin": {
+      "messages": 6706,
+      "original_sha256": "027fd79d846b4bbb7be6778eebfb8472db9822ed6687f8cf3b58c1e8d12e81ce",
+      "prepared_sha256": "e8460cd651207a4b2afe45bdd77fdb3938229bd9111054bb7900eabbddc491c3"
+    },
+    "quadrupleMOIMST.bin": {
+      "messages": 522388,
+      "original_sha256": "db98ddb9c68b99a9a998d3f1c8ad49cedda56abe8e147fa87ae5241b2ed55407",
+      "prepared_sha256": "69e1d3ac1d1e4082c3c1db2bc15a15a9e568aad43b9da472d0219a1ec7ecd29e"
+    },
+    "scenarioAsteroidArrival_UnityViz.bin": {
+      "messages": 18321,
+      "original_sha256": "e096731ee5eb87f2f05c65950fe77e172072ed5f45be27dedca95d132c6520c0",
+      "prepared_sha256": "9d6c4ff9852fa33ee52349c8b4e70a85167431ebd98144261310a993c4755cae",
+      "final_payload_bytes": 559,
+      "declared_bytes": 830
+    },
+    "scenarioDeployingSolarArrays_UnityViz.bin": {
+      "messages": 2118,
+      "original_sha256": "f09f9b5e375802ce4662845f9d406fc1177152d5ff1c087ca3722835db6d7023",
+      "prepared_sha256": "708c5f1c00333af3b258e34fdf5037d3fa5efc1bf35e388f352508984c553cf8",
+      "final_payload_bytes": 1844,
+      "declared_bytes": 2374
+    }
+  },
+  "models": {
+    "models/Itokawa/ItokawaGrayscale.jpg": "10230e6bcb86c7fafd78a8b788bb2222c23871ebebdb28fb4b5772db1b33163e",
+    "models/Itokawa/ItokawaHayabusa.mtl": "f3d2484bdd1fdf4f215be78d89e3ec4330f2455b2643f473f605a15582fce485",
+    "models/Itokawa/ItokawaHayabusa.obj": "347aa605cd59756e1aae5491560dff7bb41f39eba3cfebe76274cbf1d898747a",
+    "models/triangularPanel.obj": "bb1a23fc5d20097224b68988ccb723a4365e2efcdb6355d317bf9c7270338313"
+  }
+}

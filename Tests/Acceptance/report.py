@@ -48,7 +48,8 @@ class Report:
         counts = Counter(row["status"] for row in self.rows)
         summary = dict(metadata=metadata, counts=counts, checks=self.rows)
         (self.output / "results.json").write_text(json.dumps(summary, indent=2) + "\n")
-        lines = ["# Vizard acceptance results", "", metadata["candidate"], "",
+        title = "Vizard negative regression results" if metadata.get("negative") else "Vizard acceptance results"
+        lines = [f"# {title}", "", metadata["candidate"], "",
                  "| Stage | Pass | Review | Fail |", "|---|---:|---:|---:|"]
         for stage in dict.fromkeys(row["stage"] for row in self.rows):
             totals = Counter(row["status"] for row in self.rows if row["stage"] == stage)

@@ -13,6 +13,7 @@ import tempfile
 
 import build
 import images
+import negative
 import opnav
 import player
 import recordings
@@ -29,7 +30,11 @@ def arguments():
     parser.add_argument("--scenes", action="store_true", help="Build and run the 17 diagnostic cases")
     parser.add_argument("--unity", type=Path, default=build.default_editor(), help="Unity Editor executable")
     parser.add_argument("--opnav", action="store_true", help="Use local port 5556 for nine live scenarios")
+    parser.add_argument("--negative", action="store_true",
+                        help="Run only the seven expected diagnostics against the original recordings")
     args = parser.parse_args()
+    if args.negative and (args.scenes or args.opnav):
+        parser.error("--negative runs separately from --scenes and --opnav")
     for name, path in vars(args).items():
         if isinstance(path, Path):
             setattr(args, name, path.expanduser().resolve())
@@ -66,7 +71,10 @@ def main():
     message_type = recordings.schema(args.basilisk)
     args.output.mkdir(parents=True)
     report = Report(args.output)
-    if args.scenes:
+    if args.negative:
+        metadata["negative"] = True
+        negative.run(args, report, message_type)
+    elif args.scenes:
         metadata["editor"] = str(args.unity)
         # Only the disposable build overlaps the installed-player tests. Run players
         # serially so that captures and the shared OpNav port do not compete.

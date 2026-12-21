@@ -160,6 +160,42 @@ def broadcast(app, suite, basilisk, folder):
     return verify(folder.name, read_log(log), status, 24)
 
 
+def station_links(app, suite, basilisk, folder):
+    message = recordings.schema(basilisk)
+    source = next(recordings.frames(suite / "fullLocFadingAndHiding.bin", message))
+
+    def samples():
+        for n, altitude in enumerate((400000, 600000, 500000, 500000, 400000, 400000, 400000, 400000), 1):  # m
+            msg = live.scene(message, 0)
+            msg.ClearField("cameras")
+            msg.currentTime.frameNumber = n
+            msg.currentTime.simTimeElapsed = n * 1_000_000_000  # ns
+            earth = msg.celestialBodies.add()
+            earth.CopyFrom(source.celestialBodies[0])
+            radius = earth.radiusEq * 1000  # m
+            station = msg.locations.add(stationName="Relay", parentBodyName="earth", label="Relay",
+                                        r_GP_P=[radius, 0, 0], gHat_P=[1, 0, 0], fieldOfView=90,  # deg
+                                        range=500000, isHidden=n == 6)  # m
+            station.color.extend([255, 0, 0, 255] if n < 4 else [0, 255, 0, 255])
+            receiver, other = msg.spacecraft
+            receiver.position[:] = [radius + altitude, 0, 0]
+            receiver.rotation[1] = 1 if n == 4 else 0  # half-turn about Y
+            other.position[:] = [radius + (399950 if n == 8 else 200000), 0 if n in (5, 8) else 800000, 0]  # m
+            for craft in msg.spacecraft:
+                craft.velocity[1] = 7600  # m/s
+            if n == 1:
+                msg.settings.showLocationCommLines = msg.settings.showLocationLabels = 1
+                msg.settings.useSimpleLocationMarkers = -1
+            else:
+                msg.ClearField("settings")
+            yield msg
+
+    with tempfile.TemporaryDirectory() as temp:
+        recording = Path(temp) / "links.bin"
+        recordings.write_frames(recording, samples())
+        return run_scene(app, recording, folder, 63)
+
+
 def sparse_tracks(app, suite, basilisk, folder):
     def samples():
         source = suite / "groundTracksWithBodySetColorChange.bin"
@@ -208,6 +244,7 @@ def camera_schedule(app, suite, basilisk, folder):
 
 
 GENERATED = {
+    "stationLinks": station_links,
     "broadcast": broadcast,
     "sparseTracks": sparse_tracks,
     "bufferedHistory": buffered_history,

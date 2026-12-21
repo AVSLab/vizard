@@ -23,7 +23,7 @@ py="../basilisk/.venv/bin/python"
     --suite "$originals" --output "$results/negative" --negative
 ```
 
-With the 34 listed recordings and an existing profile, expect 115 release checks
+With the 34 listed recordings and an existing profile, expect 116 release checks
 in `release/Summary.md` and seven separate regression checks in `negative/Summary.md`.
 Use the same candidate for both runs. If needed, pass `--app` to both invocations
 of `run.py` and `--basilisk` to all three commands.
@@ -37,7 +37,7 @@ nonzero status for any findings. Read `Summary.md` before interpreting the exit 
 | `--output` | Required. New directory outside both checkouts, the app, the suite and Vizard's profile. |
 | `--app` | Defaults to `../vizardBuilds/Vizard.app` relative to the Vizard checkout. |
 | `--basilisk` | Defaults to the sibling `../basilisk` checkout. Use its Python environment. |
-| `--scenes` | Build a temporary test player and drive 29 scenes, including four reference captures. |
+| `--scenes` | Build a temporary test player and drive 30 scenes, including four reference captures. |
 | `--unity` | Full path to the Editor executable, e.g. `/Applications/Unity/Hub/Editor/6000.0.74f1/Unity.app/Contents/MacOS/Unity`. Defaults to the project's version in Unity Hub. |
 | `--opnav` | Exercise DirectComm on a private loopback port and run nine live Basilisk OpNav scenarios serially on local TCP port 5556. |
 | `--negative` | Test only the original findings. Run separately from `--scenes` and `--opnav`. |
@@ -153,6 +153,12 @@ local paths and scenario data.
   and array samples, and the synthetic wheel displays and thrusters. The Ryugu
   and Bennu cases have distinct IDs and output directories despite sharing a filename.
   Never distribute the diagnostic build.
+- **Station links.** Use a generated Earth relay and a 0.25 m antenna offset.
+  At the 500 km limit, a half-turn reverses which side of the cutoff the antenna
+  occupies. Check the displayed endpoints, line and material colors, labels,
+  hiding and rewind across a zoom transition. Check obstruction 50 m from the
+  receiver in spacecraft view and 200 km away in planet view. The distant
+  obstruction in spacecraft view remains a separate projection issue.
 - **Broadcast.** Launch a receive-only viewer through its startup controls.
   A private loopback XPUB socket waits for both subscriptions before sending
   sparse telemetry, a setup and one numbered event. Check a single delivery
@@ -211,7 +217,7 @@ local paths and scenario data.
 | --- | --- | --- |
 | Startup and file selection | Fresh and copied profile startup, reload and subset reopen | Native picker, cancel, keyboard focus and upgrade from an actual older profile |
 | Cameras and trajectories | Earth target, chief changes and relative endpoints, unnamed craft, landing targets, docking selection and shadows, actual and osculating toggles, planet-to-spacecraft angle | Occlusion from additional angles, relative path shape, dashed arcs, reflections, shadows, scale and smooth camera motion |
-| Ground tracks and markers | LEO and GEO Earth–Moon transitions, sparse colors, open hyperbolic arcs, arc lengths, rewind and marker hide flags | Other inclinations, trajectory history colors, fading and visible near-side pixels |
+| Ground tracks and markers | LEO and GEO Earth–Moon transitions, sparse colors, open hyperbolic arcs, arc lengths, rewind, station links and label visibility | Other inclinations, trajectory history colors, fading and visible near-side pixels |
 | Sensors, panels and maps | Sensor readings, HUD counts, label changes, hidden states, rejected map IDs, subset persistence | Panel controls, alert tray, labels and visual alignment on effectors |
 | Large files | Seek forward and back through 522,388 messages and switch files twice | Extended memory use, Saturn's rings and panel responsiveness |
 | Models and cameras | Import diagnostics, scheduled writes, pixel depth test and five image comparisons | Material appearance, cold loading, visible DirectComm and multi-client broadcast |

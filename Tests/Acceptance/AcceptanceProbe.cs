@@ -443,6 +443,9 @@ public sealed partial class AcceptanceProbe : MonoBehaviour
             case "quadMapTest":
                 yield return Maps();
                 break;
+            case "stationLinks":
+                yield return StationLinks();
+                break;
             case "forceLocMarkersHiding":
                 yield return Stations(100);
                 break;

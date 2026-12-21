@@ -109,6 +109,13 @@ def check_release(args, report, message_type):
     if args.opnav:
         report.check("Live", "DirectComm recovery", live.reconnect, args.app,
                      args.output / "reconnect", message_type)
+        for mode in ("-noDisplay", "-directComm"):
+            folder = args.output / mode[1:]
+            report.check("Live", f"Instrument switching {mode}", live.instruments,
+                         args.app, folder / "instruments", message_type, mode)
+            for name in ("earth", "mars", "venus"):
+                report.check("Live", f"First {name} image {mode}", live.atmosphere,
+                             args.app, folder / name, args.suite, message_type, name, mode)
         report.check("Live", "Basilisk OpNav", opnav.run, args.app, args.basilisk, args.output / "live")
 
 

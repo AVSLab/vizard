@@ -11,10 +11,11 @@ import numpy as np
 from PIL import Image
 
 import player
+import recordings
 
 
 @contextmanager
-def session(app, folder, mode):
+def session(app, folder, mode, profile="assets"):
     import zmq
 
     with socket.socket() as port:
@@ -24,7 +25,7 @@ def session(app, folder, mode):
         peer.linger = 0
         peer.sndtimeo = peer.rcvtimeo = 20_000  # ms
         peer.connect(address)
-        with player.launch(app, folder, extra=(mode, address)) as (child, log, _):
+        with player.launch(app, folder, mode=profile, extra=(mode, address)) as (child, log, _):
             def request(command, *parts):
                 peer.send_multipart([command, *parts])
                 return peer.recv_multipart()
@@ -107,3 +108,84 @@ def reconnect(app, folder, message_type):
         if not (before < 100 and after > 156):
             raise ValueError(f"Target in wrong position: {before:.1f} -> {after:.1f}")
         return f"Rejected incompatible scene and recovered, target columns {before:.1f} -> {after:.1f}"
+
+
+def instruments(app, folder, message_type, mode):
+    with session(app, folder, mode) as request:
+        msg = scene(message_type, -5)
+        camera = msg.cameras.add()
+        camera.CopyFrom(msg.cameras[0])
+        camera.cameraID = 2
+        camera.resolution[:] = [320, 192]
+        camera.renderMode = 1
+        camera.depthMapClippingPlanes[:] = [.1, 100]  # m
+        update(request, msg, 1)
+        msg.ClearField("settings")
+        msg.spacecraft[1].position[1] = 0
+        update(request, msg, 2)
+        color = capture(request, folder, "first")
+        depth = capture(request, folder, "depth", camera=2, size=(320, 192))
+        msg.spacecraft[1].position[1] = 5
+        update(request, msg, 3)
+        restored = capture(request, folder, "color")
+        distance = depth[96, 160] @ np.array([1 / 255, 1 / 255**2, 1 / 255**3]) * 100  # m
+        # The near face is 24 m minus the 2 m half-width and the 0.4 m camera offset.
+        if abs(distance - 21.6) > .1:
+            raise ValueError(f"Expected target at 21.6 m, measured {distance:.3f} m")
+        first, last = target_column(color), target_column(restored)
+        if abs(first - 127.5) > 2 or abs(last - 188) > 4:
+            raise ValueError(f"Wrong camera pose or stale frame: {first:.1f} -> {last:.1f}")
+        return f"Target columns {first:.1f} -> {last:.1f}, depth {distance:.3f} m"
+
+
+def planet_scene(source, name):
+    msg = scene(type(source), 0)
+    del msg.spacecraft[1]
+    del msg.settings.customModels[1]
+    msg.settings.ambient = -1
+    msg.epoch.CopyFrom(source.epoch)
+    for key in (name, "sun"):
+        body = msg.celestialBodies.add()
+        body.CopyFrom(next(b for b in source.celestialBodies if b.bodyName == key))
+        body.position[:] = [0, 0, 0] if key == name else [1e11, 5e10, 2e10]  # m
+        body.velocity[:] = [0] * 3
+    radius = msg.celestialBodies[0].radiusEq * 1000  # m
+    msg.spacecraft[0].position[:] = [4 * radius, 0, 0]
+    msg.spacecraft[0].velocity[:] = [0, 3000, 0]  # m/s
+    return msg
+
+
+def atmosphere(app, folder, suite, message_type, name, mode):
+    source = next(recordings.frames(suite / "solarSystem_locationsX400.bin", message_type))
+    msg = planet_scene(source, name)
+    results = []
+    for profile in ("assets", "fresh"):
+        output = folder / profile
+        with session(app, output, mode, profile) as request:
+            update(request, msg, 1)
+            update(request, msg, 2)
+            first = capture(request, output, "first")
+            results.append(first)
+            if profile == "assets":
+                time.sleep(1)  # s, only after the immediate exposure
+                update(request, msg, 3)
+                results.append(capture(request, output, "later"))
+    return compare_atmosphere(*results)
+
+
+def compare_atmosphere(first, settled, fallback):
+    # At four radii with a 50 degree vertical field of view, the limb is at
+    # 71 pixels. Compare that annulus separately from the disk and the sky.
+    y, x = np.indices((256, 256))
+    radius = np.hypot(x - 127.5, y - 127.5)
+    limb = (radius > 62) & (radius < 74)
+    for image in (first, settled, fallback):
+        if image[radius < 50].mean() - image[radius > 85].mean() < 20:
+            raise ValueError("Missing centered planet against dark sky")
+    reference = settled[limb].astype(float)
+    drift = np.abs(first[limb] - reference).mean()
+    contrast = np.abs(fallback[limb] - reference).mean()
+    # The smallest measured HD versus standard difference was 20 levels (Mars).
+    if drift > 2 or contrast < 8:
+        raise ValueError(f"Early or missing HD material: drift {drift:.2f}, contrast {contrast:.2f}")
+    return f"First-to-settled limb difference {drift:.2f}, HD-to-standard {contrast:.2f}"

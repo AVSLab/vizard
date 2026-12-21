@@ -23,7 +23,7 @@ py="../basilisk/.venv/bin/python"
     --suite "$originals" --output "$results/negative" --negative
 ```
 
-With the 34 listed recordings and an existing profile, expect 101 release checks
+With the 34 listed recordings and an existing profile, expect 109 release checks
 in `release/Summary.md` and seven separate regression checks in `negative/Summary.md`.
 Use the same candidate for both runs. If needed, pass `--app` to both invocations
 of `run.py` and `--basilisk` to all three commands.
@@ -165,6 +165,13 @@ local paths and scenario data.
   Check the mismatch reason and blocked input, image and sparse update requests.
   Send a valid restart on the same connection and verify input resumes and the
   rendered target moves to the opposite side of the frame.
+- **First live images.** Both DirectComm and headless OpNav capture color,
+  depth and color from two camera resolutions. A moving target checks frame
+  selection, the 21.6 m surface distance and the restored color camera.
+  Separate sessions use Earth, Mars and Venus data from the solar-system
+  recording. Compare the first planet limb with a settled exposure and a
+  separate run without catalogs. The initial limits are at most 2 RGB levels
+  of drift and at least 8 levels of HD-to-standard contrast on the reference Mac.
 - **Live OpNav.** Use Basilisk's own stop-time, camera ID, timestamp and PNG checks
   against the supplied player. Two cameras at ten exposures in each of nine
   scenarios give 180 images. This checks valid delivery and decoding. It does

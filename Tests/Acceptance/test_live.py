@@ -28,6 +28,18 @@ class LiveTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 live.capture(Mock(return_value=reply), Path("."), "invalid")
 
+    def test_missing_delayed_and_blank_atmospheres_fail(self):
+        y, x = np.indices((256, 256))
+        disk = np.hypot(x - 127.5, y - 127.5) < 71
+        hd = np.zeros((256, 256, 3), dtype=np.uint8)
+        hd[disk] = 140
+        fallback = hd // 2
+        live.compare_atmosphere(hd, hd, fallback)
+        for first, later, standard in ((fallback, hd, fallback), (hd, hd, hd),
+                                       (hd, hd, np.zeros_like(hd))):
+            with self.assertRaises(ValueError):
+                live.compare_atmosphere(first, later, standard)
+
     def test_target_must_be_visible(self):
         image = np.zeros((256, 256, 3))
         with self.assertRaises(ValueError):

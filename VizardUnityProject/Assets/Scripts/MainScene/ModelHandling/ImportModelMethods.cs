@@ -235,6 +235,7 @@ public class ImportModelMethods : MonoBehaviour
         {
             var newObject = new GameObject(Path.GetFileNameWithoutExtension(filePath));
             await gltf.InstantiateMainSceneAsync(newObject.transform);
+            newObject.AddComponent<GlbModel>();
             FinalizeModel(newObject, settings, triggerTuningPanel);
         }
         else

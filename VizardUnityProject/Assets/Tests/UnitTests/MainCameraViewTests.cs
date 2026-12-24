@@ -118,11 +118,81 @@ public class MainCameraViewTests : PlaybackTestFixture
         var target = new GameObject(name) { tag = "Spacecraft" };
         target.transform.SetParent(root.transform);
         var controller = target.AddComponent<SpacecraftController>();
+        controller.spacecraftName = name;
         controller.spacecraftIndex = Craft.SpacecraftList.Count;
         controller.meshDimension = 2.93f; // [m]
         controller.minDimension = 1; // [m]
         Craft.SpacecraftList.Add(target);
         return target;
+    }
+
+    [Test]
+    public void GlbPlanetReflectionFollowsVisibleAssemblyOnly()
+    {
+        var previousParts = Craft.ParentAndEffectorDictionary;
+        var wing = AddSpacecraft("wing");
+        Craft.ParentAndEffectorDictionary = new Dictionary<string, List<int>> { [spacecraft.name] = new List<int> { 1 } };
+        Cameras.MainCamera = rig.gameObject.AddComponent<Camera>();
+        Cameras.CameraTarget = spacecraft;
+        Cameras.CameraTargetIsSpacecraftOrEffector = true;
+        Bodies.ViewIsSpacecraftLocal = true;
+
+        // Keep only the test geometry active. The fixture's rig and controllers stay inactive.
+        var busModel = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        var wingModel = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        try
+        {
+            spacecraft.GetComponent<SpacecraftController>().spacecraftModel = busModel;
+            wing.GetComponent<SpacecraftController>().spacecraftModel = wingModel;
+            wingModel.transform.position = 5 * Vector3.right; // [Unity units]
+            view.UpdateGlbReflection(true);
+            Assert.IsNull(rig.GetComponentInChildren<ReflectionProbe>(true), "No GLB in view");
+
+            wingModel.transform.localScale = new Vector3(1, 1, 0); // Flat solar panel
+            wingModel.AddComponent<GlbModel>();
+            view.UpdateGlbReflection(false);
+            Assert.IsNull(rig.GetComponentInChildren<ReflectionProbe>(true), "Realtime reflections disabled");
+            view.UpdateGlbReflection(true);
+            var probe = rig.GetComponentInChildren<ReflectionProbe>(true);
+            Assert.IsTrue(probe && probe.enabled);
+            Assert.AreEqual(wingModel.transform.position, probe.transform.position);
+            Assert.Greater(probe.size.z, 0f);
+            Assert.AreEqual(LayerMask.GetMask("Gravity"), probe.cullingMask);
+            Assert.AreNotEqual(0, probe.cullingMask);
+            Assert.AreEqual(UnityEngine.Rendering.ReflectionProbeMode.Realtime, probe.mode);
+
+            busModel.AddComponent<GlbModel>();
+            wingModel.transform.position = 4 * Vector3.up; // [Unity units]
+            Cameras.MainCamera.farClipPlane = 2200f; // [Unity units]
+            view.UpdateGlbReflection(true);
+            Assert.AreEqual(1, rig.GetComponentsInChildren<ReflectionProbe>(true).Length);
+            Assert.AreEqual(2 * Vector3.up, probe.transform.position); // [Unity units]
+            Assert.GreaterOrEqual(probe.size.y, 5f); // [Unity units]
+            Assert.AreEqual(Cameras.MainCamera.farClipPlane, probe.farClipPlane);
+
+            Bodies.ViewIsSpacecraftLocal = false;
+            view.UpdateGlbReflection(true);
+            Assert.IsFalse(probe.enabled);
+            Bodies.ViewIsSpacecraftLocal = true;
+            view.UpdateGlbReflection(true);
+            Assert.IsTrue(probe.enabled);
+            Cameras.CameraTarget = AddSpacecraft("other");
+            view.UpdateGlbReflection(true);
+            Assert.IsFalse(probe.enabled, "The other spacecraft has no GLB");
+            Cameras.CameraTarget = spacecraft;
+            view.UpdateGlbReflection(true);
+            Assert.IsTrue(probe.enabled);
+            busModel.SetActive(false);
+            wingModel.SetActive(false);
+            view.UpdateGlbReflection(true);
+            Assert.IsFalse(probe.enabled);
+        }
+        finally
+        {
+            Craft.ParentAndEffectorDictionary = previousParts;
+            Object.DestroyImmediate(busModel);
+            Object.DestroyImmediate(wingModel);
+        }
     }
 
     private double EnterPlanetView()

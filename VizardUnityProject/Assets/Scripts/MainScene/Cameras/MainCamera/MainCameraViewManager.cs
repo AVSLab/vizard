@@ -19,6 +19,7 @@
 
 using System.Linq;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 /// <summary>
 /// Manages transition to different view scales, maintains camera offset
@@ -44,6 +45,9 @@ public class MainCameraViewManager : MonoBehaviour
     // In a spacecraft-only scene, the optional origin marker shares the moving local frame.
     private Transform inertialOrigin;
 
+    // A single capture serves the focused spacecraft and its articulated models.
+    private ReflectionProbe glbProbe;
+
     //Non-Hill Frame camera following
     private Vector3 offsetUnity = new Vector3(35, 35, 35); //offset of camera from camera target
     private Vector3 cameraUp = new Vector3(0, 1, 0); //up vector of main camera
@@ -64,6 +68,52 @@ public class MainCameraViewManager : MonoBehaviour
         mainCameraMovementController = GetComponent<MainCameraMovementController>();
     #endif
         cameraRigTransform = mainCameraMovementController.cameraRigTransform;
+    }
+
+    private void LateUpdate()
+    {
+        UpdateGlbReflection(QualitySettings.realtimeReflectionProbes);
+    }
+
+    private void OnDisable()
+    {
+        if (glbProbe) glbProbe.enabled = false;
+    }
+
+    internal void UpdateGlbReflection(bool realtimeEnabled)
+    {
+        var camera = MainCameraUtilities.MainCamera;
+        if (!realtimeEnabled || !camera || !FollowHillFrame || !CelestialBodyStateUtilities.ViewIsSpacecraftLocal ||
+            !GlbModel.TryGetAssemblyBounds(CelestialBodyStateUtilities.SpacecraftScaleReference(), out var bounds))
+        {
+            if (glbProbe) glbProbe.enabled = false;
+            return;
+        }
+
+        if (!glbProbe)
+        {
+            var capture = new GameObject("GLB planet reflections");
+            capture.transform.SetParent(transform, false);
+            glbProbe = capture.AddComponent<ReflectionProbe>();
+            glbProbe.mode = ReflectionProbeMode.Realtime;
+            glbProbe.refreshMode = ReflectionProbeRefreshMode.EveryFrame;
+            glbProbe.timeSlicingMode = ReflectionProbeTimeSlicingMode.IndividualFaces;
+            glbProbe.resolution = 512;
+            glbProbe.hdr = true;
+            glbProbe.boxProjection = false;
+            glbProbe.clearFlags = ReflectionProbeClearFlags.SolidColor;
+            glbProbe.backgroundColor = Color.black;
+            // Capture the projected planets without the spacecraft, HUD or link graphics.
+            glbProbe.cullingMask = LayerMask.GetMask("Gravity");
+        }
+
+        glbProbe.transform.SetPositionAndRotation(bounds.center, Quaternion.identity);
+        // Give even a single flat panel a nonzero probe volume on all three axes.
+        bounds.Expand(0.1f * bounds.size.magnitude);
+        glbProbe.size = bounds.size;
+        glbProbe.nearClipPlane = camera.nearClipPlane;
+        glbProbe.farClipPlane = camera.farClipPlane;
+        glbProbe.enabled = true;
     }
 
     /// <summary>

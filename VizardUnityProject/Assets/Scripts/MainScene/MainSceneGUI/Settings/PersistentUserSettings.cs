@@ -26,6 +26,10 @@ using UnityEngine;
 /// </summary>
 public static class PersistentUserSettings
 {
+    // Local rendering preference. Keep it independent of the Basilisk message format.
+    private const string ReflectionKey = "Vizard.SpacecraftReflections";
+    internal static SpacecraftReflectionQuality ReflectionQuality = SpacecraftReflectionQuality.Medium;
+
     private static string persistentSettingsPath = Application.persistentDataPath+"/VizardPersistentSettings.bin";
     public static VizMessage.Types.VizSettingsPb persistentSettingsFromLastSave = new VizMessage.Types.VizSettingsPb()
     {
@@ -68,6 +72,7 @@ public static class PersistentUserSettings
     };
     public static void WritePersistentSettings()
     {
+        PlayerPrefs.SetInt(ReflectionKey, (int)ReflectionQuality);
         if (!Directory.Exists(Path.GetDirectoryName(persistentSettingsPath)))
         {
             Directory.CreateDirectory(Path.GetDirectoryName(persistentSettingsPath));
@@ -83,6 +88,9 @@ public static class PersistentUserSettings
 
     public static void ReadPersistentSettings()
     {
+        int quality = PlayerPrefs.GetInt(ReflectionKey, (int)SpacecraftReflectionQuality.Medium);
+        ReflectionQuality = quality >= 0 && quality <= (int)SpacecraftReflectionQuality.High
+            ? (SpacecraftReflectionQuality)quality : SpacecraftReflectionQuality.Medium;
         if (File.Exists(persistentSettingsPath))
         {
             using (FileStream msgFile =
@@ -102,7 +110,7 @@ public static class PersistentUserSettings
 
     public static void RestoreVizDefaultSettings()
     { 
-        //Can I just use the UserGUISettings method and send a reset settings message by pushing a button?
+        ReflectionQuality = SpacecraftReflectionQuality.Medium;
         
         persistentSettingsFromLastSave = defaultSettings.Clone();
         currentSessionUserAppliedSettings = defaultSettings.Clone();

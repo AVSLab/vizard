@@ -64,7 +64,7 @@ GameObject:
   - component: {fileID: 1656409610035810281}
   - component: {fileID: 7694502366144180112}
   - component: {fileID: 8296292905566326566}
-  m_Layer: 8
+  m_Layer: 25
   m_Name: Mesh
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -149,7 +149,7 @@ GameObject:
   m_Component:
   - component: {fileID: 105760077790090920}
   - component: {fileID: 1231595390455451931}
-  m_Layer: 8
+  m_Layer: 25
   m_Name: QuadMap
   m_TagString: Untagged
   m_Icon: {fileID: 0}

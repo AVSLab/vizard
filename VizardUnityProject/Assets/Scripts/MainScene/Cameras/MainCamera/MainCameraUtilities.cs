@@ -18,7 +18,6 @@
  */
 
 using System.Collections.Generic;
-using System.Linq;
 using UnityEngine;
 using Unity.Mathematics;
 /// <summary>
@@ -31,7 +30,6 @@ public static class MainCameraUtilities
     public static Camera MainCamera; //Vizard Main Scene Camera
     public static List<Camera> SecondaryCameras = new List<Camera>(); //All secondary cameras (instrument and standard) in Vizard Main scene
     public static List<GameObject> InstrumentCameras = new List<GameObject>(); //All instrument cameras in Vizard Main scene
-    private static List<ReflectionProbe> reflectionProbesInScene; //All reflection probes in Vizard Main scene
     
     //Main camera target
     public static GameObject CameraTarget;  //Current main camera target
@@ -220,37 +218,11 @@ public static class MainCameraUtilities
         CelestialBodyStateUtilities.ViewIsSpacecraftLocal = true;
     }
 
-    /// <summary>
-    /// Find all the reflection probes current in scene and update their clipping planes
-    /// </summary>
-    public static void FindAllReflectionProbes()
-    {
-        ReflectionProbe[] tempReflectionProbesInScene = Object.FindObjectsByType<ReflectionProbe>(FindObjectsSortMode.None);
-        reflectionProbesInScene = tempReflectionProbesInScene.ToList();
-        SetReflectionProbeAndSecondaryCameraClippingPlanes();
-    }
-    
-    /// <summary>
-    /// Set the near and far clipping planes of all reflection probes
-    /// and secondary cameras to main camera's current clipping plane settings.
-    /// </summary>
-    public static void SetReflectionProbeAndSecondaryCameraClippingPlanes()
+    /// <summary>Match the secondary cameras to the main camera's clipping planes.</summary>
+    public static void SetSecondaryCameraClippingPlanes()
     {
         float nearClipPlane = MainCamera.nearClipPlane;
         float farClipPlane = MainCamera.farClipPlane;
-
-        if (reflectionProbesInScene.Count>0)
-        {
-            for(int i = 0; i < reflectionProbesInScene.Count; i++)
-            {
-                if (reflectionProbesInScene[i]!=null)
-                {
-                    reflectionProbesInScene[i].nearClipPlane = nearClipPlane;
-                    reflectionProbesInScene[i].farClipPlane = farClipPlane;
-                }
-            }
-        }
-
         if (SecondaryCameras.Count > 0)
         {
             for (int i = 0; i < SecondaryCameras.Count; i++)
@@ -306,7 +278,6 @@ public static class MainCameraUtilities
     {
         SecondaryCameras = new List<Camera>();
         InstrumentCameras = new List<GameObject>();
-        reflectionProbesInScene = new List<ReflectionProbe>();
         CameraTarget = null;
         CameraTargetName ="";
         CameraTargetIndex=0;

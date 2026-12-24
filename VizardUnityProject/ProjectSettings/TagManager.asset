@@ -42,7 +42,7 @@ TagManager:
   - HUDshells
   - DepthTest
   - LabelMarkers
-  - 
+  - QuadMap
   - VR_UI_Raycast
   - 
   - 

@@ -24,7 +24,6 @@ using Unity.Profiling;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
-using UnityEngine.Rendering;
 using UnityEngine.ResourceManagement.AsyncOperations;
 using VizProtobufferMessage;
 
@@ -49,6 +48,8 @@ public class SpacecraftController : MonoBehaviour {
     public GameObject orbitLine;
 	
     public GameObject spacecraftModel;
+    private Renderer[] modelRenderers;
+    internal Renderer[] ModelRenderers => modelRenderers ??= spacecraftModel.GetComponentsInChildren<Renderer>(true);
     public GameObject clickableCollider;
     public GameObject inertialCoordinateAxes;
     public GameObject hillFrameCoordinateAxes;
@@ -117,6 +118,7 @@ public class SpacecraftController : MonoBehaviour {
         }
 
         inNoDisplayMode = DataManager.InNoDisplayMode;
+        PrepareModelForReflections();
         spacecraftName = this.name; 
         modelKey = myMsg.ModelDictionaryKey;
 
@@ -188,7 +190,6 @@ public class SpacecraftController : MonoBehaviour {
             SetSpacecraftSpecificSprite(myMsg.SpacecraftSprite, myLogo);
             ApplyCurrentEmissionSetting();
             clickableCollider.SetActive(true);
-            MainCameraUtilities.FindAllReflectionProbes();
         }
 
         return parentSpacecraftName;
@@ -1014,7 +1015,6 @@ public class SpacecraftController : MonoBehaviour {
             GameObject newModel = Instantiate(operation.Result); 
             VizardGUISettings.PopRemoteAssetLoadFromList(modelKey, true);
             ChangeLayerOfAllChildren(newModel.transform, 11);
-            ConfigureReflectionProbes(newModel);
             ReplaceSpacecraftModelAndUpdate(newModel);
         }
         else
@@ -1034,36 +1034,12 @@ public class SpacecraftController : MonoBehaviour {
         }
     }
 
-    private void ConfigureReflectionProbes(GameObject model)
+    internal void PrepareModelForReflections()
     {
-        ReflectionProbe[] allProbes = model.GetComponentsInChildren<ReflectionProbe>();
-
-        if (allProbes.Length > 0)
-        {
-            VizardGUISettings.UpdateErrorMessages(
-                $"Reflection probes on {modelKey} have been optimized for Vizard.  Box offset has not been changed.");
-            foreach (ReflectionProbe probe in allProbes)
-            {
-                probe.mode = ReflectionProbeMode.Realtime;
-                probe.refreshMode = ReflectionProbeRefreshMode.EveryFrame;
-                probe.timeSlicingMode = ReflectionProbeTimeSlicingMode.IndividualFaces;
-
-                probe.importance = 1;
-                probe.intensity = 1;
-                probe.boxProjection = false;
-                probe.size = 30f * Vector3.one;
-
-                probe.resolution = 1024;
-                probe.hdr = true;
-                probe.shadowDistance = 100;
-                probe.clearFlags = ReflectionProbeClearFlags.SolidColor;
-                probe.backgroundColor = Color.black;
-                probe.cullingMask = ((1 << 0)|(1<<8)|(1<<11));
-                probe.nearClipPlane = MainCameraUtilities.MainCamera.nearClipPlane;
-                probe.farClipPlane = MainCameraUtilities.MainCamera.farClipPlane; 
-            }
-        }
-        MainCameraUtilities.FindAllReflectionProbes();
+        // The camera owns the only capture, even for prefabs with probes on inactive panels.
+        modelRenderers = null;
+        foreach (var probe in spacecraftModel.GetComponentsInChildren<ReflectionProbe>(true))
+            probe.enabled = false;
     }
 
     private void FinalizeAppliedModel(GameObject newModel)
@@ -1082,6 +1058,7 @@ public class SpacecraftController : MonoBehaviour {
         newModel.transform.SetSiblingIndex(0);
 	
         spacecraftModel = newModel;
+        PrepareModelForReflections();
         spacecraftModel.transform.localPosition = incomingPosition;
         spacecraftModel.transform.localRotation = incomingRotation;
         spacecraftModel.transform.localScale = incomingScale;

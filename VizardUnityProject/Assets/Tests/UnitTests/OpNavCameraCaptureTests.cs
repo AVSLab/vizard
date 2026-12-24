@@ -183,7 +183,7 @@ public class OpNavCameraCaptureTests : PlaybackTestFixture
         instruments[0].ShowHUDElementsInImage = off;
         instruments[1].RenderMode = 1 - renderMode;
         instruments[1].ShowHUDElementsInImage = 1;
-        int physical = LayerMask.GetMask("Default", "SpacecraftUnlit", "Gravity", "Spacecraft");
+        int physical = LayerMask.GetMask("Default", "SpacecraftUnlit", "Gravity", "Spacecraft", "QuadMap");
         int overlays = LayerMask.GetMask("Antenna", "HeadsUpDisplays", "HUDshells");
         camera.cullingMask = physical | overlays;
         foreach (int id in new[] { 1, 3, 1 })

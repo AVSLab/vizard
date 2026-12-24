@@ -245,6 +245,7 @@ public class ThrusterHUDMethods : MonoBehaviour
     //Will be called after all regular rendering is done
     public void OnRenderObject()
     {
+        if (Camera.current && Camera.current.cameraType == CameraType.Reflection) return;
         if ((thrusterNormalVisible) && (!inSpriteMode))
         {
             CreateLineMaterial();

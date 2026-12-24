@@ -46,7 +46,7 @@ public class MainCameraViewManager : MonoBehaviour
     private Transform inertialOrigin;
 
     // A single capture serves the focused spacecraft and its articulated models.
-    private ReflectionProbe glbProbe;
+    private ReflectionProbe spacecraftProbe;
 
     //Non-Hill Frame camera following
     private Vector3 offsetUnity = new Vector3(35, 35, 35); //offset of camera from camera target
@@ -72,48 +72,50 @@ public class MainCameraViewManager : MonoBehaviour
 
     private void LateUpdate()
     {
-        UpdateGlbReflection(QualitySettings.realtimeReflectionProbes);
+        UpdateSpacecraftReflection(QualitySettings.realtimeReflectionProbes
+            ? PersistentUserSettings.ReflectionQuality : SpacecraftReflectionQuality.Off);
     }
 
     private void OnDisable()
     {
-        if (glbProbe) glbProbe.enabled = false;
+        if (spacecraftProbe) spacecraftProbe.enabled = false;
     }
 
-    internal void UpdateGlbReflection(bool realtimeEnabled)
+    internal void UpdateSpacecraftReflection(SpacecraftReflectionQuality quality)
     {
         var camera = MainCameraUtilities.MainCamera;
-        if (!realtimeEnabled || !camera || !FollowHillFrame || !CelestialBodyStateUtilities.ViewIsSpacecraftLocal ||
-            !GlbModel.TryGetAssemblyBounds(CelestialBodyStateUtilities.SpacecraftScaleReference(), out var bounds))
+        int resolution = SpacecraftReflections.Resolution(quality);
+        if (resolution == 0 || !camera || !FollowHillFrame || !CelestialBodyStateUtilities.ViewIsSpacecraftLocal ||
+            !SpacecraftReflections.TryGetAssemblyBounds(CelestialBodyStateUtilities.SpacecraftScaleReference(), out var bounds))
         {
-            if (glbProbe) glbProbe.enabled = false;
+            if (spacecraftProbe) spacecraftProbe.enabled = false;
             return;
         }
 
-        if (!glbProbe)
+        if (!spacecraftProbe)
         {
-            var capture = new GameObject("GLB planet reflections");
+            var capture = new GameObject("Spacecraft planet reflections");
             capture.transform.SetParent(transform, false);
-            glbProbe = capture.AddComponent<ReflectionProbe>();
-            glbProbe.mode = ReflectionProbeMode.Realtime;
-            glbProbe.refreshMode = ReflectionProbeRefreshMode.EveryFrame;
-            glbProbe.timeSlicingMode = ReflectionProbeTimeSlicingMode.IndividualFaces;
-            glbProbe.resolution = 512;
-            glbProbe.hdr = true;
-            glbProbe.boxProjection = false;
-            glbProbe.clearFlags = ReflectionProbeClearFlags.SolidColor;
-            glbProbe.backgroundColor = Color.black;
+            spacecraftProbe = capture.AddComponent<ReflectionProbe>();
+            spacecraftProbe.mode = ReflectionProbeMode.Realtime;
+            spacecraftProbe.refreshMode = ReflectionProbeRefreshMode.EveryFrame;
+            spacecraftProbe.timeSlicingMode = ReflectionProbeTimeSlicingMode.IndividualFaces;
+            spacecraftProbe.hdr = true;
+            spacecraftProbe.boxProjection = false;
+            spacecraftProbe.clearFlags = ReflectionProbeClearFlags.SolidColor;
+            spacecraftProbe.backgroundColor = Color.black;
             // Capture the projected planets without the spacecraft, HUD or link graphics.
-            glbProbe.cullingMask = LayerMask.GetMask("Gravity");
+            spacecraftProbe.cullingMask = LayerMask.GetMask("Gravity");
         }
 
-        glbProbe.transform.SetPositionAndRotation(bounds.center, Quaternion.identity);
+        if (spacecraftProbe.resolution != resolution) spacecraftProbe.resolution = resolution;
+        spacecraftProbe.transform.SetPositionAndRotation(bounds.center, Quaternion.identity);
         // Give even a single flat panel a nonzero probe volume on all three axes.
         bounds.Expand(0.1f * bounds.size.magnitude);
-        glbProbe.size = bounds.size;
-        glbProbe.nearClipPlane = camera.nearClipPlane;
-        glbProbe.farClipPlane = camera.farClipPlane;
-        glbProbe.enabled = true;
+        spacecraftProbe.size = bounds.size;
+        spacecraftProbe.nearClipPlane = camera.nearClipPlane;
+        spacecraftProbe.farClipPlane = camera.farClipPlane;
+        spacecraftProbe.enabled = true;
     }
 
     /// <summary>
@@ -331,7 +333,7 @@ public class MainCameraViewManager : MonoBehaviour
     public void AdjustClippingPlanes(bool zoomIn)
     {
         float camDistToTarget = cameraRigTransform.position.magnitude;
-        bool setReflectionProbeAndSecondaryCameraClippingPlanes = false;
+        bool setSecondaryCameraClippingPlanes = false;
         float minClippingPlane = CelestialBodyStateUtilities.ViewIsSpacecraftLocal ? 0.1f : 10f;
         //If zooming in, reduce clipping planes to keep camera target within frustum
         if (zoomIn)
@@ -341,7 +343,7 @@ public class MainCameraViewManager : MonoBehaviour
             {
                 MainCameraUtilities.MainCamera.nearClipPlane /= 10f;
                 MainCameraUtilities.MainCamera.farClipPlane /= 10f;
-                setReflectionProbeAndSecondaryCameraClippingPlanes = true;
+                setSecondaryCameraClippingPlanes = true;
             }
         }
         //If zooming out, increase clipping planes to keep camera target within frustum
@@ -351,14 +353,14 @@ public class MainCameraViewManager : MonoBehaviour
             {
                 MainCameraUtilities.MainCamera.nearClipPlane *= 10f;
                 MainCameraUtilities.MainCamera.farClipPlane *= 10f;
-                setReflectionProbeAndSecondaryCameraClippingPlanes = true;
+                setSecondaryCameraClippingPlanes = true;
             }
         }
 
-        //Update all secondary cameras and reflection probes to current clipping plane settings
-        if (setReflectionProbeAndSecondaryCameraClippingPlanes)
+        //Update all secondary cameras to current clipping plane settings
+        if (setSecondaryCameraClippingPlanes)
         {
-            MainCameraUtilities.SetReflectionProbeAndSecondaryCameraClippingPlanes();
+            MainCameraUtilities.SetSecondaryCameraClippingPlanes();
         }
     }
 

@@ -52,6 +52,7 @@ public class SettingsPanelMethods : MonoBehaviour
 	[Header ("Main Camera Tab GUI Components")]
 	public TMP_InputField cameraAngularKeyboardRate;
 	public TMP_InputField cameraZoomKeyboardRate;
+	private TMP_Dropdown reflectionQuality;
 	
 	[Header ("Lines Tab GUI Components")]
 	//Orbit Lines
@@ -85,7 +86,48 @@ public class SettingsPanelMethods : MonoBehaviour
 	[Header("Broadcast Tab GUI Components")]
 	//Broadcast
 	public Toggle syncBroadcastViewersWithCommandVizardToggle;
+	internal void CreateReflectionControl()
+	{
+		// Both the desktop and VR panels have the camera rate row and share this dropdown style.
+		var rate = cameraAngularKeyboardRate.transform.parent.GetComponent<TextMeshProUGUI>();
+		var label = new GameObject("Spacecraft Reflections", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
+		label.gameObject.layer = rate.gameObject.layer;
+		label.rectTransform.SetParent(rate.transform.parent, false);
+		label.rectTransform.anchorMin = label.rectTransform.anchorMax = label.rectTransform.pivot = Vector2.up;
+		label.rectTransform.anchoredPosition = rate.rectTransform.anchoredPosition + Vector2.down * 30;
+		label.rectTransform.sizeDelta = new Vector2(205, 24);
+		label.font = rate.font;
+		label.fontSize = rate.fontSize;
+		label.color = rate.color;
+		label.alignment = TextAlignmentOptions.MidlineLeft;
+		label.text = "Spacecraft Reflections";
+		label.raycastTarget = false;
+
+		var prefab = Resources.Load<TMP_Dropdown>("Prefabs/GUIGenerics/GenericDropdown");
+		reflectionQuality = Instantiate(prefab, label.transform, false);
+		var rect = (RectTransform)reflectionQuality.transform;
+		rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.up;
+		rect.anchoredPosition = new Vector2(205, 0);
+		rect.sizeDelta = new Vector2(145, 24);
+		reflectionQuality.ClearOptions();
+		foreach (var level in System.Enum.GetNames(typeof(SpacecraftReflectionQuality)))
+			reflectionQuality.options.Add(new TMP_Dropdown.OptionData(level));
+		reflectionQuality.onValueChanged.AddListener(value =>
+			PersistentUserSettings.ReflectionQuality = (SpacecraftReflectionQuality)value);
+		RefreshReflectionControl();
+	}
+
+	internal void RefreshReflectionControl()
+	{
+		if (!reflectionQuality) return;
+		reflectionQuality.interactable = QualitySettings.realtimeReflectionProbes;
+		reflectionQuality.SetValueWithoutNotify(reflectionQuality.interactable
+			? (int)PersistentUserSettings.ReflectionQuality : (int)SpacecraftReflectionQuality.Off);
+		reflectionQuality.RefreshShownValue();
+	}
+
 	void Awake(){
+		CreateReflectionControl();
 		if (RenderSettings.ambientIntensity>ambientLightingSlider.maxValue){
 			ambientLightingSlider.maxValue = RenderSettings.ambientIntensity;
 		}
@@ -141,6 +183,7 @@ public class SettingsPanelMethods : MonoBehaviour
 	    ApplyUserSettingsToPanel();
     }
     public void ApplyUserSettingsToPanel(){
+		RefreshReflectionControl();
 
 		transform.SetAsLastSibling();
 		

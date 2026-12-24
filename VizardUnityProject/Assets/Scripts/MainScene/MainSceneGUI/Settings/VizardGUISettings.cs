@@ -140,10 +140,13 @@ public static class VizardGUISettings
     public static GameObject ConsoleLog;
 
     private static bool isVRRadialMenuActive;
-    private static readonly LayerMask secondaryCameraDefaultLayerMask = ((1 << 0) | (1 << 7) | (1 << 8) | (1 << 11));
+    // Quad maps retain their previous camera visibility without entering the planet reflection.
+    private const int QuadMapLayer = 25;
+    private static readonly LayerMask secondaryCameraDefaultLayerMask =
+        (1 << 0) | (1 << 7) | (1 << 8) | (1 << 11) | (1 << QuadMapLayer);
 
     private static readonly LayerMask secondaryCameraHUDLayersIncludedMask =
-        ((1 << 0) | (1 << 7) | (1 << 8) | (1 << 11) | (1 << 14) | (1 << 16) | (1 << 22));
+        secondaryCameraDefaultLayerMask | (1 << 14) | (1 << 16) | (1 << 22);
 
     public const int VRUIRaycastLayer = 26;
 

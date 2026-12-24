@@ -19,10 +19,21 @@
 
 using UnityEngine;
 
-/// <summary>Tracks the rendered geometry of a runtime GLB instance for planet reflections.</summary>
-public sealed class GlbModel : MonoBehaviour
+internal enum SpacecraftReflectionQuality
 {
-    private Renderer[] meshes;
+    Off, Low, Medium, High
+}
+
+/// <summary>World bounds and capture resolution for the shared spacecraft reflection probe.</summary>
+internal static class SpacecraftReflections
+{
+    internal static int Resolution(SpacecraftReflectionQuality quality) => quality switch
+    {
+        SpacecraftReflectionQuality.Low => 256,
+        SpacecraftReflectionQuality.Medium => 512,
+        SpacecraftReflectionQuality.High => 1024,
+        _ => 0
+    };
 
     internal static bool TryGetAssemblyBounds(SpacecraftController vehicle, out Bounds bounds)
     {
@@ -47,11 +58,9 @@ public sealed class GlbModel : MonoBehaviour
     private static void IncludeModel(SpacecraftController body, ref Bounds bounds, ref bool found)
     {
         var model = body.spacecraftModel;
-        if (!model || !model.activeInHierarchy || !model.TryGetComponent<GlbModel>(out var glb)) return;
+        if (!model || !model.activeInHierarchy) return;
 
-        // Cache renderer references on the clone, but use current world bounds as the joints move.
-        glb.meshes ??= model.GetComponentsInChildren<Renderer>(true);
-        foreach (var mesh in glb.meshes)
+        foreach (var mesh in body.ModelRenderers)
         {
             if (!mesh || !mesh.enabled || !mesh.gameObject.activeInHierarchy) continue;
             if (found) bounds.Encapsulate(mesh.bounds);

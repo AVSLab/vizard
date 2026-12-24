@@ -127,7 +127,7 @@ public class MainCameraViewTests : PlaybackTestFixture
     }
 
     [Test]
-    public void GlbPlanetReflectionFollowsVisibleAssemblyOnly()
+    public void PlanetReflectionFollowsVisibleAssemblyOnly()
     {
         var previousParts = Craft.ParentAndEffectorDictionary;
         var wing = AddSpacecraft("wing");
@@ -145,46 +145,53 @@ public class MainCameraViewTests : PlaybackTestFixture
             spacecraft.GetComponent<SpacecraftController>().spacecraftModel = busModel;
             wing.GetComponent<SpacecraftController>().spacecraftModel = wingModel;
             wingModel.transform.position = 5 * Vector3.right; // [Unity units]
-            view.UpdateGlbReflection(true);
-            Assert.IsNull(rig.GetComponentInChildren<ReflectionProbe>(true), "No GLB in view");
+            busModel.SetActive(false);
 
             wingModel.transform.localScale = new Vector3(1, 1, 0); // Flat solar panel
-            wingModel.AddComponent<GlbModel>();
-            view.UpdateGlbReflection(false);
+            view.UpdateSpacecraftReflection(SpacecraftReflectionQuality.Off);
             Assert.IsNull(rig.GetComponentInChildren<ReflectionProbe>(true), "Realtime reflections disabled");
-            view.UpdateGlbReflection(true);
+            view.UpdateSpacecraftReflection(SpacecraftReflectionQuality.Medium);
             var probe = rig.GetComponentInChildren<ReflectionProbe>(true);
             Assert.IsTrue(probe && probe.enabled);
+            Assert.AreEqual(512, probe.resolution);
+            view.UpdateSpacecraftReflection(SpacecraftReflectionQuality.Low);
+            Assert.AreEqual(256, probe.resolution);
+            view.UpdateSpacecraftReflection(SpacecraftReflectionQuality.High);
+            Assert.AreEqual(1024, probe.resolution);
+            view.UpdateSpacecraftReflection(SpacecraftReflectionQuality.Off);
+            Assert.IsFalse(probe.enabled);
+            view.UpdateSpacecraftReflection(SpacecraftReflectionQuality.Medium);
+            Assert.IsTrue(probe.enabled);
             Assert.AreEqual(wingModel.transform.position, probe.transform.position);
             Assert.Greater(probe.size.z, 0f);
             Assert.AreEqual(LayerMask.GetMask("Gravity"), probe.cullingMask);
             Assert.AreNotEqual(0, probe.cullingMask);
             Assert.AreEqual(UnityEngine.Rendering.ReflectionProbeMode.Realtime, probe.mode);
 
-            busModel.AddComponent<GlbModel>();
+            busModel.SetActive(true);
             wingModel.transform.position = 4 * Vector3.up; // [Unity units]
             Cameras.MainCamera.farClipPlane = 2200f; // [Unity units]
-            view.UpdateGlbReflection(true);
+            view.UpdateSpacecraftReflection(SpacecraftReflectionQuality.Medium);
             Assert.AreEqual(1, rig.GetComponentsInChildren<ReflectionProbe>(true).Length);
             Assert.AreEqual(2 * Vector3.up, probe.transform.position); // [Unity units]
             Assert.GreaterOrEqual(probe.size.y, 5f); // [Unity units]
             Assert.AreEqual(Cameras.MainCamera.farClipPlane, probe.farClipPlane);
 
             Bodies.ViewIsSpacecraftLocal = false;
-            view.UpdateGlbReflection(true);
+            view.UpdateSpacecraftReflection(SpacecraftReflectionQuality.Medium);
             Assert.IsFalse(probe.enabled);
             Bodies.ViewIsSpacecraftLocal = true;
-            view.UpdateGlbReflection(true);
+            view.UpdateSpacecraftReflection(SpacecraftReflectionQuality.Medium);
             Assert.IsTrue(probe.enabled);
             Cameras.CameraTarget = AddSpacecraft("other");
-            view.UpdateGlbReflection(true);
-            Assert.IsFalse(probe.enabled, "The other spacecraft has no GLB");
+            view.UpdateSpacecraftReflection(SpacecraftReflectionQuality.Medium);
+            Assert.IsFalse(probe.enabled, "The other spacecraft has no visible model");
             Cameras.CameraTarget = spacecraft;
-            view.UpdateGlbReflection(true);
+            view.UpdateSpacecraftReflection(SpacecraftReflectionQuality.Medium);
             Assert.IsTrue(probe.enabled);
             busModel.SetActive(false);
             wingModel.SetActive(false);
-            view.UpdateGlbReflection(true);
+            view.UpdateSpacecraftReflection(SpacecraftReflectionQuality.Medium);
             Assert.IsFalse(probe.enabled);
         }
         finally
@@ -192,6 +199,62 @@ public class MainCameraViewTests : PlaybackTestFixture
             Craft.ParentAndEffectorDictionary = previousParts;
             Object.DestroyImmediate(busModel);
             Object.DestroyImmediate(wingModel);
+        }
+    }
+
+    [TestCase("BSKSAT_model")]
+    [TestCase("CubeSAT_3U")]
+    [TestCase("CubeSAT_6U")]
+    public void BuiltInModelsUseOnlyTheSharedCapture(string name)
+    {
+        var controller = spacecraft.GetComponent<SpacecraftController>();
+        var model = Object.Instantiate(Resources.Load<GameObject>("Models/" + name), spacecraft.transform);
+        controller.spacecraftModel = model;
+        controller.PrepareModelForReflections();
+        foreach (var probe in model.GetComponentsInChildren<ReflectionProbe>(true))
+            Assert.IsFalse(probe.enabled, probe.name);
+        Assert.IsNotEmpty(controller.ModelRenderers);
+    }
+
+    [Test]
+    public void QuadMapMeshIsVisibleToInstrumentsAndExcludedFromReflections()
+    {
+        var map = Resources.Load<GameObject>("Prefabs/QuadMap");
+        int layer = map.GetComponentInChildren<MeshRenderer>(true).gameObject.layer;
+        Assert.AreEqual(LayerMask.NameToLayer("QuadMap"), layer);
+        Assert.AreEqual(0, LayerMask.GetMask("Gravity") & (1 << layer));
+        var camera = rig.gameObject.AddComponent<Camera>();
+        foreach (bool hud in new[] { false, true })
+        {
+            VizardGUISettings.SetSecondaryCameraLayerMask(camera, hud);
+            Assert.AreNotEqual(0, camera.cullingMask & (1 << layer));
+        }
+    }
+
+    [Test]
+    public void ReflectionControlSelectsEachQualityAndRestoresTheSessionValue()
+    {
+        var previous = PersistentUserSettings.ReflectionQuality;
+        try
+        {
+            var panel = Object.Instantiate(Resources.Load<GameObject>("Prefabs/GUIPanels/SettingsPanel"), root.transform)
+                .GetComponentInChildren<SettingsPanelMethods>(true);
+            panel.CreateReflectionControl();
+            var dropdown = panel.GetComponentInChildren<TMPro.TMP_Dropdown>(true);
+            Assert.AreEqual(4, dropdown.options.Count);
+            foreach (SpacecraftReflectionQuality level in System.Enum.GetValues(typeof(SpacecraftReflectionQuality)))
+            {
+                dropdown.value = (int)level;
+                Assert.AreEqual(level, PersistentUserSettings.ReflectionQuality);
+                Assert.AreEqual(level.ToString(), dropdown.options[dropdown.value].text);
+            }
+            PersistentUserSettings.ReflectionQuality = SpacecraftReflectionQuality.Medium;
+            panel.RefreshReflectionControl();
+            Assert.AreEqual(QualitySettings.realtimeReflectionProbes ? 2 : 0, dropdown.value);
+        }
+        finally
+        {
+            PersistentUserSettings.ReflectionQuality = previous;
         }
     }
 
@@ -301,7 +364,7 @@ public class MainCameraViewTests : PlaybackTestFixture
         Cameras.MainCamera.nearClipPlane = 10f; // [Unity units] Main scene default
         Cameras.MainCamera.farClipPlane = 1e8f; // [Unity units]
         Cameras.DistanceToProjectionWallUnityUnits = 1000; // [Unity units]
-        Cameras.FindAllReflectionProbes();
+        Cameras.SetSecondaryCameraClippingPlanes();
 
         // The selectable origin is a scene object, never a celestial body in the message.
         var origin = new GameObject("OriginCameraTarget") { tag = "OriginTarget" };

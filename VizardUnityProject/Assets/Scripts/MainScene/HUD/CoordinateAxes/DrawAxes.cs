@@ -109,6 +109,7 @@ public class DrawAxes : MonoBehaviour
     // Will be called after all regular rendering is done
     public void OnRenderObject()
     {
+        if (Camera.current && Camera.current.cameraType == CameraType.Reflection) return;
         if (!isModelTuningCS) //Don't draw OpenGL Lines for model tuning (can't keep them out of main camera view)
         {
             // This draws the Basilisk right-handed coordinate axes where red = x, green = y, and blue = z

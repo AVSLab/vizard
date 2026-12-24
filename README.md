@@ -44,16 +44,23 @@ Cloning Vizard
 9. **Test local installation.** Press the Play button at the top center of the Unity Editor and in the Game screen, use the "Select" button to navigate to a Basilisk scenario .bin file to confirm successful installation.
 10. **Optional: Install C# IDE.** A C# IDE is recommended for script editing. Both Visual Studio and JetBrains Rider have optional packages to support Unity Development. 
 
-Planet reflections on imported spacecraft
+Spacecraft reflections
 ---------------------------------
-In a spacecraft close-up, Vizard captures the planets in a single real-time reflection probe
-shared by the focused vehicle and its articulated GLB parts. The High, Very High and Ultra
-quality levels enable these reflections. Vizard keeps the roughness and metallic values from
-the GLB. A smooth solar cell shows a sharper horizon than a rough one.
+Choose **File > Settings > Main Camera > Spacecraft Reflections** to set the local rendering
+quality. **Off** stops the capture. **Low**, **Medium** (default) and **High** use 256, 512
+and 1024 pixels per cubemap face, respectively. The setting is saved locally with your
+preferences. Unity quality levels that disable real-time probes also disable this control.
 
-To see the reflection, pause on the sunlit side of a planet and orbit the camera until the
-panel reflects the horizon toward the camera. Allow a few frames for the probe to refresh
-after seeking. Links, labels and spacecraft geometry are excluded from this capture.
+In a close-up, one probe follows the focused spacecraft and its articulated parts. It replaces
+the probes embedded in individual spacecraft models and switches off in wider views. Built-in,
+downloaded, GLB and OBJ models use the same capture. The shader and material determine how
+much of the reflection is visible. A smooth solar cell shows a sharper horizon than a rough one.
+
+Pause on the sunlit side of a planet and orbit the camera until a panel reflects the horizon
+toward you. Allow several frames for the probe to refresh after a seek. The probe captures
+celestial bodies and their rings. It excludes spacecraft, orbit lines, labels, links, camera
+frustums, reaction wheel graphics and quad maps. Quad maps retain their previous visibility
+in the main and instrument cameras.
 
 Starting a live simulation
 ---------------------------------
@@ -99,7 +106,7 @@ test or suite. No scene setup or running Basilisk process is needed.
 - `SubSocketTests` uses a local NetMQ publisher to check message delivery and verify that broadcast
   retries preserve custom topics and register each required topic once.
 - `BroadcastEventDialogTests` checks receive-only dialogs, late trainer settings, and repeated replies.
-- `MainCameraViewTests` checks camera tracking, view transitions and reflection coverage for moving GLB parts.
+- `MainCameraViewTests` checks camera tracking, view transitions and reflection controls, shared coverage and quad map exclusion.
 - `AtmosphereLoadingTests` uses in-memory materials and real Unity Addressables callbacks to check texture
   selection and atmosphere activation on Earth, Mars and Venus. Use the optional HD bundle for visual checks.
 

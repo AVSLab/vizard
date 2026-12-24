@@ -112,6 +112,7 @@ public class DrawTargetLines : MonoBehaviour
     // Will be called after all regular rendering is done
     public void OnRenderObject()
     {
+        if (Camera.current && Camera.current.cameraType == CameraType.Reflection) return;
         CreateLineMaterial();
         // Apply the line material
         GL.PushMatrix();

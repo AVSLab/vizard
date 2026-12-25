@@ -70,6 +70,14 @@ celestial bodies and their rings. It excludes spacecraft, orbit lines, labels, l
 frustums, reaction wheel graphics and quad maps. Quad maps retain their previous visibility
 in the main and instrument cameras.
 
+Planet glow
+---------------------------------
+**File > Settings > General > Planet Glow** scales the sunlight reflected onto
+spacecraft by nearby planets and moons. It works in local views while tracking
+a spacecraft or an attached part and requires a Sun message. Vizard uses each
+body's color, apparent size and illuminated phase. The slider leaves direct
+sunlight, ambient lighting and spacecraft reflection quality unchanged.
+
 Sunlight in heliocentric view
 ---------------------------------
 Each visible spacecraft uses parallel rays from its own direction to the Sun. Vizard

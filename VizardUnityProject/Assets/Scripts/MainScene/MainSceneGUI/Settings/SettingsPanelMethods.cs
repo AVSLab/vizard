@@ -30,6 +30,9 @@ public class SettingsPanelMethods : MonoBehaviour
 	public TextMeshProUGUI ambientText;
 	public Slider emissiveSlider;
 	public TextMeshProUGUI emissiveText;
+	private Slider planetshineSlider;
+	private TextMeshProUGUI planetshineLabel;
+	private TextMeshProUGUI planetshineHoverText;
 	public TMP_InputField sunIntensity;
 	public Toggle attenuateSunWithDistanceToggle;
 	[Header (" ")]
@@ -87,6 +90,50 @@ public class SettingsPanelMethods : MonoBehaviour
 	[Header("Broadcast Tab GUI Components")]
 	//Broadcast
 	public Toggle syncBroadcastViewersWithCommandVizardToggle;
+
+	internal void CreatePlanetshineControl()
+	{
+		if (planetshineSlider) return;
+		// Insert a matching row below the spacecraft shadow slider in General > Lighting.
+		var shadows = (RectTransform)emissiveSlider.transform.parent;
+		var spacing = Vector2.down * shadows.rect.height;
+		foreach (RectTransform row in shadows.parent)
+			if (row.anchoredPosition.y < shadows.anchoredPosition.y)
+				row.anchoredPosition += spacing;
+
+		var glow = Instantiate((RectTransform)ambientLightingSlider.transform.parent, shadows.parent);
+		glow.name = "Planet Glow";
+		glow.SetSiblingIndex(shadows.GetSiblingIndex() + 1);
+		glow.anchoredPosition = shadows.anchoredPosition + spacing;
+		planetshineLabel = glow.GetComponent<TextMeshProUGUI>();
+		planetshineSlider = glow.GetComponentInChildren<Slider>(true);
+		planetshineSlider.name = "PlanetshineSlider";
+		planetshineSlider.maxValue = PersistentUserSettings.MaxPlanetshineMultiplier;
+		planetshineHoverText = planetshineSlider.GetComponentInChildren<TextMeshProUGUI>(true);
+		planetshineHoverText.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 22);
+		planetshineSlider.onValueChanged.AddListener(value =>
+		{
+			PersistentUserSettings.PlanetshineMultiplier = value;
+			ShowPlanetshineValue(value);
+		});
+		RefreshPlanetshineControl();
+	}
+
+	internal void RefreshPlanetshineControl()
+	{
+		if (!planetshineSlider) return;
+		float value = PersistentUserSettings.PlanetshineMultiplier;
+		planetshineSlider.SetValueWithoutNotify(value);
+		ShowPlanetshineValue(value);
+	}
+
+	private void ShowPlanetshineValue(float value)
+	{
+		string number = value.ToString("0.00");
+		planetshineLabel.text = $"Planet Glow    {number}";
+		planetshineHoverText.text = number;
+	}
+
 	internal void CreateReflectionControl()
 	{
 		reflectionQuality = CreateCameraDropdown("Spacecraft Reflections", 1);
@@ -145,6 +192,7 @@ public class SettingsPanelMethods : MonoBehaviour
 	}
 
 	void Awake(){
+		CreatePlanetshineControl();
 		CreateReflectionControl();
 		if (RenderSettings.ambientIntensity>ambientLightingSlider.maxValue){
 			ambientLightingSlider.maxValue = RenderSettings.ambientIntensity;
@@ -201,6 +249,7 @@ public class SettingsPanelMethods : MonoBehaviour
 	    ApplyUserSettingsToPanel();
     }
     public void ApplyUserSettingsToPanel(){
+		RefreshPlanetshineControl();
 		RefreshReflectionControl();
 
 		transform.SetAsLastSibling();

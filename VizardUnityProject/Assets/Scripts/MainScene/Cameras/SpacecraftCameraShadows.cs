@@ -25,6 +25,7 @@ using Cameras = MainCameraUtilities;
 public sealed class SpacecraftCameraShadows : MonoBehaviour
 {
     private static SpacecraftCameraShadows activeOverride;
+    private readonly Planetshine planetshine = new Planetshine();
     private Camera viewer;
     private float previousFar;
     private float previousNear;
@@ -107,6 +108,7 @@ public sealed class SpacecraftCameraShadows : MonoBehaviour
             if (Bodies.ViewIsLocal)
             {
                 sunlight.Release();
+                planetshine.BeginView();
             }
             else sunlight.BeginView(viewer);
         }
@@ -157,6 +159,7 @@ public sealed class SpacecraftCameraShadows : MonoBehaviour
             viewer = null;
         }
         sunlight.EndView();
+        planetshine.EndView();
         QualitySettings.shadowDistance = previousDistance;
         activeOverride = null;
     }

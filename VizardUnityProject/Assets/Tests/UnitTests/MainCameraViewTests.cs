@@ -230,6 +230,107 @@ public class MainCameraViewTests : PlaybackTestFixture
         Assert.IsFalse(blanket.IsKeywordEnabled("_EMISSION"));
     }
 
+    [Test]
+    public void MultiplierScalesOnlyThePlanetshineLightAndZeroSkipsIt()
+    {
+        var previousSun = (Bodies.SunMsgAvailable, Bodies.SunTransform);
+        float previous = PersistentUserSettings.PlanetshineMultiplier;
+        var star = new GameObject("Sun");
+        try
+        {
+            var source = star.AddComponent<SunBuilder>();
+            source.sunDirectionalLight = star.AddComponent<Light>();
+            source.sunDirectionalLight.type = LightType.Directional;
+            source.sunDirectionalLight.intensity = 1.6f;
+            source.msgIndex = 1;
+            Bodies.SunMsgAvailable = true;
+            Bodies.SunTransform = star.transform;
+            Bodies.ViewIsLocal = true;
+            Cameras.CameraTarget = spacecraft;
+            Cameras.CameraTargetIndex = 0;
+            Cameras.CameraTargetIsSpacecraftOrEffector = true;
+            var planet = Bodies.CelestialBodiesList[0].GetComponent<PlanetController>();
+            planet.planetIndex = 0;
+            planet.planetRadius = 522.5f; // [m] Half the range in the camera fixture.
+            planet.bodyDictionaryKey = "earth";
+            MessageList.CurrentMessage.CelestialBodies.Add(new VizMessage.Types.CelestialBody
+                { Position = { 1.5e11, 0, 0 } }); // [m] Full phase.
+
+            var glow = new Planetshine();
+            foreach (double factor in new[] { 0.0, 1.0, 0.5, 2.0, 0.0 })
+            {
+                PersistentUserSettings.PlanetshineMultiplier = (float)factor;
+                glow.BeginView();
+                var fill = star.transform.Find("Planetshine");
+                if (factor == 0)
+                    Assert.IsTrue(!fill || !fill.GetComponent<Light>().enabled);
+                else
+                {
+                    var light = fill.GetComponent<Light>();
+                    Assert.IsTrue(light.enabled);
+                    Assert.AreEqual(1.6 * .16 * .25 * factor, light.intensity, 1e-6);
+                    Assert.AreEqual(.72f, light.color.r, 1e-6);
+                }
+                Assert.AreEqual(1.6f, source.sunDirectionalLight.intensity);
+                glow.EndView();
+            }
+        }
+        finally
+        {
+            Object.DestroyImmediate(star);
+            (Bodies.SunMsgAvailable, Bodies.SunTransform) = previousSun;
+            PersistentUserSettings.PlanetshineMultiplier = previous;
+        }
+    }
+
+    [Test]
+    public void PlanetGlowSliderSetsTheMultiplier()
+    {
+        float previous = PersistentUserSettings.PlanetshineMultiplier;
+        try
+        {
+            Assert.AreEqual(1f, PersistentUserSettings.DefaultPlanetshineMultiplier);
+            var panel = Object.Instantiate(Resources.Load<GameObject>("Prefabs/GUIPanels/SettingsPanel"), root.transform)
+                .GetComponentInChildren<SettingsPanelMethods>(true);
+            panel.CreatePlanetshineControl();
+            var slider = System.Array.Find(panel.GetComponentsInChildren<UnityEngine.UI.Slider>(true),
+                item => item.name == "PlanetshineSlider");
+            Assert.AreEqual(0f, slider.minValue);
+            Assert.AreEqual(2f, slider.maxValue);
+            Assert.AreEqual(previous, slider.value);
+            slider.value = 1.25f;
+            panel.RefreshPlanetshineControl();
+            Assert.AreEqual(1.25f, PersistentUserSettings.PlanetshineMultiplier);
+            StringAssert.Contains(1.25f.ToString("0.00"), slider.transform.parent.GetComponent<TMPro.TextMeshProUGUI>().text);
+            Assert.AreEqual(1.25f.ToString("0.00"), slider.GetComponentInChildren<TMPro.TextMeshProUGUI>(true).text);
+        }
+        finally
+        {
+            PersistentUserSettings.PlanetshineMultiplier = previous;
+        }
+    }
+
+    [Test]
+    public void PlanetshineUsesPhysicalRangeAndIlluminatedPhase()
+    {
+        var toward = new Unity.Mathematics.double3(2, 0, 0); // [m]
+        var star = new Unity.Mathematics.double3(100, 0, 0); // [m]
+        var side = new Unity.Mathematics.double3(0, 2, 0); // [m]
+        Assert.AreEqual(.25, Planetshine.DiskFactor(1, toward, star), 1e-6);
+        Assert.AreEqual(.0625, Planetshine.DiskFactor(1, toward * 2, star), 1e-6);
+        Assert.AreEqual(.25 / Mathf.PI, Planetshine.DiskFactor(1, side, star), 1e-6);
+        Assert.AreEqual(0, Planetshine.DiskFactor(1, -toward, star), 1e-6);
+        Assert.AreEqual(0, Planetshine.DiskFactor(1, toward, default));
+        Assert.AreEqual(0, Planetshine.DiskFactor(1, default, star));
+        Assert.AreEqual(0, Planetshine.DiskFactor(1, toward * 1000, star));
+        var earth = Planetshine.Reflectance("earth");
+        var mars = Planetshine.Reflectance("mars");
+        Assert.Greater(earth.b, earth.r);
+        Assert.Greater(mars.r, mars.b);
+        Assert.Greater(Planetshine.Reflectance("venus").maxColorComponent, earth.maxColorComponent);
+        Assert.Less(Planetshine.Reflectance("moon").maxColorComponent, earth.maxColorComponent);
+    }
+
     [TestCase("BSKSAT_model")]
     [TestCase("CubeSAT_3U")]
     [TestCase("CubeSAT_6U")]

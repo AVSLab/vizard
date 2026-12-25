@@ -34,6 +34,13 @@ public static class PersistentUserSettings
     private const string ReflectionKey = "Vizard.SpacecraftReflections";
     internal static SpacecraftReflectionQuality ReflectionQuality = SpacecraftReflectionQuality.Medium;
 
+    private const string PlanetshineKey = "Vizard.PlanetshineMultiplier";
+    internal const float DefaultPlanetshineMultiplier = 1f;
+    internal const float MaxPlanetshineMultiplier = 2f;
+    internal static float PlanetshineMultiplier = DefaultPlanetshineMultiplier;
+
+    private static bool IsValidPlanetshine(double value) => value >= 0 && value <= MaxPlanetshineMultiplier;
+
     private static string persistentSettingsPath = Application.persistentDataPath+"/VizardPersistentSettings.bin";
     public static VizMessage.Types.VizSettingsPb persistentSettingsFromLastSave = new VizMessage.Types.VizSettingsPb()
     {
@@ -79,6 +86,7 @@ public static class PersistentUserSettings
     {
         PlayerPrefs.SetInt(SolarShadowKey, SolarShadowLimit);
         PlayerPrefs.SetInt(ReflectionKey, (int)ReflectionQuality);
+        PlayerPrefs.SetFloat(PlanetshineKey, PlanetshineMultiplier);
         if (!Directory.Exists(Path.GetDirectoryName(persistentSettingsPath)))
         {
             Directory.CreateDirectory(Path.GetDirectoryName(persistentSettingsPath));
@@ -99,6 +107,8 @@ public static class PersistentUserSettings
         int quality = PlayerPrefs.GetInt(ReflectionKey, (int)SpacecraftReflectionQuality.Medium);
         ReflectionQuality = quality >= 0 && quality <= (int)SpacecraftReflectionQuality.High
             ? (SpacecraftReflectionQuality)quality : SpacecraftReflectionQuality.Medium;
+        float glow = PlayerPrefs.GetFloat(PlanetshineKey, DefaultPlanetshineMultiplier);
+        PlanetshineMultiplier = IsValidPlanetshine(glow) ? glow : DefaultPlanetshineMultiplier;
         if (File.Exists(persistentSettingsPath))
         {
             using (FileStream msgFile =
@@ -120,6 +130,7 @@ public static class PersistentUserSettings
     { 
         SolarShadowLimit = DefaultSolarShadowLimit;
         ReflectionQuality = SpacecraftReflectionQuality.Medium;
+        PlanetshineMultiplier = DefaultPlanetshineMultiplier;
         
         persistentSettingsFromLastSave = defaultSettings.Clone();
         currentSessionUserAppliedSettings = defaultSettings.Clone();

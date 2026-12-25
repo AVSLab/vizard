@@ -17,45 +17,138 @@
 
  */
 using UnityEngine;
+using Bodies = CelestialBodyStateUtilities;
+using Cameras = MainCameraUtilities;
 
-/// <summary>Preserve the configured shadow range in meters while rendering a scaled spacecraft scene.</summary>
+/// <summary>Keep the viewer's shadow precision independent of instrument-camera ranges.</summary>
 [DisallowMultipleComponent]
 public sealed class SpacecraftCameraShadows : MonoBehaviour
 {
     private static SpacecraftCameraShadows activeOverride;
+    private Camera viewer;
+    private float previousFar;
+    private float previousNear;
+    private float drawFar;
     private float previousDistance;
+
+    // In a close view leave room for the projection wall plus 16 logarithmic layers of
+    // trajectory. Wide views need extra room for uncompressed orbits and remote spacecraft.
+    internal static float ViewerFarPlane(Vector3 eye, float configured)
+    {
+        bool projected = Bodies.ViewIsSpacecraftLocal;
+        float far = projected
+            ? (float)(Cameras.DistanceToProjectionWallUnityUnits + 16 * Cameras.ProjectionWallStackingConstantUnityUnits)
+            : Mathf.Min(configured, Bodies.ViewIsLocal ? 1e6f : 1e5f); // [Unity units]
+        foreach (var body in Bodies.CelestialBodiesList)
+        {
+            if (!body || !body.activeInHierarchy) continue;
+            var center = body.transform;
+            float edge = Vector3.Distance(eye, center.position) + 1.25f * center.lossyScale.x;
+            far = Mathf.Max(far, edge * (projected ? 1.1f : 2f));
+        }
+        if (!projected && SpacecraftStateUtilities.SpacecraftList != null)
+        {
+            foreach (var craft in SpacecraftStateUtilities.SpacecraftList)
+                if (craft) far = Mathf.Max(far, 2f * Vector3.Distance(eye, craft.transform.position));
+        }
+        return far;
+    }
+
+    internal static float ViewerNearPlane(float configured, float distance, float far)
+    {
+        // A jump from a planetary view can precede the first zoom event.
+        float near = Mathf.Min(configured, Mathf.Max(.01f, distance * .1f));
+        // At very high far/near ratios the float projection loses the far plane used
+        // for shadow culling. Reserve precision without crossing the focused model.
+        const float maxRatio = 2e6f;
+        return Mathf.Max(near, Mathf.Min(distance * .30f, far / maxRatio));
+    }
 
     private void OnPreCull()
     {
-        float scale = (float)CelestialBodyStateUtilities.SpacecraftLocalViewScale;
-        if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal || scale <= 1f || activeOverride) return;
+        if (activeOverride) return;
+        var main = Cameras.MainCamera;
+        // In no-display mode the main camera is the OpNav instrument. Its physical
+        // clipping planes must survive culling, especially for normalized depth.
+        bool isViewer = !DataManager.InNoDisplayMode && main && main.transform == transform;
+        float scale = (float)Bodies.SpacecraftLocalViewScale;
+        if (!isViewer && (!Bodies.ViewIsSpacecraftLocal || scale <= 1f)) return;
 
-        // Unity exposes a global setting. A nested render must not scale it a second time.
+        // QualitySettings is shared. Keep nested renders from scaling the range twice.
+        activeOverride = this;
         previousDistance = QualitySettings.shadowDistance;
-        float range = previousDistance * scale; // [Unity units]
         Vector3 eye = transform.position;
-        foreach (var body in CelestialBodyStateUtilities.CelestialBodiesList)
+        float range = previousDistance; // [Unity units]
+        if (isViewer)
+        {
+            viewer = main;
+            previousFar = viewer.farClipPlane;
+            previousNear = viewer.nearClipPlane;
+            viewer.farClipPlane = ViewerFarPlane(eye, previousFar);
+            if (Cameras.CameraTarget)
+            {
+                float distance = Vector3.Distance(eye, Cameras.CameraTarget.transform.position);
+                viewer.nearClipPlane = ViewerNearPlane(previousNear, distance, viewer.farClipPlane);
+                // Include the target when tracking a scaled model in the wide views.
+                if (!Bodies.ViewIsSpacecraftLocal)
+                    range = Mathf.Max(range, 1.5f * distance);
+            }
+            // With a far plane above 2^23, Unity's built-in renderer can lose
+            // directional shadows during culling. Keep the full culling matrix for
+            // distant objects, then restore the display projection before drawing.
+            const float shadowFar = 8e6f; // [Unity units]
+            if (Bodies.ViewIsLocal && viewer.farClipPlane > shadowFar && viewer.nearClipPlane < shadowFar)
+            {
+                drawFar = viewer.farClipPlane;
+                viewer.cullingMatrix = viewer.projectionMatrix * viewer.worldToCameraMatrix;
+                viewer.farClipPlane = shadowFar;
+            }
+        }
+
+        if (!Bodies.ViewIsSpacecraftLocal)
+        {
+            QualitySettings.shadowDistance = range;
+            return;
+        }
+        range *= scale;
+        foreach (var body in Bodies.CelestialBodiesList)
         {
             if (!body || !body.TryGetComponent<PlanetController>(out var planet) ||
                 planet.GetRatioProjectionToTrueDistanceFromCam() >= 1) continue;
 
-            // A compressed planet can appear only tens of meters away. Leave a
-            // margin before its surface so a local shadow cannot land on it.
+            // Stop the local shadow map before the compressed planet surface.
             var center = body.transform;
-            float surface = Vector3.Distance(eye, center.position) - center.localScale.x; // [Unity units]
-            range = Mathf.Min(range, 0.95f * surface);
+            float surface = Vector3.Distance(eye, center.position) - center.localScale.x;
+            if (surface > 0) range = Mathf.Min(range, 0.95f * surface);
         }
-        if (range <= previousDistance) return;
-        activeOverride = this;
-        QualitySettings.shadowDistance = range;
+        if (isViewer || range > previousDistance) QualitySettings.shadowDistance = range;
     }
 
-    private void OnPostRender() => RestoreDistance();
-    private void OnDisable() => RestoreDistance();
+    private void OnPreRender()
+    {
+        if (viewer && drawFar > 0) viewer.farClipPlane = drawFar;
+    }
 
-    private void RestoreDistance()
+    private void OnPostRender() => RestoreSettings();
+    private void OnDisable()
+    {
+        RestoreSettings();
+    }
+
+    private void RestoreSettings()
     {
         if (activeOverride != this) return;
+        if (viewer)
+        {
+            viewer.farClipPlane = previousFar;
+            viewer.nearClipPlane = previousNear;
+            if (drawFar > 0)
+            {
+                viewer.ResetCullingMatrix();
+                drawFar = 0;
+            }
+            viewer = null;
+        }
         QualitySettings.shadowDistance = previousDistance;
         activeOverride = null;
     }

@@ -200,6 +200,58 @@ public class SpacecraftRenderingTests : PlaybackTestFixture
         }
     }
 
+    [TestCase(1f)]
+    [TestCase(2000f)]
+    public void NoDisplayMainCameraKeepsInstrumentDepthRangeDuringCulling(float scale)
+    {
+        var previous = (Cameras.MainCamera, DataManager.InNoDisplayMode);
+        var camera = root.AddComponent<Camera>();
+        camera.enabled = false;
+        var shadows = root.AddComponent<SpacecraftCameraShadows>();
+        try
+        {
+            DataManager.InNoDisplayMode = true;
+            Cameras.MainCamera = camera;
+            Bodies.ViewIsLocal = Bodies.ViewIsSpacecraftLocal = true;
+            Bodies.SpacecraftLocalViewScale = scale; // [Unity units/m]
+            Cameras.DistanceToProjectionWallUnityUnits = 1000; // [Unity units]
+            CameraMessageUtilities.SetDepthClippingPlanes(camera, .1f, 100f); // [m]
+            shadows.SendMessage("OnPreCull");
+            Assert.AreEqual(.1f * scale, camera.nearClipPlane);
+            Assert.AreEqual(100f * scale, camera.farClipPlane);
+        }
+        finally
+        {
+            shadows.SendMessage("OnPostRender");
+            (Cameras.MainCamera, DataManager.InNoDisplayMode) = previous;
+        }
+    }
+
+    [Test]
+    public void ViewerClipFollowsTargetAndCoversDistantBodies()
+    {
+        const float wide = 1e8f; // [Unity units]
+        Bodies.ViewIsSpacecraftLocal = true;
+        Cameras.DistanceToProjectionWallUnityUnits = 1000; // [Unity units]
+        float close = SpacecraftCameraShadows.ViewerFarPlane(Vector3.zero, wide);
+        Assert.Less(close, 200000);
+        Assert.Greater(close, 150000);
+        var disk = new GameObject("Projected body");
+        disk.transform.SetParent(root.transform);
+        Bodies.CelestialBodiesList.Add(disk);
+        disk.transform.position = Vector3.forward * 180000; // [Unity units]
+        disk.transform.localScale = Vector3.one * 80000; // [Unity units]
+        Assert.Greater(SpacecraftCameraShadows.ViewerFarPlane(Vector3.zero, wide), 260000);
+        Bodies.ViewIsSpacecraftLocal = false;
+        disk.transform.position = Vector3.forward * 2400000; // [Unity units]
+        Assert.Greater(SpacecraftCameraShadows.ViewerFarPlane(Vector3.zero, wide), 2480000);
+        Assert.AreEqual(.6f, SpacecraftCameraShadows.ViewerNearPlane(10, 6, close), 1e-6f);
+        Assert.AreEqual(.1f, SpacecraftCameraShadows.ViewerNearPlane(.1f, 6, close));
+        Assert.AreEqual(10, SpacecraftCameraShadows.ViewerNearPlane(10, 350, 1e6f));
+        Assert.AreEqual(7, SpacecraftCameraShadows.ViewerNearPlane(.1f, 33, 14e6f));
+        Assert.AreEqual(9, SpacecraftCameraShadows.ViewerNearPlane(10, 30, 28e6f), 1e-5f);
+    }
+
     [Test]
     public void MainCameraZoomDoesNotClipTheDockingTarget()
     {

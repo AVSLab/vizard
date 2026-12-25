@@ -139,12 +139,36 @@ the console. DirectComm also sends the reason to Basilisk. A broadcast viewer wa
 update with settings before resuming. Restart Vizard to load a different scene or to clear the history
 between runs.
 
+Updating the protobuf bindings
+---------------------------------
+Vizard uses [Google.Protobuf 3.37.1](https://www.nuget.org/packages/Google.Protobuf/3.37.1)
+with [protoc 37.1](https://github.com/protocolbuffers/protobuf/releases/tag/v37.1).
+Keep the runtime and generated C# code together. A runtime upgrade alone does not require
+a change to the Basilisk or Vizard schema.
+
+1. Copy `lib/netstandard2.0/Google.Protobuf.dll` from the NuGet package into
+   `VizardUnityProject/Assets/Plugins`. Keep the Unity metadata and include
+   `Google.Protobuf.LICENSE.txt` with the player. The existing plugins supply
+   `System.Memory` and `System.Runtime.CompilerServices.Unsafe`.
+2. From the repository root, regenerate the bindings and trim trailing spaces copied from schema comments.
+
+   ```sh
+   dir=VizardUnityProject/Assets/Protobufs
+   protoc --version  # libprotoc 37.1
+   protoc -I "$dir" --csharp_out="$dir" vizMessage.proto
+   perl -pi -e 's/[ \t]+$//' "$dir/VizMessage.cs"
+   ```
+
+3. Run the PlayMode and acceptance suites below. For schema changes, preserve existing field
+   numbers, wire types and the distinction between omitted settings and explicit zeros.
+
 Running Vizard tests
 ---------------------------------
 Open **Window > General > Test Runner**, select **PlayMode**, and choose **Run All** or select a single
 test or suite. No scene setup or running Basilisk process is needed.
 
 - `TestMessageList` checks buffering, frame traversal, and seeking.
+- `ProtobufCompatibilityTests` checks legacy playback, explicit zeros, unknown fields, truncated frames and live replies.
 - `TestOrbitVectorMath` covers coordinate transformations, orbital calculations, and osculating orbit sampling.
 - `TestTruePathTrajectory` covers all five trajectory modes, including the Hill, velocity, and inertial frames.
 - `OsculatingOrbitLineTests` checks projected curvature, spacing, and the past and future arcs across views and open orbits.

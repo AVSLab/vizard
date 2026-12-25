@@ -11,38 +11,27 @@ Vizard's Unity project.
 
 Cloning Vizard
 ---------------------------------
-1. **Install the Unity Hub.** If not installed on your machine, in your web browser visit:
-   
-   https://cloud.unity.com/home/organizations/20066127084220/onboarding/post-download?locale=en&code=-FhAVEDtYJJ3vkdQlLptMQ012f&locale=en&session_state=37b2476116825f76831f9c6ebdad70ce7aad257405100dd0b5febc21cabe2f37.714TivAMP2dGdXHX_L5osA004f
-
-   and follow their instructions to install the Unity Hub for your platform on your machine.
-2. **Install the Unity6000.0.68f1 LTS editor on your machine.** Vizard is currently based on this Unity Editor version.
-   1. In the Unity Hub, click "Installs" on the left side of the panel to see the Installs tab.
-   2. Click the "Install Editor" button on the top right.
-   3. Click the "Archive" tab at the top of the panel. Click the "download archive link" to go to the Unity Archive website.
-   4. On the Unity download archive, make sure Unity 6 is selected and then select "LTS" from the row of options below.
-   5. Scroll down to the 6000.0.68f1 (released Feb 18, 2026) and click Install to the right. 
-   6. A dialog box will ask to "Open Unity Hub?", click the "Open Unity Hub" button.
-   7. Select the desired Unity Editor for your platform. 
-   8. A panel will open with "Install Unity 6.0 (6000.0.68f1)" at the top. There will be a list of additional installation options. Select any of the additional downloads shown that are desired. Items to consider:
-      - Visual Studio Code
-      - Linux Build Support (Mono)
-      - Mac Build Support (IL2CPP)
-      - Windows Build Support (Mono)
-    9. Click Install to have Unity Hub install the Editor and all additional download options. 
-    
-3. **Check-out the master branch and clone the Vizard repository.** Note that Vizard uses git lfs for texture and model files (see the .gitattributes file for specifics) and cloning will pull down the necessary git lfs files. 
-      
-6. **Open the Vizard Unity Project.**
-   1. Start the Unity Hub.
-   2. In the Unity Hub panel, click the "Add" dropdown (top right) and select "Add Project From Disk".
-   3. Navigate to inside the Vizard>VizardUnityProject directory and click the "Open" button on the file browser.
-   4. In the Unity Hub project list, click on the newly added project to open it.
-      (Note: If your installation Unity6000.0 does not match the repository's last used version, the Unity Editor will ask you to confirm opening the project in a non-matching editor, click Yes)
-7. **Load the VizardStartupScene in the Unity Editor.** Once the VizardUnityProject has finished importing, type "VizardStartupScene" in the Editor Project search bar (bottom center). Double-click on the VizardStartupScene Unity asset shown in the results to open the scene in the Hierarchy (top left).
-8. **Install TMP Essentials Unity Package.** After completing starting the project, click inside the hierarchy and open the StartUpCanvas>Panel>VersionText. This will help force the Unity Editor to pop up the "TMP Importer" panel. Click the "Import TMP Essentials" button to add TextMeshPro UI asset support to the project. After the TMP Essentials have installed, you can close the panel (TMP Examples & Extras and not necessary and can be skipped).
-9. **Test local installation.** Press the Play button at the top center of the Unity Editor and in the Game screen, use the "Select" button to navigate to a Basilisk scenario .bin file to confirm successful installation.
-10. **Optional: Install C# IDE.** A C# IDE is recommended for script editing. Both Visual Studio and JetBrains Rider have optional packages to support Unity Development. 
+1. **Clone Vizard.** Install [Git LFS](https://git-lfs.com/) before cloning so Git
+   downloads the textures and models. Check out the branch or tag you want to build.
+2. **Match the editor to the checkout.** Use the `m_EditorVersion` in
+   [ProjectVersion.txt](VizardUnityProject/ProjectSettings/ProjectVersion.txt).
+   Vizard 2.5 uses **Unity 6.3 LTS (6000.3.31f1)**.
+3. **Install the editor.** Install [Unity Hub](https://unity.com/download), open the
+   [Unity 6000.3.31f1 release page](https://unity.com/releases/editor/whats-new/6000.3.31f1)
+   and select **Install**. A local Mono build on macOS needs only the editor.
+   Add the appropriate build support modules for other targets, such as Windows
+   or Linux (Mono) or Mac (IL2CPP). The macOS player requires macOS 12 (Monterey) or later.
+4. **Open the project.** In Unity Hub, choose **Projects > Add > Add project from disk**
+   and select the `VizardUnityProject` folder. Open it with the matching editor and
+   let Unity restore the packages from the manifest and lock file.
+5. **Load the startup scene.** Search for `VizardStartupScene` in the Project window
+   and double-click the scene.
+6. **Import TextMesh Pro resources if prompted.** Select **Import TMP Essentials**.
+   You can skip **TMP Examples & Extras**. If text resources are missing, select
+   **StartUpCanvas > Panel > VersionText** in the Hierarchy to open the importer.
+7. **Test playback.** Press **Play** and use **Select** in the Game window to open
+   a Basilisk scenario `.bin` file.
+8. **Optional C# tools.** Visual Studio and JetBrains Rider offer Unity integration.
 
 Spacecraft reflections
 ---------------------------------
@@ -228,17 +217,19 @@ Building a Vizard Application with the Unity Editor
 
 Optional: Install Crosstales File Browser PRO
 ---------------------------------
-1. If platform-native file browser support is desired, purchase the crosstales File Browser PRO asset from the Unity Asset store:
-https://assetstore.unity.com/packages/tools/utilities/file-browser-pro-98713?_ga=2.91810076.784070175.1623179805-396823333.1600266143&_gl=1*1dgp1sa*_ga*Mzk2ODIzMzMzLjE2MDAyNjYxNDM.*_ga_1S78EFL1W5*MTYyMzI2NzQ0Ny44LjAuMTYyMzI2NzQ0Ny42MA..&utm_source=partnerize&clickref=1110l35YyIPA&utm_medium=affiliate&utm_campaign=unity_affiliate
-2. In the Unity Editor, open the Package Manager (Window>PackageManager). Make sure the Editor is not in Play-mode.
-3. In the PackageManager panel, click on "My Assets" in the list on the left side.
-4. Click on "File Browser PRO"
-5. In the right panel, click "Import 2024.1.1 to project" (or newer version, if available and desired)
-6. In the "Import Unity Package" panel that opens, click the "Import" button (bottom right). Note: It is recommended you import the entire File Browser PRO package unless you are familiar with its contents.
-7. The "FB PRO" panel will pop up. Close the FB PRO panel.
-8. Open the Unity Player Settings by navigating to Edit>Project Settings. Click on "Player" in the left-hand list.
-9. Scroll down to the Scripting Define Symbols in the Player Settings. Click the + button and type "USE_NATIVE_FILE_BROWSER" into the newly added space. Click "Apply".
-10. Press Play in the UnityEditor and then "Select" to test the newly added platform native file browser.
+Vizard includes a basic file browser. For native file dialogs, install
+[Crosstales File Browser PRO](https://assetstore.unity.com/packages/tools/utilities/file-browser-pro-98713)
+from the Unity Asset Store.
+
+1. Exit Play mode and choose **Window > Package Management > Package Manager**.
+2. Select **My Assets > File Browser PRO** and import the whole package.
+   Close the **FB PRO** panel when it opens.
+3. Under **Edit > Project Settings > Player**, add `USE_NATIVE_FILE_BROWSER`
+   to **Scripting Define Symbols** and select **Apply**.
+4. Press **Play** and then **Select** to test the native dialog.
+
+Some versions of `FileBrowserEditor.cs` use the deprecated `EditorUtility.InstanceIDToObject`
+to draw a Hierarchy icon. This warning only affects the editor extension.
 
 Optional: Install HD Materials and other optional Vizard Addressables bundles assets
 ---------------------------------
@@ -269,14 +260,8 @@ Vizard has been configured to run with the Unity Open XR packages and is current
 
 To enable the Virtual Reality implementation of Vizard in the Vizard Unity Project:
 1. Open VizardUnityProject in the Unity Editor.
-2. **Install XR Packages** 
-    1. Open the Unity Package Manager panel (Window>Package Manager).
-    2. Select "Unity Registry" from left-hand list.
-    3. In the list of available packages, select "XR Interaction Toolkit".
-    4. In the information panel (right) showing the XR Interaction Toolkit package details, click "Install". 
-    4. Next, in the list of available Unity Registry packages, select "XR Plug-In Management".
-    5. In the information panel (right) showing the XR Plug-In Management package details, click "Install". 
-    6. Close the Unity Package Manager.
+2. **Check the XR packages.** Choose **Window > Package Management > Package Manager** and select **In Project**.
+   Unity restores XR Interaction Toolkit, XR Plugin Management and OpenXR Plugin from the project manifest.
 3. **Enable OpenXR in XR Management Plugin**
     1. Open the Project Settings panel (Edit>Project Settings)
     2. Select "XR Plug-In Management" in the left-hand list.

@@ -47,6 +47,16 @@ public class SpacecraftTransformTests : PlaybackTestFixture
     private List<GameObject> previousLabelGroups;
     private readonly List<ObjectLabel> labels = new List<ObjectLabel>();
 
+    // The picker and immediate capture must work in both legacy and manual sync projects.
+    // SyncTransforms() updates colliders once, but cannot switch the project's sync mode.
+    private static bool LegacyAutoSyncTransforms
+    {
+#pragma warning disable CS0618
+        get => Physics.autoSyncTransforms;
+        set => Physics.autoSyncTransforms = value;
+#pragma warning restore CS0618
+    }
+
     private static void ResetScene()
     {
         Cameras.ResetMainCameraUtilities();
@@ -64,7 +74,7 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         previousLabelGroups = LabelMaker.labelHolders;
         previousSun = Bodies.SunTransform;
         previousLive = DataManager.IsLiveSim;
-        previousAutoSync = Physics.autoSyncTransforms;
+        previousAutoSync = LegacyAutoSyncTransforms;
         previousRandom = Random.state;
         ResetScene();
         DataManager.IsLiveSim = true;
@@ -139,7 +149,7 @@ public class SpacecraftTransformTests : PlaybackTestFixture
     [TearDown]
     public void TearDownScene()
     {
-        Physics.autoSyncTransforms = previousAutoSync;
+        LegacyAutoSyncTransforms = previousAutoSync;
         Object.DestroyImmediate(root);
         ResetScene();
         labels.Clear();
@@ -572,7 +582,7 @@ public class SpacecraftTransformTests : PlaybackTestFixture
     [TestCase(true)]
     public void SelectionFollowsMovingClickableCollider(bool autoSync)
     {
-        Physics.autoSyncTransforms = autoSync;
+        LegacyAutoSyncTransforms = autoSync;
         var picker = Cameras.MainCamera.gameObject.AddComponent<Picker>();
         Vector3 left = Vector3.left * 25; // [Unity units]
         Vector3 right = Vector3.right * 25; // [Unity units]
@@ -586,14 +596,14 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         DisplayStep();
         Assert.IsNull(picker.Pick(left));
         Assert.AreSame(deputy.gameObject, picker.Pick(right));
-        Assert.AreEqual(autoSync, Physics.autoSyncTransforms);
+        Assert.AreEqual(autoSync, LegacyAutoSyncTransforms);
     }
 
     [TestCase(false)]
     [TestCase(true)]
     public void ImmediateCaptureSeesMovingBodyWithoutWaitingForPhysics(bool autoSync)
     {
-        Physics.autoSyncTransforms = autoSync;
+        LegacyAutoSyncTransforms = autoSync;
         var body = CreateBlocker(Vector3.right * 20); // [Unity units]
         Place(deputy, Vector3.up * 15); // [Unity units]
         Physics.SyncTransforms();
@@ -604,7 +614,7 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         factory.UpdateAllSpacecraft();
         Assert.AreEqual(11, target.spacecraftModel.layer);
         Assert.AreEqual(7, deputy.spacecraftModel.layer);
-        Assert.AreEqual(autoSync, Physics.autoSyncTransforms);
+        Assert.AreEqual(autoSync, LegacyAutoSyncTransforms);
     }
 
     [Test]

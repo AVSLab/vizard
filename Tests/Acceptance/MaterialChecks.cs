@@ -13,6 +13,7 @@ public sealed partial class AcceptanceProbe
     void ImportedMaterials()
     {
         var previous = RenderTexture.active;
+        bool previousSpecular = VizardGUISettings.UseDefaultSpecularShader;
         var mode = RenderSettings.ambientMode;
         var ambient = RenderSettings.ambientLight;
         var lights = All<Light>().Where(l => l.isActiveAndEnabled).ToDictionary(l => l, l => l.cullingMask);
@@ -70,21 +71,37 @@ public sealed partial class AcceptanceProbe
                 Destroy(mat);
             }
 
-            // Exercise the combination of metalness, emission and opacity
+            // Exercise both OBJ workflows with emission and opacity
             // even when no scene asset uses these keywords together.
             string library = Path.Combine(dir, "lamp.mtl");
             pixel.SetPixel(0, 0, Color.white);
             File.WriteAllBytes(Path.Combine(dir, "metal.png"), pixel.EncodeToPNG());
-            File.WriteAllText(library, "newmtl Lamp\nKd 0 0 0\nKe 1 0 0\nmap_Pm metal.png\nd 0.5\n");
-            var lamp = new MTLLoader().Load(library)["Lamp"];
-            var color = Sample(lamp);
-            Check(color.r > .4f && color.r < .6f && color.g < .05f && color.b < .05f,
-                "Translucent emissive OBJ metal " + color);
-            Destroy(lamp.GetTexture("_MetallicGlossMap"));
-            Destroy(lamp);
+            pixel.SetPixel(0, 0, new Color(.5f, .5f, 1));
+            File.WriteAllBytes(Path.Combine(dir, "normal.png"), pixel.EncodeToPNG());
+            File.WriteAllText(library,
+                "newmtl Metal\nKd 0 0 0\nKe 1 0 0\nmap_Pm metal.png\nd 0.5\n" +
+                "newmtl Specular\nKd 0 0 0\nKe 1 0 0\nmap_Ks metal.png\nmap_Bump normal.png\nd 0.5\n");
+            VizardGUISettings.UseDefaultSpecularShader = true;
+            var lamps = new MTLLoader().Load(library);
+            foreach (string name in new[] { "Metal", "Specular" })
+            {
+                var lamp = lamps[name];
+                var color = Sample(lamp);
+                bool metal = name == "Metal";
+                string shaderName = metal ? "Standard" : "Standard (Specular setup)";
+                bool mapped = lamp.IsKeywordEnabled(metal ? "_METALLICGLOSSMAP" : "_SPECGLOSSMAP");
+                if (!metal) mapped &= lamp.IsKeywordEnabled("_NORMALMAP");
+                Check(lamp.shader.name == shaderName && mapped && color.r > .4f && color.r < .6f &&
+                      color.g < .05f && color.b < .05f,
+                    $"Translucent emissive OBJ {name} {color}");
+                Destroy(lamp.GetTexture(metal ? "_MetallicGlossMap" : "_SpecGlossMap"));
+                if (!metal) Destroy(lamp.GetTexture("_BumpMap"));
+                Destroy(lamp);
+            }
         }
         finally
         {
+            VizardGUISettings.UseDefaultSpecularShader = previousSpecular;
             foreach (var pair in lights) pair.Key.cullingMask = pair.Value;
             RenderSettings.ambientLight = ambient;
             RenderSettings.ambientMode = mode;

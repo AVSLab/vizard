@@ -8,6 +8,7 @@ using Dummiesman;
 using NUnit.Framework;
 using UnityEngine;
 using VizProtobufferMessage;
+using PassType = UnityEngine.Rendering.PassType;
 
 /// <summary>Runtime OBJ materials and the lighting properties preserved across camera modes.</summary>
 public class ImportedMaterialTests
@@ -234,6 +235,43 @@ public class ImportedMaterialTests
         finally
         {
             PersistentUserSettings.persistentSettingsFromLastSave = old;
+        }
+    }
+
+    // Runtime imports can combine features that no material in the project uses.
+    // Check the collections themselves as the Editor can compile missing variants on demand.
+    [TestCase("GltfPbr", "glTF/PbrMetallicRoughness", "_METALLICGLOSSMAP")]
+    [TestCase("GltfPbr", "glTF/PbrSpecularGlossiness", "_SPECGLOSSMAP")]
+    [TestCase("ObjMetallic", "Standard", "_METALLICGLOSSMAP")]
+    [TestCase("ObjSpecular", "Standard (Specular setup)", "_SPECGLOSSMAP")]
+    public void RuntimeMaterialVariantsArePreserved(string collection, string shaderName, string surfaceMap)
+    {
+        var variants = Resources.Load<ShaderVariantCollection>("Materials/Spacecraft/" + collection);
+        var shader = Shader.Find(shaderName);
+        Assert.IsNotNull(variants, collection);
+        Assert.IsNotNull(shader, shaderName);
+        bool gltf = collection == "GltfPbr";
+        var alphaModes = gltf
+            ? new[] { "", "_ALPHATEST_ON", "_ALPHABLEND_ON", "_ALPHAPREMULTIPLY_ON" }
+            : new[] { "", "_ALPHABLEND_ON" };
+        foreach (var pass in new[] { PassType.ForwardBase, PassType.ForwardAdd, PassType.ShadowCaster })
+        {
+            var features = new List<string>();
+            if (pass != PassType.ShadowCaster || gltf) features.Add(surfaceMap);
+            if (pass != PassType.ShadowCaster) features.Add("_NORMALMAP");
+            if (pass == PassType.ForwardBase) features.Add("_EMISSION");
+            if (gltf) features.AddRange(new[] { "_OCCLUSION", "_TEXTURE_TRANSFORM" });
+
+            foreach (string alpha in alphaModes)
+            for (int mask = 0; mask < (1 << features.Count); mask++)
+            {
+                var keywords = new List<string>();
+                if (alpha.Length > 0) keywords.Add(alpha);
+                for (int i = 0; i < features.Count; i++)
+                    if ((mask & (1 << i)) != 0) keywords.Add(features[i]);
+                var variant = new ShaderVariantCollection.ShaderVariant(shader, pass, keywords.ToArray());
+                Assert.IsTrue(variants.Contains(variant), $"{shaderName} {pass} {string.Join(" ", keywords)}");
+            }
         }
     }
 

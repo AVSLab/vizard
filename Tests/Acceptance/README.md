@@ -27,7 +27,7 @@ real path. Set `editor` to your Unity installation. Keep paths with spaces quote
 
 ```sh
 originals="/path/to/PreReleaseTestSuite"
-editor="/Applications/Unity/Hub/Editor/6000.0.74f1/Unity.app/Contents/MacOS/Unity"
+editor="/Applications/Unity/Hub/Editor/6000.3.31f1/Unity.app/Contents/MacOS/Unity"
 results="$(mktemp -d /private/tmp/vizard-acceptance.XXXXXXXX)"
 py="../basilisk/.venv/bin/python"
 "$py" -B Tests/Acceptance/prepare.py \
@@ -53,7 +53,7 @@ nonzero status for any findings. Read `Summary.md` before interpreting the exit 
 | `--app` | Defaults to `../vizardBuilds/Vizard.app` relative to the Vizard checkout. |
 | `--basilisk` | Defaults to the sibling `../basilisk` checkout. Use its Python environment. |
 | `--scenes` | Build a temporary test player and drive 30 scenes, including four reference captures. |
-| `--unity` | Full path to the Editor executable, e.g. `/Applications/Unity/Hub/Editor/6000.0.74f1/Unity.app/Contents/MacOS/Unity`. Defaults to the project's version in Unity Hub. |
+| `--unity` | Full path to the Editor executable, e.g. `/Applications/Unity/Hub/Editor/6000.3.31f1/Unity.app/Contents/MacOS/Unity`. Defaults to the project's version in Unity Hub. |
 | `--opnav` | Exercise DirectComm on a private loopback port and run nine live Basilisk OpNav scenarios serially on local TCP port 5556. |
 | `--negative` | Test only the original findings. Run separately from `--scenes` and `--opnav`. |
 
@@ -156,8 +156,9 @@ local paths and scenario data.
   Startup success alone says nothing about later playback.
 - **Imported materials.** After checking the deployed solar panels, the player
   renders a test surface under uniform ambient light. Both glTF material
-  workflows must respond to the occlusion strength. A self-lit OBJ material
-  with a metalness map and 50% opacity must produce half-intensity red.
+  workflows must respond to the occlusion strength. Self-lit OBJ materials
+  at 50% opacity must produce half-intensity red in both the metallic and
+  specular workflows. The specular test also loads a normal map.
   These checks catch shader variants stripped from standalone builds.
 - **Camera cadence.** The diagnostic player selects ten samples of a temporary
   copy at 100 ms intervals and returns to sample 5. It waits for the first color
@@ -286,9 +287,17 @@ Keep the probe outside `VizardUnityProject/Assets` so production players never
 include the test driver.
 
 Runtime imports can use combinations of material properties absent from every
-scene in the project. Graphics Settings keeps the glTFast metallic and specular
-shaders and Unity's Standard specular shader available in players. For the
-Standard metallic shader, `Resources/Materials/Spacecraft/ObjMetallic.shadervariants`
-retains the forward lighting and shadow variants for opacity, emission,
-metallic maps and normal maps. Update the collection when adding a new OBJ
-shader keyword.
+scene in the project. Unity 6.3 can strip these combinations even when the
+shaders are in **Always Included Shaders**. Three shader variant collections
+in `Assets/Resources/Materials/Spacecraft` retain the forward lighting and
+shadow passes used by the Built-In Render Pipeline.
+
+- `GltfPbr` covers both glTFast PBR workflows, including occlusion, texture
+  transforms, emission, normal maps, surface maps and the four alpha modes.
+- `ObjMetallic` and `ObjSpecular` cover the two Standard shaders with opacity,
+  emission, normal maps and the corresponding metallic or specular maps.
+
+When adding a new material keyword, update the combinations for each affected
+pass and the corresponding cases in `ImportedMaterialTests.RuntimeMaterialVariantsArePreserved`.
+Keep the keywords in each entry sorted alphabetically so Unity can find the
+variant. Check the rendered result in the standalone player.

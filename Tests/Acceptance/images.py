@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Autonomous Vehicle Systems Lab, University of Colorado at Boulder
 # SPDX-License-Identifier: ISC
-"""Compare the original 1024-pixel references with scheduled and diagnostic captures."""
+"""Compare scheduled and diagnostic captures with the approved 1024-pixel references."""
 
 from pathlib import Path
 import shutil
@@ -17,6 +17,7 @@ from report import Review
 
 POST = "postProcessingTest1"
 DEPTH = "twoInstCams_DepthRenderRateOn2nd10ns"
+GOLD_BSKSAT_DEPTH = Path(__file__).resolve().parent / "references" / "BSKSat-gold-depth-12007.png"
 CAPTURES = {
     POST: [(1, 854), (1, 1333)],
     DEPTH: [(1, 12007), (2, 12007)],
@@ -40,8 +41,12 @@ def difference(reference, actual, depth=False):
 
 def compare(suite, case, camera, message, image):
     depth = case == DEPTH and camera == 2
-    name = f"InstrumentCamera{camera}{'Depth' if depth else ''}"
-    reference = suite / f"TestImages_{case}" / f"{name}_1024x1024_{message * 100_000_000}.png"
+    if depth and message == 12007:
+        # The shared suite records the pre-2.5 BSKSat silhouette at this exposure.
+        reference = GOLD_BSKSAT_DEPTH
+    else:
+        name = f"InstrumentCamera{camera}{'Depth' if depth else ''}"
+        reference = suite / f"TestImages_{case}" / f"{name}_1024x1024_{message * 100_000_000}.png"
     expected, observed = pixels(reference), pixels(image)
     error = difference(expected, observed, depth)
     # Provisional review limits on the reference Mac. Never replace the baseline automatically.

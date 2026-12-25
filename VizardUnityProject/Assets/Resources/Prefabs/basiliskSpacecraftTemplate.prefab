@@ -546,11 +546,6 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 2699890060067964224}
     m_Modifications:
-    - target: {fileID: 4316895271740193673, guid: bca5904081c42489fb2d9b8e8bf7c694,
-        type: 3}
-      propertyPath: m_FarClip
-      value: 110000
-      objectReference: {fileID: 0}
     - target: {fileID: 5756821369705861376, guid: bca5904081c42489fb2d9b8e8bf7c694,
         type: 3}
       propertyPath: m_RootOrder

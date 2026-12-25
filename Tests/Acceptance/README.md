@@ -66,7 +66,8 @@ checks and scheduled Earth image only. No Unity Editor is needed for those check
   `testRelPath`, `TestImages_postProcessingTest1` and
   `TestImages_twoInstCams_DepthRenderRateOn2nd10ns`. The scanner includes additional
   unpacked `.bin` files. It reports any missing required file. ZIP archives are ignored.
-  The external suite, commercial assets and generated output are excluded from this repository.
+  Keep the external suite, commercial assets and run outputs outside this repository.
+  The approved gold BSKSat depth reference is tracked separately in Git LFS.
 - For `--scenes`, use a licensed Unity Editor matching the project's major and
   minor version, Git LFS assets and several GB of free space. Build the candidate
   from the same project revision. The diagnostic build checks the version string
@@ -200,7 +201,12 @@ local paths and scenario data.
   throughout the pan.
 - **Image comparisons.** The probe waits for the Earth HD material before taking
   its explicit captures. These assess settled rendering. Rapid cold seeks remain
-  a separate test. Compare mean absolute RGB differences on a 0–255 scale and
+  a separate test. For `twoInstCams_DepthRenderRateOn2nd10ns`, camera 2 at
+  message 12007 (1200.7 s) uses the [gold BSKSat depth reference](references/BSKSat-gold-depth-12007.png)
+  captured in Vizard 2.5.0b3 on macOS with Metal. The new geometry changes the
+  silhouette and the distance to the visible surfaces. The shared suite retains
+  the original reference for 2.4 and supplies all color references.
+  Compare mean absolute RGB differences on a 0–255 scale and
   decoded depth on a 0–1 scale. Initial review limits are 2.0 RGB levels and
   0.001 normalized depth, based on the reference Mac. The runner also flags a flat
   output for a nonflat reference and a color mismatch worse than an all-black

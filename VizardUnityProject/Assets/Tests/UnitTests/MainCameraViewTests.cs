@@ -202,6 +202,34 @@ public class MainCameraViewTests : PlaybackTestFixture
         }
     }
 
+    [Test]
+    public void DefaultGoldSpacecraftKeepsItsLogoSlotsAndOneCellMesh()
+    {
+        var ship = Resources.Load<GameObject>("Prefabs/basiliskSpacecraftTemplate")
+            .GetComponent<SpacecraftController>().spacecraftModel;
+        Assert.IsTrue(ship.transform.Find("Decal_MinusZ"));
+        Assert.IsTrue(ship.transform.Find("BSKLogo"));
+        var renderers = ship.GetComponentsInChildren<MeshRenderer>(true);
+        Assert.AreEqual(4, renderers.Length);
+        int panels = 0;
+        long triangles = 0;
+        foreach (var mesh in renderers)
+        {
+            triangles += mesh.GetComponent<MeshFilter>().sharedMesh.GetIndexCount(0) / 3;
+            if (mesh.CompareTag("ReflectiveSolarPanel"))
+            {
+                panels++;
+                Assert.AreEqual(UnityEngine.Rendering.ReflectionProbeUsage.Simple, mesh.reflectionProbeUsage);
+            }
+        }
+        Assert.AreEqual(1, panels);
+        Assert.AreEqual(6704, triangles);
+        var blanket = ship.GetComponent<MeshRenderer>().sharedMaterial;
+        Assert.IsTrue(blanket.GetTexture("_BumpMap"));
+        Assert.IsTrue(blanket.GetTexture("_MetallicGlossMap"));
+        Assert.IsFalse(blanket.IsKeywordEnabled("_EMISSION"));
+    }
+
     [TestCase("BSKSAT_model")]
     [TestCase("CubeSAT_3U")]
     [TestCase("CubeSAT_6U")]

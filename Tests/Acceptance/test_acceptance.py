@@ -191,6 +191,22 @@ class SceneTests(unittest.TestCase):
         self.assertGreater(images.difference(a, b), 80)
         self.assertAlmostEqual(images.difference(a, b, depth=True), 1 / 255**2)
 
+    def test_gold_bsk_sat_reference_is_specific_to_one_depth_exposure(self):
+        suite = Path("suite")
+        folder = suite / f"TestImages_{images.DEPTH}"
+        gold = Path(__file__).resolve().parent / "references" / "BSKSat-gold-depth-12007.png"
+        samples = np.arange(12).reshape(2, 2, 3)
+        for camera, message, expected in (
+            (2, 12007, gold),
+            (1, 12007, folder / "InstrumentCamera1_1024x1024_1200700000000.png"),
+            (2, 12008, folder / "InstrumentCamera2Depth_1024x1024_1200800000000.png"),
+        ):
+            with self.subTest(camera=camera, message=message), patch.object(
+                images, "pixels", return_value=samples
+            ) as pixels:
+                images.compare(suite, images.DEPTH, camera, message, Path("observed.png"))
+                self.assertEqual(pixels.call_args_list[0].args, (expected,))
+
     def test_blank_capture_requires_review_even_for_dark_reference(self):
         reference = np.zeros((8, 8, 3))
         reference[0, 0] = 1

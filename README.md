@@ -59,7 +59,7 @@ much of the reflection is visible. A smooth solar cell shows a sharper horizon t
 For a metallic surface, the material's base color tints the reflection. In a GLB model,
 use a neutral gray base color or texture to preserve the reflected colors. Adjust metallic
 and roughness in the panel material to control its appearance. In Unity, BSKSat uses
-[`BSKSatSolarPanel.mat`](VizardUnityProject/Assets/Resources/Materials/Spacecraft/BSKSatSolarPanel.mat)
+[`Photovoltaic.mat`](VizardUnityProject/Assets/BSKSat/Photovoltaic.mat)
 and the 3U and 6U CubeSats share
 [`ReflectiveSolarPanel.mat`](VizardUnityProject/Assets/Resources/Materials/Spacecraft/ReflectiveSolarPanel.mat).
 Both materials use neutral gray by default.

@@ -56,6 +56,14 @@ the probes embedded in individual spacecraft models and switches off in wider vi
 downloaded, GLB and OBJ models use the same capture. The shader and material determine how
 much of the reflection is visible. A smooth solar cell shows a sharper horizon than a rough one.
 
+For a metallic surface, the material's base color tints the reflection. In a GLB model,
+use a neutral gray base color or texture to preserve the reflected colors. Adjust metallic
+and roughness in the panel material to control its appearance. In Unity, BSKSat uses
+[`BSKSatSolarPanel.mat`](VizardUnityProject/Assets/Resources/Materials/Spacecraft/BSKSatSolarPanel.mat)
+and the 3U and 6U CubeSats share
+[`ReflectiveSolarPanel.mat`](VizardUnityProject/Assets/Resources/Materials/Spacecraft/ReflectiveSolarPanel.mat).
+Both materials use neutral gray by default.
+
 Pause on the sunlit side of a planet and orbit the camera until a panel reflects the horizon
 toward you. Allow several frames for the probe to refresh after a seek. The probe captures
 celestial bodies and their rings. It excludes spacecraft, orbit lines, labels, links, camera

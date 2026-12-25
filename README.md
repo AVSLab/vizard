@@ -183,6 +183,8 @@ test or suite. No scene setup or running Basilisk process is needed.
   retries preserve custom topics and register each required topic once.
 - `BroadcastEventDialogTests` checks receive-only dialogs, late trainer settings, and repeated replies.
 - `MainCameraViewTests` checks camera tracking, view transitions and reflection controls, shared coverage and quad map exclusion.
+- `ImportedMaterialTests` checks OBJ materials, shader variants and runtime GLB import.
+  The `DracoTriangle.glb` fixture requires Draco compression and has no uncompressed fallback.
 - `AtmosphereLoadingTests` uses in-memory materials and real Unity Addressables callbacks to check texture
   selection and atmosphere activation on Earth, Mars and Venus. Use the optional HD bundle for visual checks.
 

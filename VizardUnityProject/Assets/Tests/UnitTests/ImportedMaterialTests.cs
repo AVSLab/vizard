@@ -4,13 +4,14 @@
 #if UNITY_INCLUDE_TESTS
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using Dummiesman;
 using NUnit.Framework;
 using UnityEngine;
 using VizProtobufferMessage;
 using PassType = UnityEngine.Rendering.PassType;
 
-/// <summary>Runtime OBJ materials and the lighting properties preserved across camera modes.</summary>
+/// <summary>Runtime OBJ and GLB imports and the lighting properties preserved across camera modes.</summary>
 public class ImportedMaterialTests
 {
     private string folder;
@@ -236,6 +237,41 @@ public class ImportedMaterialTests
         {
             PersistentUserSettings.persistentSettingsFromLastSave = old;
         }
+    }
+
+    [Test]
+    public async Task CompressedGlbInstantiatesWithGeometryAndMaterial()
+    {
+        // This unit triangle has no uncompressed fallback. It requires the native Draco decoder.
+        var path = Path.Combine(Application.dataPath, "Tests", "TestMessageFiles", "DracoTriangle.glb");
+        using var gltf = new GLTFast.GltfImport();
+        Assert.IsTrue(await gltf.Load(path), "Load the Draco-compressed GLB");
+        var root = Track(new GameObject("Draco import test"));
+        Assert.IsTrue(await gltf.InstantiateMainSceneAsync(root.transform));
+
+        var filter = root.GetComponentInChildren<MeshFilter>();
+        Assert.IsNotNull(filter);
+        var mesh = filter.sharedMesh;
+        // Bounds may come from accessor metadata. Check decoded data in any vertex order.
+        var positions = mesh.vertices;
+        var normals = mesh.normals;
+        var uv = mesh.uv;
+        Assert.AreEqual(3, positions.Length);
+        foreach (var expected in new[] { Vector3.zero, Vector3.right, Vector3.up })
+            Assert.IsTrue(System.Array.Exists(positions, point => point == expected), $"Missing vertex {expected}");
+        CollectionAssert.AreEquivalent(new[] { 0, 1, 2 }, mesh.triangles);
+        Assert.AreEqual(positions.Length, normals.Length);
+        Assert.AreEqual(positions.Length, uv.Length);
+        for (int i = 0; i < positions.Length; i++)
+        {
+            Assert.That(Vector3.Distance(normals[i], Vector3.forward), Is.LessThan(.001f));
+            Assert.That(Vector2.Distance(uv[i], (Vector2)positions[i]), Is.LessThan(.001f));
+        }
+
+        var material = filter.GetComponent<MeshRenderer>().sharedMaterial;
+        Assert.AreEqual("glTF/PbrMetallicRoughness", material.shader.name);
+        Assert.AreEqual(.25f, material.GetFloat("metallicFactor"), .001f);
+        Assert.AreEqual(.6f, material.GetFloat("roughnessFactor"), .001f);
     }
 
     // Runtime imports can combine features that no material in the project uses.

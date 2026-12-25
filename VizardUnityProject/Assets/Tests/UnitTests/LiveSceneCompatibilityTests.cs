@@ -739,6 +739,36 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         finally { System.IO.File.Delete(path); }
     }
 
+    [TestCase(66)]
+    [TestCase(67)]
+    [TestCase(68)]
+    public void TrimmedRecordingPreservesOffAndInheritedLightingAcrossRestarts(int fieldNumber)
+    {
+        var off = fieldNumber switch
+        {
+            66 => new Types.VizSettingsPb { HeliocentricShadowLimit = 0 },
+            67 => new Types.VizSettingsPb { SpacecraftReflectionQuality = 0 },
+            68 => new Types.VizSettingsPb { PlanetshineMultiplier = 0 },
+            _ => throw new System.ArgumentOutOfRangeException(nameof(fieldNumber))
+        };
+        var inherited = new Types.VizSettingsPb();
+        foreach (var settings in new[] { inherited, off, inherited })
+        {
+            var setup = Frame(1);
+            setup.Settings = settings;
+            CheckReply(Send(setup));
+            var sample = Frame(1);
+            sample.Settings = null;
+            sample.CurrentTime.FrameNumber = 2;
+            CheckReply(Send(sample));
+
+            int start = MessageList.TimestepsTotal - 1;
+            var exported = MessageList.MessageForRecording(start, start);
+            CollectionAssert.AreEqual(settings.ToByteArray(), exported.Settings.ToByteArray());
+            CollectionAssert.AreEqual(settings.ToByteArray(), MessageList.OverlaySetup(start - 1).Settings.ToByteArray());
+        }
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public void CompressedRecordingCarriesTheEffectiveSetup(bool newRun)
@@ -1843,6 +1873,19 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         CheckReply(Send(ShapeFrame(true)));
         var setup = ShapeFrame(true, size);
         Assert.AreEqual(size == 1 ? "OK" : "SCENE_MISMATCH", Send(setup)[0].ConvertToString());
+    }
+
+    [Test]
+    public void LiveSceneDetectsChangedLegacyRadius()
+    {
+        var setup = ShapeFrame(true);
+        var shape = setup.Spacecraft[0].MultiShapes[0];
+        shape.Dimensions.Clear();
+        shape.MergeFrom(new byte[] { 25, 0, 0, 0, 0, 0, 0, 240, 63 }); // Legacy radius of 1 m.
+        CheckReply(Send(setup));
+        CheckReply(Send(setup.Clone()));
+        shape.MergeFrom(new byte[] { 25, 0, 0, 0, 0, 0, 0, 0, 64 }); // Legacy radius of 2 m.
+        Assert.AreEqual("SCENE_MISMATCH", Send(setup)[0].ConvertToString());
     }
 
     [TestCase("mount")]

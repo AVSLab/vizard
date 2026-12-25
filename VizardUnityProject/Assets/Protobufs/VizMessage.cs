@@ -24,7 +24,7 @@ namespace VizProtobufferMessage {
     static VizMessageReflection() {
       byte[] descriptorData = global::System.Convert.FromBase64String(
           string.Concat(
-            "ChB2aXpNZXNzYWdlLnByb3RvEhV2aXpQcm90b2J1ZmZlck1lc3NhZ2UiiT8K",
+            "ChB2aXpNZXNzYWdlLnByb3RvEhV2aXpQcm90b2J1ZmZlck1lc3NhZ2UigkAK",
             "ClZpek1lc3NhZ2USQAoLY3VycmVudFRpbWUYASABKAsyKy52aXpQcm90b2J1",
             "ZmZlck1lc3NhZ2UuVml6TWVzc2FnZS5UaW1lU3RhbXASSAoPY2VsZXN0aWFs",
             "Qm9kaWVzGAIgAygLMi8udml6UHJvdG9idWZmZXJNZXNzYWdlLlZpek1lc3Nh",
@@ -71,162 +71,164 @@ namespace VizProtobufferMessage {
             "AQoNUmVhY3Rpb25XaGVlbBIQCghwb3NpdGlvbhgCIAMoARIWCg5zcGluQXhp",
             "c1ZlY3RvchgEIAMoARISCgp3aGVlbFNwZWVkGAUgASgBEhMKC3doZWVsVG9y",
             "cXVlGAYgASgBEhAKCG1heFNwZWVkGAcgASgBEhEKCW1heFRvcnF1ZRgIIAEo",
-            "ARqAAQoIVGhydXN0ZXISEAoIcG9zaXRpb24YAiADKAESFAoMdGhydXN0VmVj",
+            "ARqXAQoIVGhydXN0ZXISEAoIcG9zaXRpb24YAiADKAESFAoMdGhydXN0VmVj",
             "dG9yGAQgAygBEhUKDWN1cnJlbnRUaHJ1c3QYBSABKAESEQoJbWF4VGhydXN0",
-            "GAYgASgBEhMKC3RocnVzdGVyVGFnGAggASgJEg0KBWNvbG9yGAkgAygFGpkB",
-            "Cg9Db2Fyc2VTdW5TZW5zb3ISEAoIcG9zaXRpb24YAiADKAESEwoLZmllbGRP",
-            "ZlZpZXcYAyABKAESFAoMbm9ybWFsVmVjdG9yGAQgAygBEhMKC2N1cnJlbnRN",
-            "c210GAUgASgBEg8KB21heE1zbXQYBiABKAESEgoKQ1NTR3JvdXBJRBgHIAEo",
-            "BRIPCgdtaW5Nc210GAggASgBGqIBCg1HZW5lcmljU2Vuc29yEhAKCHBvc2l0",
-            "aW9uGAIgAygBEhMKC2ZpZWxkT2ZWaWV3GAMgAygBEhQKDG5vcm1hbFZlY3Rv",
-            "chgEIAMoARIQCghpc0hpZGRlbhgFIAEoCBIWCg5hY3Rpdml0eVN0YXR1cxgG",
-            "IAEoBRIMCgRzaXplGAcgASgBEg0KBWNvbG9yGAggAygFEg0KBWxhYmVsGAkg",
-            "ASgJGnkKDkdlbmVyaWNTdG9yYWdlEg0KBWxhYmVsGAIgASgJEhQKDGN1cnJl",
-            "bnRWYWx1ZRgDIAEoARIQCghtYXhWYWx1ZRgEIAEoARINCgV1bml0cxgFIAEo",
-            "CRINCgVjb2xvchgGIAMoBRISCgp0aHJlc2hvbGRzGAcgAygFGq8CCgVMaWdo",
-            "dBINCgVsYWJlbBgBIAEoCRIQCghwb3NpdGlvbhgCIAMoARITCgtmaWVsZE9m",
-            "VmlldxgDIAEoARIUCgxub3JtYWxWZWN0b3IYBCADKAESDwoHbGlnaHRPbhgF",
-            "IAEoBRINCgVyYW5nZRgGIAEoARIRCglpbnRlbnNpdHkYByABKAESFwoPc2hv",
-            "d0xpZ2h0TWFya2VyGAggASgFEhYKDm1hcmtlckRpYW1ldGVyGAkgASgBEg0K",
-            "BWNvbG9yGAogAygFEhcKD2dhbW1hU2F0dXJhdGlvbhgLIAEoARIVCg1zaG93",
-            "TGVuc0ZsYXJlGAwgASgFEhsKE2xlbnNGbGFyZUJyaWdodG5lc3MYDSABKAES",
-            "GgoSbGVuc0ZsYXJlRmFkZVNwZWVkGA4gASgBGqoBCgtUcmFuc2NlaXZlchIQ",
-            "Cghwb3NpdGlvbhgCIAMoARITCgtmaWVsZE9mVmlldxgDIAEoARIUCgxub3Jt",
-            "YWxWZWN0b3IYBCADKAESEAoIaXNIaWRkZW4YBSABKAgSFgoOdHJhbnNtaXRT",
-            "dGF0dXMYBiABKAUSDQoFY29sb3IYCCADKAUSDQoFbGFiZWwYCSABKAkSFgoO",
-            "YW5pbWF0aW9uU3BlZWQYCiABKAUalAMKDENhbWVyYUNvbmZpZxIQCghjYW1l",
-            "cmFJRBgBIAEoAxISCgpwYXJlbnROYW1lGAIgASgJEhMKC2ZpZWxkT2ZWaWV3",
-            "GAMgASgBEhIKCnJlc29sdXRpb24YBCADKAMSHgoWdXBkYXRlQ2FtZXJhUGFy",
-            "YW1ldGVycxgFIAEoCBITCgtjYW1lcmFQb3NfQhgHIAMoARITCgtjYW1lcmFE",
-            "aXJfQhgIIAMoARISCgpyZW5kZXJSYXRlGAkgASgEEg4KBnNreWJveBgKIAEo",
-            "CRIYChBwb3N0UHJvY2Vzc2luZ09uGAsgASgDEhcKD3BwRm9jdXNEaXN0YW5j",
-            "ZRgMIAEoARISCgpwcEFwZXJ0dXJlGA0gASgBEhUKDXBwRm9jYWxMZW5ndGgY",
-            "DiABKAESFQoNcHBNYXhCbHVyU2l6ZRgPIAEoAxISCgpyZW5kZXJNb2RlGBAg",
-            "ASgDEh4KFmRlcHRoTWFwQ2xpcHBpbmdQbGFuZXMYESADKAESHgoWc2hvd0hV",
-            "REVsZW1lbnRzSW5JbWFnZRgSIAEoBRpICglQb2ludExpbmUSFAoMZnJvbUJv",
-            "ZHlOYW1lGAEgASgJEhIKCnRvQm9keU5hbWUYAiABKAkSEQoJbGluZUNvbG9y",
-            "GAMgAygFGsQBCg1LZWVwT3V0SW5Db25lEhAKCGlzS2VlcEluGAEgASgIEhAK",
-            "CHBvc2l0aW9uGAIgAygBEhQKDG5vcm1hbFZlY3RvchgDIAMoARIWCg5pbmNp",
-            "ZGVuY2VBbmdsZRgEIAEoARISCgpjb25lSGVpZ2h0GAUgASgBEhQKDGZyb21C",
-            "b2R5TmFtZRgGIAEoCRISCgp0b0JvZHlOYW1lGAcgASgJEhEKCWNvbmVDb2xv",
-            "chgIIAMoBRIQCghjb25lTmFtZRgJIAEoCRraAQoWU3RhbmRhcmRDYW1lcmFT",
-            "ZXR0aW5ncxIWCg5zcGFjZWNyYWZ0TmFtZRgBIAEoCRIPCgdzZXRNb2RlGAMg",
-            "ASgFEh4KFnNob3dIVURFbGVtZW50c0luSW1hZ2UYBCABKAUSEwoLZmllbGRP",
-            "ZlZpZXcYBSABKAESEgoKYm9keVRhcmdldBgGIAEoCRIPCgdzZXRWaWV3GAcg",
-            "ASgFEhYKDnBvaW50aW5nVmVjdG9yGAggAygBEhAKCHBvc2l0aW9uGAkgAygB",
-            "EhMKC2Rpc3BsYXlOYW1lGAogASgJGrgBChBBY3R1YXRvclNldHRpbmdzEhYK",
-            "DnNwYWNlY3JhZnROYW1lGAEgASgJEhkKEXZpZXdUaHJ1c3RlclBhbmVsGAIg",
-            "ASgFEhcKD3ZpZXdUaHJ1c3RlckhVRBgDIAEoBRITCgt2aWV3UldQYW5lbBgE",
-            "IAEoBRIRCgl2aWV3UldIVUQYBSABKAUSGgoSc2hvd1RocnVzdGVyTGFiZWxz",
-            "GAYgASgFEhQKDHNob3dSV0xhYmVscxgHIAEoBRqrAgoSSW5zdHJ1bWVudFNl",
-            "dHRpbmdzEhYKDnNwYWNlY3JhZnROYW1lGAEgASgJEhQKDHZpZXdDU1NQYW5l",
-            "bBgCIAEoBRIXCg92aWV3Q1NTQ292ZXJhZ2UYAyABKAUSFQoNc2hvd0NTU0xh",
-            "YmVscxgEIAEoBRIYChB2aWV3Q1NTQm9yZXNpZ2h0GAUgASgFEh8KF3Nob3dH",
-            "ZW5lcmljU2Vuc29yTGFiZWxzGAYgASgFEh0KFXNob3dUcmFuc2NlaXZlckxh",
-            "YmVscxgHIAEoBRIeChZzaG93VHJhbnNjZWl2ZXJGcnVzdHVtGAggASgFEh8K",
-            "F3Nob3dHZW5lcmljU3RvcmFnZVBhbmVsGAkgASgFEhwKFHNob3dNdWx0aVNo",
-            "YXBlTGFiZWxzGAogASgFGr0BCgtDdXN0b21Nb2RlbBIRCgltb2RlbFBhdGgY",
-            "ASABKAkSGQoRc2ltQm9kaWVzVG9Nb2RpZnkYAiADKAkSDgoGb2Zmc2V0GAMg",
-            "AygBEhAKCHJvdGF0aW9uGAQgAygBEg0KBXNjYWxlGAUgAygBEhkKEWN1c3Rv",
-            "bVRleHR1cmVQYXRoGAYgASgJEhUKDW5vcm1hbE1hcFBhdGgYByABKAkSDgoG",
-            "c2hhZGVyGAggASgFEg0KBWNvbG9yGAkgAygFGtoBChFMaXZlVml6U2V0dGlu",
-            "Z3NQYhJACgt0YXJnZXRMaW5lcxgBIAMoCzIrLnZpelByb3RvYnVmZmVyTWVz",
-            "c2FnZS5WaXpNZXNzYWdlLlBvaW50TGluZRIaChJyZWxhdGl2ZU9yYml0Q2hp",
-            "ZWYYAiABKAkSFwoPdGVybWluYXRlVml6YXJkGAMgASgIEhYKDnBsYXliYWNr",
-            "UGF1c2VkGAQgASgIEhoKEnBsYXliYWNrSW5SZWFsVGltZRgFIAEoBRIaChJw",
-            "bGF5YmFja011bHRpcGxpZXIYBiABKAUarxMKDVZpelNldHRpbmdzUGISDwoH",
-            "YW1iaWVudBgBIAEoARIUCgxvcmJpdExpbmVzT24YAiABKAUSFgoOc3BhY2Vj",
-            "cmFmdENTb24YAyABKAUSEgoKcGxhbmV0Q1NvbhgEIAEoBRI/Cgpwb2ludExp",
-            "bmVzGAUgAygLMisudml6UHJvdG9idWZmZXJNZXNzYWdlLlZpek1lc3NhZ2Uu",
-            "UG9pbnRMaW5lEkcKDmtlZXBPdXRJbkNvbmVzGAYgAygLMi8udml6UHJvdG9i",
-            "dWZmZXJNZXNzYWdlLlZpek1lc3NhZ2UuS2VlcE91dEluQ29uZRJYChZzdGFu",
-            "ZGFyZENhbWVyYVNldHRpbmdzGAcgAygLMjgudml6UHJvdG9idWZmZXJNZXNz",
-            "YWdlLlZpek1lc3NhZ2UuU3RhbmRhcmRDYW1lcmFTZXR0aW5ncxIZChF2aWV3",
-            "Q2FtZXJhVmlld0hVRBgIIAEoBRJQChJpbnN0cnVtZW50U2V0dGluZ3MYCSAD",
-            "KAsyNC52aXpQcm90b2J1ZmZlck1lc3NhZ2UuVml6TWVzc2FnZS5JbnN0cnVt",
-            "ZW50U2V0dGluZ3MSTAoQYWN0dWF0b3JTZXR0aW5ncxgKIAMoCzIyLnZpelBy",
-            "b3RvYnVmZmVyTWVzc2FnZS5WaXpNZXNzYWdlLkFjdHVhdG9yU2V0dGluZ3MS",
-            "DgoGc2t5Ym94GAsgASgJEkMKDGN1c3RvbU1vZGVscxgMIAMoCzItLnZpelBy",
-            "b3RvYnVmZmVyTWVzc2FnZS5WaXpNZXNzYWdlLkN1c3RvbU1vZGVsEh4KFnZp",
-            "ZXdDYW1lcmFCb3Jlc2lnaHRIVUQYDSABKAUSHAoUdmlld0NhbWVyYUZydXN0",
-            "dW1IVUQYDiABKAUSFAoMc2hvd0NTTGFiZWxzGA8gASgFEh8KF3Nob3dDZWxl",
-            "c3RpYWxCb2R5TGFiZWxzGBAgASgFEhwKFHNob3dTcGFjZWNyYWZ0TGFiZWxz",
-            "GBEgASgFEhgKEHNob3dDYW1lcmFMYWJlbHMYEiABKAUSIAoYY3VzdG9tR1VJ",
-            "UmVmZXJlbmNlSGVpZ2h0GBMgASgBEh8KF2RlZmF1bHRTcGFjZWNyYWZ0U3By",
-            "aXRlGBQgASgJEh8KF3Nob3dTcGFjZWNyYWZ0QXNTcHJpdGVzGBUgASgFEiQK",
-            "HHNob3dDZWxlc3RpYWxCb2RpZXNBc1Nwcml0ZXMYFiABKAUSFQoNc2hvdzI0",
-            "aHJDbG9jaxgXIAEoBRIbChNzaG93RGF0YVJhdGVEaXNwbGF5GBggASgFEhsK",
-            "E2tleWJvYXJkQW5ndWxhclJhdGUYGSABKAESGAoQa2V5Ym9hcmRab29tUmF0",
-            "ZRgaIAEoARIcChRkZWZhdWx0VGhydXN0ZXJDb2xvchgbIAMoBRImCh5kZWZh",
-            "dWx0VGhydXN0ZXJQbHVtZUxpZmVTY2FsYXIYHCABKAESGQoRb3JiaXRMaW5l",
-            "U2VnbWVudHMYHSABKAUSGgoScmVsYXRpdmVPcmJpdFJhbmdlGB4gASgFEhUK",
-            "DXNob3dIaWxsRnJhbWUYHyABKAUSGQoRc2hvd1ZlbG9jaXR5RnJhbWUYICAB",
-            "KAUSGgoScmVsYXRpdmVPcmJpdEZyYW1lGCEgASgFEhgKEG1haW5DYW1lcmFU",
-            "YXJnZXQYIiABKAkSIgoac3BhY2VjcmFmdFNoYWRvd0JyaWdodG5lc3MYIyAB",
-            "KAESIAoYc3BhY2VjcmFmdFNpemVNdWx0aXBsaWVyGCQgASgBEh0KFXNob3dM",
-            "b2NhdGlvbkNvbW1MaW5lcxglIAEoBRIZChFzaG93TG9jYXRpb25Db25lcxgm",
-            "IAEoBRIaChJzaG93TG9jYXRpb25MYWJlbHMYJyABKAUSHQoVdHJ1ZVRyYWpl",
-            "Y3RvcnlMaW5lc09uGCggASgFEhYKDmF0bW9zcGhlcmVzT2ZmGCkgASgFEiwK",
-            "JHNjVmlld1RvUGxhbmV0Vmlld0JvdW5kYXJ5TXVsdGlwbGllchgqIAEoBRIv",
-            "CidwbGFuZXRWaWV3VG9IZWxpb1ZpZXdCb3VuZGFyeU11bHRpcGxpZXIYKyAB",
-            "KAUSFAoMc3VuSW50ZW5zaXR5GCwgASgBEiUKHWF0dGVudWF0ZVN1bkxpZ2h0",
-            "V2l0aERpc3RhbmNlGC0gASgFEhcKD3Nob3dMaWdodExhYmVscxguIAEoBRIs",
-            "CiRjZWxlc3RpYWxCb2R5SGVsaW9WaWV3U2l6ZU11bHRpcGxpZXIYLyABKAES",
-            "FwoPc2hvd01pc3Npb25UaW1lGDAgASgFEikKIXNwYWNlY3JhZnRIZWxpb1Zp",
-            "ZXdTaXplTXVsdGlwbGllchgxIAEoARInCh9mb3JjZVN0YXJ0QXRTcGFjZWNy",
-            "YWZ0TG9jYWxWaWV3GDIgASgFEiAKGHVzZVNpbXBsZUxvY2F0aW9uTWFya2Vy",
-            "cxgzIAEoBRIZChFrZXlib2FyZExpdmVJbnB1dBg0IAEoCRIZChFtZXNzYWdl",
-            "QnVmZmVyU2l6ZRg1IAEoAxIcChR0cnVlUGF0aFJlbGF0aXZlQm9keRg2IAEo",
-            "CRIdChV0cnVlUGF0aFJvdGF0aW5nRnJhbWUYNyABKAkSGgoSdHJ1ZVBhdGhG",
-            "aXhlZEZyYW1lGDggASgJEhkKEXNob3dRdWFkTWFwTGFiZWxzGDkgASgFEiAK",
-            "GHNwYWNlY3JhZnRPcmJpdExpbmVXaWR0aBg6IAEoARIjChtjZWxlc3RpYWxC",
-            "b2R5T3JiaXRMaW5lV2lkdGgYOyABKAESHwoXbGluZXNBbmRGcmFtZXNMaW5l",
-            "V2lkdGgYPCABKAESLwondXNlTGluZVJlbmRlcmVyc0ZvclRhcmdldExpbmVz",
-            "QW5kRnJhbWVzGD0gASgFEiYKHnNob3dPc2N1bGF0aW5nR3JvdW5kVHJhY2tM",
-            "aW5lcxg+IAEoBRIgChhvc2N1bGF0aW5nT3JiaXRMaW5lUmFuZ2UYPyADKAUS",
-            "Igoab3NjdWxhdGluZ0dyb3VuZFRyYWNrUmFuZ2UYQCADKAUSJAocc2hvd1Ry",
-            "dWVQYXRoR3JvdW5kVHJhY2tMaW5lcxhBIAEoBRIhChdoZWxpb2NlbnRyaWNT",
-            "aGFkb3dMaW1pdBhCIAEoBUgAEiUKG3NwYWNlY3JhZnRSZWZsZWN0aW9uUXVh",
-            "bGl0eRhDIAEoBUgBEh8KFXBsYW5ldHNoaW5lTXVsdGlwbGllchhEIAEoAUgC",
-            "QhUKE3NoYWRvd0xpbWl0T3ZlcnJpZGVCGwoZcmVmbGVjdGlvblF1YWxpdHlP",
-            "dmVycmlkZUIVChNwbGFuZXRzaGluZU92ZXJyaWRlGt8BCgpNdWx0aVNoYXBl",
-            "EgwKBGlzT24YASABKAUSEAoIcG9zaXRpb24YAiADKAESDgoGcmFkaXVzGAMg",
-            "ASgBEhQKDGN1cnJlbnRWYWx1ZRgEIAEoARIQCghtYXhWYWx1ZRgFIAEoARIV",
-            "Cg1wb3NpdGl2ZUNvbG9yGAYgAygFEhUKDW5lZ2F0aXZlQ29sb3IYByADKAUS",
-            "FgoObmV1dHJhbE9wYWNpdHkYCCABKAUSDQoFc2hhcGUYCSABKAkSEgoKZGlt",
-            "ZW5zaW9ucxgKIAMoARIQCghyb3RhdGlvbhgLIAMoARrAAQoITG9jYXRpb24S",
-            "EwoLc3RhdGlvbk5hbWUYASABKAkSFgoOcGFyZW50Qm9keU5hbWUYAiABKAkS",
-            "DgoGcl9HUF9QGAMgAygBEg4KBmdIYXRfUBgEIAMoARITCgtmaWVsZE9mVmll",
-            "dxgFIAEoARINCgVjb2xvchgGIAMoBRINCgVyYW5nZRgHIAEoARITCgttYXJr",
-            "ZXJTY2FsZRgIIAEoARIQCghpc0hpZGRlbhgJIAEoCBINCgVsYWJlbBgKIAEo",
-            "CRp+CglFbGxpcHNvaWQSDAoEaXNPbhgBIAEoBRIUCgx1c2VCb2R5RnJhbWUY",
-            "AiABKAUSEAoIcG9zaXRpb24YAyADKAESFQoNc2VtaU1ham9yQXhlcxgEIAMo",
-            "ARINCgVjb2xvchgFIAMoBRIVCg1zaG93R3JpZExpbmVzGAYgASgFGm8KB1F1",
-            "YWRNYXASCgoCSUQYASABKAUSFgoOcGFyZW50Qm9keU5hbWUYAiABKAkSEAoI",
-            "dmVydGljZXMYAyADKAESDQoFY29sb3IYBiADKAUSEAoIaXNIaWRkZW4YBCAB",
-            "KAgSDQoFbGFiZWwYBSABKAkihwIKCFZpeklucHV0EhMKC2ZyYW1lTnVtYmVy",
-            "GAEgASgDEkAKCWtleUlucHV0cxgCIAEoCzItLnZpelByb3RvYnVmZmVyTWVz",
-            "c2FnZS5WaXpJbnB1dC5LZXlib2FyZElucHV0EjUKB3JlcGxpZXMYAyADKAsy",
-            "JC52aXpQcm90b2J1ZmZlck1lc3NhZ2UuVml6RXZlbnRSZXBseRJOChVicm9h",
-            "ZGNhc3RTeW5jU2V0dGluZ3MYBCABKAsyLy52aXpQcm90b2J1ZmZlck1lc3Nh",
-            "Z2UuVml6QnJvYWRjYXN0U3luY1NldHRpbmdzGh0KDUtleWJvYXJkSW5wdXQS",
-            "DAoEa2V5cxgBIAEoCSJVCg1WaXpFdmVudFJlcGx5EhYKDmV2ZW50SGFuZGxl",
-            "cklEGAEgASgJEg0KBXJlcGx5GAIgASgJEh0KFWV2ZW50SGFuZGxlckRlc3Ry",
-            "b3llZBgDIAEoCCKEAgoOVml6RXZlbnREaWFsb2cSFgoOZXZlbnRIYW5kbGVy",
-            "SUQYASABKAkSFQoNZGlzcGxheVN0cmluZxgCIAEoCRITCgt1c2VyT3B0aW9u",
-            "cxgDIAMoCRIgChhmb3JjZUV2ZW50RGlhbG9nTWF4aW1pemUYBCABKAgSGQoR",
-            "ZHVyYXRpb25PZkRpc3BsYXkYBSABKAESJAocdXNlU2ltRWxhcHNlZFRpbWVG",
-            "b3JEdXJhdGlvbhgGIAEoCBIcChR1c2VDb25maXJtYXRpb25QYW5lbBgHIAEo",
-            "BRIXCg9oaWRlT25TZWxlY3Rpb24YCCABKAUSFAoMZGlhbG9nRm9ybWF0GAkg",
-            "ASgJIugCChhWaXpCcm9hZGNhc3RTeW5jU2V0dGluZ3MSHAoUZm9yY2VUcmFp",
-            "bmVyU2V0dGluZ3MYASABKAgSFAoMb3JiaXRMaW5lc09uGAIgASgFEh0KFXRy",
-            "dWVUcmFqZWN0b3J5TGluZXNPbhgDIAEoBRIWCg5zcGFjZWNyYWZ0Q1NvbhgE",
-            "IAEoBRISCgpwbGFuZXRDU29uGAUgASgFEhUKDXNob3dIaWxsRnJhbWUYBiAB",
-            "KAUSOgoMZGlhbG9nRXZlbnRzGAcgAygLMiQudml6UHJvdG9idWZmZXJNZXNz",
-            "YWdlLlZpekV2ZW50UmVwbHkSQgoTY3VycmVudEV2ZW50RGlhbG9ncxgIIAMo",
-            "CzIlLnZpelByb3RvYnVmZmVyTWVzc2FnZS5WaXpFdmVudERpYWxvZxIZChFz",
-            "aG93VmVsb2NpdHlGcmFtZRgJIAEoBRIbChN0cnVlUGF0aEJvZHlTZXR0aW5n",
-            "GAogAygFYgZwcm90bzM="));
+            "GAYgASgBEhMKC3RocnVzdGVyVGFnGAggASgJEg0KBWNvbG9yGAkgAygFSgQI",
+            "BxAIUg90aHJ1c3Rlckdyb3VwSUQamQEKD0NvYXJzZVN1blNlbnNvchIQCghw",
+            "b3NpdGlvbhgCIAMoARITCgtmaWVsZE9mVmlldxgDIAEoARIUCgxub3JtYWxW",
+            "ZWN0b3IYBCADKAESEwoLY3VycmVudE1zbXQYBSABKAESDwoHbWF4TXNtdBgG",
+            "IAEoARISCgpDU1NHcm91cElEGAcgASgFEg8KB21pbk1zbXQYCCABKAEaogEK",
+            "DUdlbmVyaWNTZW5zb3ISEAoIcG9zaXRpb24YAiADKAESEwoLZmllbGRPZlZp",
+            "ZXcYAyADKAESFAoMbm9ybWFsVmVjdG9yGAQgAygBEhAKCGlzSGlkZGVuGAUg",
+            "ASgIEhYKDmFjdGl2aXR5U3RhdHVzGAYgASgFEgwKBHNpemUYByABKAESDQoF",
+            "Y29sb3IYCCADKAUSDQoFbGFiZWwYCSABKAkafwoOR2VuZXJpY1N0b3JhZ2US",
+            "DQoFbGFiZWwYAiABKAkSFAoMY3VycmVudFZhbHVlGAMgASgBEhAKCG1heFZh",
+            "bHVlGAQgASgBEg0KBXVuaXRzGAUgASgJEg0KBWNvbG9yGAYgAygFEhIKCnRo",
+            "cmVzaG9sZHMYByADKAVKBAgIEAkarwIKBUxpZ2h0Eg0KBWxhYmVsGAEgASgJ",
+            "EhAKCHBvc2l0aW9uGAIgAygBEhMKC2ZpZWxkT2ZWaWV3GAMgASgBEhQKDG5v",
+            "cm1hbFZlY3RvchgEIAMoARIPCgdsaWdodE9uGAUgASgFEg0KBXJhbmdlGAYg",
+            "ASgBEhEKCWludGVuc2l0eRgHIAEoARIXCg9zaG93TGlnaHRNYXJrZXIYCCAB",
+            "KAUSFgoObWFya2VyRGlhbWV0ZXIYCSABKAESDQoFY29sb3IYCiADKAUSFwoP",
+            "Z2FtbWFTYXR1cmF0aW9uGAsgASgBEhUKDXNob3dMZW5zRmxhcmUYDCABKAUS",
+            "GwoTbGVuc0ZsYXJlQnJpZ2h0bmVzcxgNIAEoARIaChJsZW5zRmxhcmVGYWRl",
+            "U3BlZWQYDiABKAEatgEKC1RyYW5zY2VpdmVyEhAKCHBvc2l0aW9uGAIgAygB",
+            "EhMKC2ZpZWxkT2ZWaWV3GAMgASgBEhQKDG5vcm1hbFZlY3RvchgEIAMoARIQ",
+            "Cghpc0hpZGRlbhgFIAEoCBIWCg50cmFuc21pdFN0YXR1cxgGIAEoBRINCgVj",
+            "b2xvchgIIAMoBRINCgVsYWJlbBgJIAEoCRIWCg5hbmltYXRpb25TcGVlZBgK",
+            "IAEoBUoECAcQCFIEc2l6ZRqmAwoMQ2FtZXJhQ29uZmlnEhAKCGNhbWVyYUlE",
+            "GAEgASgDEhIKCnBhcmVudE5hbWUYAiABKAkSEwoLZmllbGRPZlZpZXcYAyAB",
+            "KAESEgoKcmVzb2x1dGlvbhgEIAMoAxIeChZ1cGRhdGVDYW1lcmFQYXJhbWV0",
+            "ZXJzGAUgASgIEhMKC2NhbWVyYVBvc19CGAcgAygBEhMKC2NhbWVyYURpcl9C",
+            "GAggAygBEhIKCnJlbmRlclJhdGUYCSABKAQSDgoGc2t5Ym94GAogASgJEhgK",
+            "EHBvc3RQcm9jZXNzaW5nT24YCyABKAMSFwoPcHBGb2N1c0Rpc3RhbmNlGAwg",
+            "ASgBEhIKCnBwQXBlcnR1cmUYDSABKAESFQoNcHBGb2NhbExlbmd0aBgOIAEo",
+            "ARIVCg1wcE1heEJsdXJTaXplGA8gASgDEhIKCnJlbmRlck1vZGUYECABKAMS",
+            "HgoWZGVwdGhNYXBDbGlwcGluZ1BsYW5lcxgRIAMoARIeChZzaG93SFVERWxl",
+            "bWVudHNJbkltYWdlGBIgASgFSgQIBhAHUgpzZW5zb3JTaXplGkgKCVBvaW50",
+            "TGluZRIUCgxmcm9tQm9keU5hbWUYASABKAkSEgoKdG9Cb2R5TmFtZRgCIAEo",
+            "CRIRCglsaW5lQ29sb3IYAyADKAUaxAEKDUtlZXBPdXRJbkNvbmUSEAoIaXNL",
+            "ZWVwSW4YASABKAgSEAoIcG9zaXRpb24YAiADKAESFAoMbm9ybWFsVmVjdG9y",
+            "GAMgAygBEhYKDmluY2lkZW5jZUFuZ2xlGAQgASgBEhIKCmNvbmVIZWlnaHQY",
+            "BSABKAESFAoMZnJvbUJvZHlOYW1lGAYgASgJEhIKCnRvQm9keU5hbWUYByAB",
+            "KAkSEQoJY29uZUNvbG9yGAggAygFEhAKCGNvbmVOYW1lGAkgASgJGusBChZT",
+            "dGFuZGFyZENhbWVyYVNldHRpbmdzEhYKDnNwYWNlY3JhZnROYW1lGAEgASgJ",
+            "Eg8KB3NldE1vZGUYAyABKAUSHgoWc2hvd0hVREVsZW1lbnRzSW5JbWFnZRgE",
+            "IAEoBRITCgtmaWVsZE9mVmlldxgFIAEoARISCgpib2R5VGFyZ2V0GAYgASgJ",
+            "Eg8KB3NldFZpZXcYByABKAUSFgoOcG9pbnRpbmdWZWN0b3IYCCADKAESEAoI",
+            "cG9zaXRpb24YCSADKAESEwoLZGlzcGxheU5hbWUYCiABKAlKBAgCEANSCXZp",
+            "ZXdQYW5lbBq4AQoQQWN0dWF0b3JTZXR0aW5ncxIWCg5zcGFjZWNyYWZ0TmFt",
+            "ZRgBIAEoCRIZChF2aWV3VGhydXN0ZXJQYW5lbBgCIAEoBRIXCg92aWV3VGhy",
+            "dXN0ZXJIVUQYAyABKAUSEwoLdmlld1JXUGFuZWwYBCABKAUSEQoJdmlld1JX",
+            "SFVEGAUgASgFEhoKEnNob3dUaHJ1c3RlckxhYmVscxgGIAEoBRIUCgxzaG93",
+            "UldMYWJlbHMYByABKAUaqwIKEkluc3RydW1lbnRTZXR0aW5ncxIWCg5zcGFj",
+            "ZWNyYWZ0TmFtZRgBIAEoCRIUCgx2aWV3Q1NTUGFuZWwYAiABKAUSFwoPdmll",
+            "d0NTU0NvdmVyYWdlGAMgASgFEhUKDXNob3dDU1NMYWJlbHMYBCABKAUSGAoQ",
+            "dmlld0NTU0JvcmVzaWdodBgFIAEoBRIfChdzaG93R2VuZXJpY1NlbnNvckxh",
+            "YmVscxgGIAEoBRIdChVzaG93VHJhbnNjZWl2ZXJMYWJlbHMYByABKAUSHgoW",
+            "c2hvd1RyYW5zY2VpdmVyRnJ1c3R1bRgIIAEoBRIfChdzaG93R2VuZXJpY1N0",
+            "b3JhZ2VQYW5lbBgJIAEoBRIcChRzaG93TXVsdGlTaGFwZUxhYmVscxgKIAEo",
+            "BRq9AQoLQ3VzdG9tTW9kZWwSEQoJbW9kZWxQYXRoGAEgASgJEhkKEXNpbUJv",
+            "ZGllc1RvTW9kaWZ5GAIgAygJEg4KBm9mZnNldBgDIAMoARIQCghyb3RhdGlv",
+            "bhgEIAMoARINCgVzY2FsZRgFIAMoARIZChFjdXN0b21UZXh0dXJlUGF0aBgG",
+            "IAEoCRIVCg1ub3JtYWxNYXBQYXRoGAcgASgJEg4KBnNoYWRlchgIIAEoBRIN",
+            "CgVjb2xvchgJIAMoBRraAQoRTGl2ZVZpelNldHRpbmdzUGISQAoLdGFyZ2V0",
+            "TGluZXMYASADKAsyKy52aXpQcm90b2J1ZmZlck1lc3NhZ2UuVml6TWVzc2Fn",
+            "ZS5Qb2ludExpbmUSGgoScmVsYXRpdmVPcmJpdENoaWVmGAIgASgJEhcKD3Rl",
+            "cm1pbmF0ZVZpemFyZBgDIAEoCBIWCg5wbGF5YmFja1BhdXNlZBgEIAEoCBIa",
+            "ChJwbGF5YmFja0luUmVhbFRpbWUYBSABKAUSGgoScGxheWJhY2tNdWx0aXBs",
+            "aWVyGAYgASgFGsMTCg1WaXpTZXR0aW5nc1BiEg8KB2FtYmllbnQYASABKAES",
+            "FAoMb3JiaXRMaW5lc09uGAIgASgFEhYKDnNwYWNlY3JhZnRDU29uGAMgASgF",
+            "EhIKCnBsYW5ldENTb24YBCABKAUSPwoKcG9pbnRMaW5lcxgFIAMoCzIrLnZp",
+            "elByb3RvYnVmZmVyTWVzc2FnZS5WaXpNZXNzYWdlLlBvaW50TGluZRJHCg5r",
+            "ZWVwT3V0SW5Db25lcxgGIAMoCzIvLnZpelByb3RvYnVmZmVyTWVzc2FnZS5W",
+            "aXpNZXNzYWdlLktlZXBPdXRJbkNvbmUSWAoWc3RhbmRhcmRDYW1lcmFTZXR0",
+            "aW5ncxgHIAMoCzI4LnZpelByb3RvYnVmZmVyTWVzc2FnZS5WaXpNZXNzYWdl",
+            "LlN0YW5kYXJkQ2FtZXJhU2V0dGluZ3MSGQoRdmlld0NhbWVyYVZpZXdIVUQY",
+            "CCABKAUSUAoSaW5zdHJ1bWVudFNldHRpbmdzGAkgAygLMjQudml6UHJvdG9i",
+            "dWZmZXJNZXNzYWdlLlZpek1lc3NhZ2UuSW5zdHJ1bWVudFNldHRpbmdzEkwK",
+            "EGFjdHVhdG9yU2V0dGluZ3MYCiADKAsyMi52aXpQcm90b2J1ZmZlck1lc3Nh",
+            "Z2UuVml6TWVzc2FnZS5BY3R1YXRvclNldHRpbmdzEg4KBnNreWJveBgLIAEo",
+            "CRJDCgxjdXN0b21Nb2RlbHMYDCADKAsyLS52aXpQcm90b2J1ZmZlck1lc3Nh",
+            "Z2UuVml6TWVzc2FnZS5DdXN0b21Nb2RlbBIeChZ2aWV3Q2FtZXJhQm9yZXNp",
+            "Z2h0SFVEGA0gASgFEhwKFHZpZXdDYW1lcmFGcnVzdHVtSFVEGA4gASgFEhQK",
+            "DHNob3dDU0xhYmVscxgPIAEoBRIfChdzaG93Q2VsZXN0aWFsQm9keUxhYmVs",
+            "cxgQIAEoBRIcChRzaG93U3BhY2VjcmFmdExhYmVscxgRIAEoBRIYChBzaG93",
+            "Q2FtZXJhTGFiZWxzGBIgASgFEiAKGGN1c3RvbUdVSVJlZmVyZW5jZUhlaWdo",
+            "dBgTIAEoARIfChdkZWZhdWx0U3BhY2VjcmFmdFNwcml0ZRgUIAEoCRIfChdz",
+            "aG93U3BhY2VjcmFmdEFzU3ByaXRlcxgVIAEoBRIkChxzaG93Q2VsZXN0aWFs",
+            "Qm9kaWVzQXNTcHJpdGVzGBYgASgFEhUKDXNob3cyNGhyQ2xvY2sYFyABKAUS",
+            "GwoTc2hvd0RhdGFSYXRlRGlzcGxheRgYIAEoBRIbChNrZXlib2FyZEFuZ3Vs",
+            "YXJSYXRlGBkgASgBEhgKEGtleWJvYXJkWm9vbVJhdGUYGiABKAESHAoUZGVm",
+            "YXVsdFRocnVzdGVyQ29sb3IYGyADKAUSJgoeZGVmYXVsdFRocnVzdGVyUGx1",
+            "bWVMaWZlU2NhbGFyGBwgASgBEhkKEW9yYml0TGluZVNlZ21lbnRzGB0gASgF",
+            "EhoKEnJlbGF0aXZlT3JiaXRSYW5nZRgeIAEoBRIVCg1zaG93SGlsbEZyYW1l",
+            "GB8gASgFEhkKEXNob3dWZWxvY2l0eUZyYW1lGCAgASgFEhoKEnJlbGF0aXZl",
+            "T3JiaXRGcmFtZRghIAEoBRIYChBtYWluQ2FtZXJhVGFyZ2V0GCIgASgJEiIK",
+            "GnNwYWNlY3JhZnRTaGFkb3dCcmlnaHRuZXNzGCMgASgBEiAKGHNwYWNlY3Jh",
+            "ZnRTaXplTXVsdGlwbGllchgkIAEoARIdChVzaG93TG9jYXRpb25Db21tTGlu",
+            "ZXMYJSABKAUSGQoRc2hvd0xvY2F0aW9uQ29uZXMYJiABKAUSGgoSc2hvd0xv",
+            "Y2F0aW9uTGFiZWxzGCcgASgFEh0KFXRydWVUcmFqZWN0b3J5TGluZXNPbhgo",
+            "IAEoBRIWCg5hdG1vc3BoZXJlc09mZhgpIAEoBRIsCiRzY1ZpZXdUb1BsYW5l",
+            "dFZpZXdCb3VuZGFyeU11bHRpcGxpZXIYKiABKAUSLwoncGxhbmV0Vmlld1Rv",
+            "SGVsaW9WaWV3Qm91bmRhcnlNdWx0aXBsaWVyGCsgASgFEhQKDHN1bkludGVu",
+            "c2l0eRgsIAEoARIlCh1hdHRlbnVhdGVTdW5MaWdodFdpdGhEaXN0YW5jZRgt",
+            "IAEoBRIXCg9zaG93TGlnaHRMYWJlbHMYLiABKAUSLAokY2VsZXN0aWFsQm9k",
+            "eUhlbGlvVmlld1NpemVNdWx0aXBsaWVyGC8gASgBEhcKD3Nob3dNaXNzaW9u",
+            "VGltZRgwIAEoBRIpCiFzcGFjZWNyYWZ0SGVsaW9WaWV3U2l6ZU11bHRpcGxp",
+            "ZXIYMSABKAESJwofZm9yY2VTdGFydEF0U3BhY2VjcmFmdExvY2FsVmlldxgy",
+            "IAEoBRIgChh1c2VTaW1wbGVMb2NhdGlvbk1hcmtlcnMYMyABKAUSGQoRa2V5",
+            "Ym9hcmRMaXZlSW5wdXQYNCABKAkSGQoRbWVzc2FnZUJ1ZmZlclNpemUYNSAB",
+            "KAMSHAoUdHJ1ZVBhdGhSZWxhdGl2ZUJvZHkYNiABKAkSHQoVdHJ1ZVBhdGhS",
+            "b3RhdGluZ0ZyYW1lGDcgASgJEhoKEnRydWVQYXRoRml4ZWRGcmFtZRg4IAEo",
+            "CRIZChFzaG93UXVhZE1hcExhYmVscxg5IAEoBRIgChhzcGFjZWNyYWZ0T3Ji",
+            "aXRMaW5lV2lkdGgYOiABKAESIwobY2VsZXN0aWFsQm9keU9yYml0TGluZVdp",
+            "ZHRoGDsgASgBEh8KF2xpbmVzQW5kRnJhbWVzTGluZVdpZHRoGDwgASgBEi8K",
+            "J3VzZUxpbmVSZW5kZXJlcnNGb3JUYXJnZXRMaW5lc0FuZEZyYW1lcxg9IAEo",
+            "BRImCh5zaG93T3NjdWxhdGluZ0dyb3VuZFRyYWNrTGluZXMYPiABKAUSIAoY",
+            "b3NjdWxhdGluZ09yYml0TGluZVJhbmdlGD8gAygFEiIKGm9zY3VsYXRpbmdH",
+            "cm91bmRUcmFja1JhbmdlGEAgAygFEiQKHHNob3dUcnVlUGF0aEdyb3VuZFRy",
+            "YWNrTGluZXMYQSABKAUSJAoXaGVsaW9jZW50cmljU2hhZG93TGltaXQYQiAB",
+            "KAVIAIgBARIoChtzcGFjZWNyYWZ0UmVmbGVjdGlvblF1YWxpdHkYQyABKAVI",
+            "AYgBARIiChVwbGFuZXRzaGluZU11bHRpcGxpZXIYRCABKAFIAogBAUIaChhf",
+            "aGVsaW9jZW50cmljU2hhZG93TGltaXRCHgocX3NwYWNlY3JhZnRSZWZsZWN0",
+            "aW9uUXVhbGl0eUIYChZfcGxhbmV0c2hpbmVNdWx0aXBsaWVyGuMBCgpNdWx0",
+            "aVNoYXBlEgwKBGlzT24YASABKAUSEAoIcG9zaXRpb24YAiADKAESEgoGcmFk",
+            "aXVzGAMgASgBQgIYARIUCgxjdXJyZW50VmFsdWUYBCABKAESEAoIbWF4VmFs",
+            "dWUYBSABKAESFQoNcG9zaXRpdmVDb2xvchgGIAMoBRIVCg1uZWdhdGl2ZUNv",
+            "bG9yGAcgAygFEhYKDm5ldXRyYWxPcGFjaXR5GAggASgFEg0KBXNoYXBlGAkg",
+            "ASgJEhIKCmRpbWVuc2lvbnMYCiADKAESEAoIcm90YXRpb24YCyADKAEawAEK",
+            "CExvY2F0aW9uEhMKC3N0YXRpb25OYW1lGAEgASgJEhYKDnBhcmVudEJvZHlO",
+            "YW1lGAIgASgJEg4KBnJfR1BfUBgDIAMoARIOCgZnSGF0X1AYBCADKAESEwoL",
+            "ZmllbGRPZlZpZXcYBSABKAESDQoFY29sb3IYBiADKAUSDQoFcmFuZ2UYByAB",
+            "KAESEwoLbWFya2VyU2NhbGUYCCABKAESEAoIaXNIaWRkZW4YCSABKAgSDQoF",
+            "bGFiZWwYCiABKAkafgoJRWxsaXBzb2lkEgwKBGlzT24YASABKAUSFAoMdXNl",
+            "Qm9keUZyYW1lGAIgASgFEhAKCHBvc2l0aW9uGAMgAygBEhUKDXNlbWlNYWpv",
+            "ckF4ZXMYBCADKAESDQoFY29sb3IYBSADKAUSFQoNc2hvd0dyaWRMaW5lcxgG",
+            "IAEoBRpvCgdRdWFkTWFwEgoKAklEGAEgASgFEhYKDnBhcmVudEJvZHlOYW1l",
+            "GAIgASgJEhAKCHZlcnRpY2VzGAMgAygBEg0KBWNvbG9yGAYgAygFEhAKCGlz",
+            "SGlkZGVuGAQgASgIEg0KBWxhYmVsGAUgASgJSgQIBhAHUg1pbWFnZVJlcXVl",
+            "c3RzIocCCghWaXpJbnB1dBITCgtmcmFtZU51bWJlchgBIAEoAxJACglrZXlJ",
+            "bnB1dHMYAiABKAsyLS52aXpQcm90b2J1ZmZlck1lc3NhZ2UuVml6SW5wdXQu",
+            "S2V5Ym9hcmRJbnB1dBI1CgdyZXBsaWVzGAMgAygLMiQudml6UHJvdG9idWZm",
+            "ZXJNZXNzYWdlLlZpekV2ZW50UmVwbHkSTgoVYnJvYWRjYXN0U3luY1NldHRp",
+            "bmdzGAQgASgLMi8udml6UHJvdG9idWZmZXJNZXNzYWdlLlZpekJyb2FkY2Fz",
+            "dFN5bmNTZXR0aW5ncxodCg1LZXlib2FyZElucHV0EgwKBGtleXMYASABKAki",
+            "VQoNVml6RXZlbnRSZXBseRIWCg5ldmVudEhhbmRsZXJJRBgBIAEoCRINCgVy",
+            "ZXBseRgCIAEoCRIdChVldmVudEhhbmRsZXJEZXN0cm95ZWQYAyABKAgihAIK",
+            "DlZpekV2ZW50RGlhbG9nEhYKDmV2ZW50SGFuZGxlcklEGAEgASgJEhUKDWRp",
+            "c3BsYXlTdHJpbmcYAiABKAkSEwoLdXNlck9wdGlvbnMYAyADKAkSIAoYZm9y",
+            "Y2VFdmVudERpYWxvZ01heGltaXplGAQgASgIEhkKEWR1cmF0aW9uT2ZEaXNw",
+            "bGF5GAUgASgBEiQKHHVzZVNpbUVsYXBzZWRUaW1lRm9yRHVyYXRpb24YBiAB",
+            "KAgSHAoUdXNlQ29uZmlybWF0aW9uUGFuZWwYByABKAUSFwoPaGlkZU9uU2Vs",
+            "ZWN0aW9uGAggASgFEhQKDGRpYWxvZ0Zvcm1hdBgJIAEoCSLoAgoYVml6QnJv",
+            "YWRjYXN0U3luY1NldHRpbmdzEhwKFGZvcmNlVHJhaW5lclNldHRpbmdzGAEg",
+            "ASgIEhQKDG9yYml0TGluZXNPbhgCIAEoBRIdChV0cnVlVHJhamVjdG9yeUxp",
+            "bmVzT24YAyABKAUSFgoOc3BhY2VjcmFmdENTb24YBCABKAUSEgoKcGxhbmV0",
+            "Q1NvbhgFIAEoBRIVCg1zaG93SGlsbEZyYW1lGAYgASgFEjoKDGRpYWxvZ0V2",
+            "ZW50cxgHIAMoCzIkLnZpelByb3RvYnVmZmVyTWVzc2FnZS5WaXpFdmVudFJl",
+            "cGx5EkIKE2N1cnJlbnRFdmVudERpYWxvZ3MYCCADKAsyJS52aXpQcm90b2J1",
+            "ZmZlck1lc3NhZ2UuVml6RXZlbnREaWFsb2cSGQoRc2hvd1ZlbG9jaXR5RnJh",
+            "bWUYCSABKAUSGwoTdHJ1ZVBhdGhCb2R5U2V0dGluZxgKIAMoBWIGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -249,7 +251,7 @@ namespace VizProtobufferMessage {
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.InstrumentSettings), global::VizProtobufferMessage.VizMessage.Types.InstrumentSettings.Parser, new[]{ "SpacecraftName", "ViewCSSPanel", "ViewCSSCoverage", "ShowCSSLabels", "ViewCSSBoresight", "ShowGenericSensorLabels", "ShowTransceiverLabels", "ShowTransceiverFrustum", "ShowGenericStoragePanel", "ShowMultiShapeLabels" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.CustomModel), global::VizProtobufferMessage.VizMessage.Types.CustomModel.Parser, new[]{ "ModelPath", "SimBodiesToModify", "Offset", "Rotation", "Scale", "CustomTexturePath", "NormalMapPath", "Shader", "Color" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.LiveVizSettingsPb), global::VizProtobufferMessage.VizMessage.Types.LiveVizSettingsPb.Parser, new[]{ "TargetLines", "RelativeOrbitChief", "TerminateVizard", "PlaybackPaused", "PlaybackInRealTime", "PlaybackMultiplier" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.VizSettingsPb), global::VizProtobufferMessage.VizMessage.Types.VizSettingsPb.Parser, new[]{ "Ambient", "OrbitLinesOn", "SpacecraftCSon", "PlanetCSon", "PointLines", "KeepOutInCones", "StandardCameraSettings", "ViewCameraViewHUD", "InstrumentSettings", "ActuatorSettings", "Skybox", "CustomModels", "ViewCameraBoresightHUD", "ViewCameraFrustumHUD", "ShowCSLabels", "ShowCelestialBodyLabels", "ShowSpacecraftLabels", "ShowCameraLabels", "CustomGUIReferenceHeight", "DefaultSpacecraftSprite", "ShowSpacecraftAsSprites", "ShowCelestialBodiesAsSprites", "Show24HrClock", "ShowDataRateDisplay", "KeyboardAngularRate", "KeyboardZoomRate", "DefaultThrusterColor", "DefaultThrusterPlumeLifeScalar", "OrbitLineSegments", "RelativeOrbitRange", "ShowHillFrame", "ShowVelocityFrame", "RelativeOrbitFrame", "MainCameraTarget", "SpacecraftShadowBrightness", "SpacecraftSizeMultiplier", "ShowLocationCommLines", "ShowLocationCones", "ShowLocationLabels", "TrueTrajectoryLinesOn", "AtmospheresOff", "ScViewToPlanetViewBoundaryMultiplier", "PlanetViewToHelioViewBoundaryMultiplier", "SunIntensity", "AttenuateSunLightWithDistance", "ShowLightLabels", "CelestialBodyHelioViewSizeMultiplier", "ShowMissionTime", "SpacecraftHelioViewSizeMultiplier", "ForceStartAtSpacecraftLocalView", "UseSimpleLocationMarkers", "KeyboardLiveInput", "MessageBufferSize", "TruePathRelativeBody", "TruePathRotatingFrame", "TruePathFixedFrame", "ShowQuadMapLabels", "SpacecraftOrbitLineWidth", "CelestialBodyOrbitLineWidth", "LinesAndFramesLineWidth", "UseLineRenderersForTargetLinesAndFrames", "ShowOsculatingGroundTrackLines", "OsculatingOrbitLineRange", "OsculatingGroundTrackRange", "ShowTruePathGroundTrackLines", "HeliocentricShadowLimit", "SpacecraftReflectionQuality", "PlanetshineMultiplier" }, new[]{ "ShadowLimitOverride", "ReflectionQualityOverride", "PlanetshineOverride" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.VizSettingsPb), global::VizProtobufferMessage.VizMessage.Types.VizSettingsPb.Parser, new[]{ "Ambient", "OrbitLinesOn", "SpacecraftCSon", "PlanetCSon", "PointLines", "KeepOutInCones", "StandardCameraSettings", "ViewCameraViewHUD", "InstrumentSettings", "ActuatorSettings", "Skybox", "CustomModels", "ViewCameraBoresightHUD", "ViewCameraFrustumHUD", "ShowCSLabels", "ShowCelestialBodyLabels", "ShowSpacecraftLabels", "ShowCameraLabels", "CustomGUIReferenceHeight", "DefaultSpacecraftSprite", "ShowSpacecraftAsSprites", "ShowCelestialBodiesAsSprites", "Show24HrClock", "ShowDataRateDisplay", "KeyboardAngularRate", "KeyboardZoomRate", "DefaultThrusterColor", "DefaultThrusterPlumeLifeScalar", "OrbitLineSegments", "RelativeOrbitRange", "ShowHillFrame", "ShowVelocityFrame", "RelativeOrbitFrame", "MainCameraTarget", "SpacecraftShadowBrightness", "SpacecraftSizeMultiplier", "ShowLocationCommLines", "ShowLocationCones", "ShowLocationLabels", "TrueTrajectoryLinesOn", "AtmospheresOff", "ScViewToPlanetViewBoundaryMultiplier", "PlanetViewToHelioViewBoundaryMultiplier", "SunIntensity", "AttenuateSunLightWithDistance", "ShowLightLabels", "CelestialBodyHelioViewSizeMultiplier", "ShowMissionTime", "SpacecraftHelioViewSizeMultiplier", "ForceStartAtSpacecraftLocalView", "UseSimpleLocationMarkers", "KeyboardLiveInput", "MessageBufferSize", "TruePathRelativeBody", "TruePathRotatingFrame", "TruePathFixedFrame", "ShowQuadMapLabels", "SpacecraftOrbitLineWidth", "CelestialBodyOrbitLineWidth", "LinesAndFramesLineWidth", "UseLineRenderersForTargetLinesAndFrames", "ShowOsculatingGroundTrackLines", "OsculatingOrbitLineRange", "OsculatingGroundTrackRange", "ShowTruePathGroundTrackLines", "HeliocentricShadowLimit", "SpacecraftReflectionQuality", "PlanetshineMultiplier" }, new[]{ "HeliocentricShadowLimit", "SpacecraftReflectionQuality", "PlanetshineMultiplier" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.MultiShape), global::VizProtobufferMessage.VizMessage.Types.MultiShape.Parser, new[]{ "IsOn", "Position", "Radius", "CurrentValue", "MaxValue", "PositiveColor", "NegativeColor", "NeutralOpacity", "Shape", "Dimensions", "Rotation" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.Location), global::VizProtobufferMessage.VizMessage.Types.Location.Parser, new[]{ "StationName", "ParentBodyName", "RGPP", "GHatP", "FieldOfView", "Color", "Range", "MarkerScale", "IsHidden", "Label" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.Ellipsoid), global::VizProtobufferMessage.VizMessage.Types.Ellipsoid.Parser, new[]{ "IsOn", "UseBodyFrame", "Position", "SemiMajorAxes", "Color", "ShowGridLines" }, null, null, null, null),
@@ -409,7 +411,7 @@ namespace VizProtobufferMessage {
     private global::VizProtobufferMessage.VizMessage.Types.VizSettingsPb settings_;
     /**
      * <summary>
-     * repeated ImageRequest imageRequests = 6;
+     *  CHECKED FIRST MESSAGE ONLY
      * </summary>
      */
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -3336,11 +3338,6 @@ namespace VizProtobufferMessage {
         /// <summary>Field number for the "thrusterTag" field.</summary>
         public const int ThrusterTagFieldNumber = 8;
         private string thrusterTag_ = "";
-        /**
-         * <summary>
-         * int32 thrusterGroupID = 7;
-         * </summary>
-         */
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public string ThrusterTag {
@@ -7809,7 +7806,7 @@ namespace VizProtobufferMessage {
         private int setMode_;
         /**
          * <summary>
-         *         bool viewPanel = 2;               // False (default) -> panel is not visible on screen
+         *  0 -> body targeting, 1 -> pointing vector
          * </summary>
          */
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -9430,7 +9427,7 @@ namespace VizProtobufferMessage {
         private string customTexturePath_ = "";
         /**
          * <summary>
-         *  (Optional) Path to texture to apply to model (note that a custom model's .mtl will be automatically imported with its textures during custom model import)
+         *  Optional replacement texture. Leave empty to keep imported materials.
          * </summary>
          */
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -9447,7 +9444,7 @@ namespace VizProtobufferMessage {
         private string normalMapPath_ = "";
         /**
          * <summary>
-         *  (Optional) Path to the normal map for the customTexture
+         *  Optional normal map used with customTexturePath
          * </summary>
          */
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -9464,7 +9461,7 @@ namespace VizProtobufferMessage {
         private int shader_;
         /**
          * <summary>
-         *  (Optional) Value of -1 (protobuffer default) or 0 to use the viz default: Unity Specular Standard Shader, 1 for Unity Standard Shader
+         *  OBJ materials use Unity Standard (Specular setup) for -1 or 0 and Unity Standard for 1
          * </summary>
          */
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -9483,7 +9480,7 @@ namespace VizProtobufferMessage {
         private readonly pbc::RepeatedField<int> color_ = new pbc::RepeatedField<int>();
         /**
          * <summary>
-         *  (Optional) Send desired RGBA as values between 0 and 255, default is gray, and will be applied to the albedo color setting
+         *  Optional base color override, with RGBA components from 0 to 255
          * </summary>
          */
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -10193,6 +10190,7 @@ namespace VizProtobufferMessage {
       {
         private static readonly pb::MessageParser<VizSettingsPb> _parser = new pb::MessageParser<VizSettingsPb>(() => new VizSettingsPb());
         private pb::UnknownFieldSet _unknownFields;
+        private int _hasBits0;
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public static pb::MessageParser<VizSettingsPb> Parser { get { return _parser; } }
@@ -10220,6 +10218,7 @@ namespace VizProtobufferMessage {
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public VizSettingsPb(VizSettingsPb other) : this() {
+          _hasBits0 = other._hasBits0;
           ambient_ = other.ambient_;
           orbitLinesOn_ = other.orbitLinesOn_;
           spacecraftCSon_ = other.spacecraftCSon_;
@@ -10285,24 +10284,9 @@ namespace VizProtobufferMessage {
           osculatingOrbitLineRange_ = other.osculatingOrbitLineRange_.Clone();
           osculatingGroundTrackRange_ = other.osculatingGroundTrackRange_.Clone();
           showTruePathGroundTrackLines_ = other.showTruePathGroundTrackLines_;
-          switch (other.ShadowLimitOverrideCase) {
-            case ShadowLimitOverrideOneofCase.HeliocentricShadowLimit:
-              HeliocentricShadowLimit = other.HeliocentricShadowLimit;
-              break;
-          }
-
-          switch (other.ReflectionQualityOverrideCase) {
-            case ReflectionQualityOverrideOneofCase.SpacecraftReflectionQuality:
-              SpacecraftReflectionQuality = other.SpacecraftReflectionQuality;
-              break;
-          }
-
-          switch (other.PlanetshineOverrideCase) {
-            case PlanetshineOverrideOneofCase.PlanetshineMultiplier:
-              PlanetshineMultiplier = other.PlanetshineMultiplier;
-              break;
-          }
-
+          heliocentricShadowLimit_ = other.heliocentricShadowLimit_;
+          spacecraftReflectionQuality_ = other.spacecraftReflectionQuality_;
+          planetshineMultiplier_ = other.planetshineMultiplier_;
           _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
         }
 
@@ -11385,155 +11369,98 @@ namespace VizProtobufferMessage {
 
         /// <summary>Field number for the "heliocentricShadowLimit" field.</summary>
         public const int HeliocentricShadowLimitFieldNumber = 66;
+        private readonly static int HeliocentricShadowLimitDefaultValue = 0;
+
+        private int heliocentricShadowLimit_;
         /**
          * <summary>
-         *  Maximum self-shadowed spacecraft in heliocentric view. Omit to keep the user preference.
+         *  Omit a setting to keep the user's preference. An explicit zero turns it off.
          * </summary>
          */
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public int HeliocentricShadowLimit {
-          get { return HasHeliocentricShadowLimit ? (int) shadowLimitOverride_ : 0; }
+          get { if ((_hasBits0 & 1) != 0) { return heliocentricShadowLimit_; } else { return HeliocentricShadowLimitDefaultValue; } }
           set {
-            shadowLimitOverride_ = value;
-            shadowLimitOverrideCase_ = ShadowLimitOverrideOneofCase.HeliocentricShadowLimit;
+            _hasBits0 |= 1;
+            heliocentricShadowLimit_ = value;
           }
         }
         /// <summary>Gets whether the "heliocentricShadowLimit" field is set</summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public bool HasHeliocentricShadowLimit {
-          get { return shadowLimitOverrideCase_ == ShadowLimitOverrideOneofCase.HeliocentricShadowLimit; }
+          get { return (_hasBits0 & 1) != 0; }
         }
-        /// <summary> Clears the value of the oneof if it's currently set to "heliocentricShadowLimit" </summary>
+        /// <summary>Clears the value of the "heliocentricShadowLimit" field</summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public void ClearHeliocentricShadowLimit() {
-          if (HasHeliocentricShadowLimit) {
-            ClearShadowLimitOverride();
-          }
+          _hasBits0 &= ~1;
         }
 
         /// <summary>Field number for the "spacecraftReflectionQuality" field.</summary>
         public const int SpacecraftReflectionQualityFieldNumber = 67;
+        private readonly static int SpacecraftReflectionQualityDefaultValue = 0;
+
+        private int spacecraftReflectionQuality_;
         /**
          * <summary>
-         *  0 Off, 1 Low, 2 Medium (factory default), 3 High. Omit to keep the user preference.
+         *  0 off, 1 low, 2 medium (default), 3 high
          * </summary>
          */
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public int SpacecraftReflectionQuality {
-          get { return HasSpacecraftReflectionQuality ? (int) reflectionQualityOverride_ : 0; }
+          get { if ((_hasBits0 & 2) != 0) { return spacecraftReflectionQuality_; } else { return SpacecraftReflectionQualityDefaultValue; } }
           set {
-            reflectionQualityOverride_ = value;
-            reflectionQualityOverrideCase_ = ReflectionQualityOverrideOneofCase.SpacecraftReflectionQuality;
+            _hasBits0 |= 2;
+            spacecraftReflectionQuality_ = value;
           }
         }
         /// <summary>Gets whether the "spacecraftReflectionQuality" field is set</summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public bool HasSpacecraftReflectionQuality {
-          get { return reflectionQualityOverrideCase_ == ReflectionQualityOverrideOneofCase.SpacecraftReflectionQuality; }
+          get { return (_hasBits0 & 2) != 0; }
         }
-        /// <summary> Clears the value of the oneof if it's currently set to "spacecraftReflectionQuality" </summary>
+        /// <summary>Clears the value of the "spacecraftReflectionQuality" field</summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public void ClearSpacecraftReflectionQuality() {
-          if (HasSpacecraftReflectionQuality) {
-            ClearReflectionQualityOverride();
-          }
+          _hasBits0 &= ~2;
         }
 
         /// <summary>Field number for the "planetshineMultiplier" field.</summary>
         public const int PlanetshineMultiplierFieldNumber = 68;
+        private readonly static double PlanetshineMultiplierDefaultValue = 0D;
+
+        private double planetshineMultiplier_;
         /**
          * <summary>
-         *  [-] 0 off, 1 normal, 2 double. Omit to keep the user preference.
+         *  [-] 0 off, 1 normal (default), 2 double
          * </summary>
          */
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public double PlanetshineMultiplier {
-          get { return HasPlanetshineMultiplier ? (double) planetshineOverride_ : 0D; }
+          get { if ((_hasBits0 & 4) != 0) { return planetshineMultiplier_; } else { return PlanetshineMultiplierDefaultValue; } }
           set {
-            planetshineOverride_ = value;
-            planetshineOverrideCase_ = PlanetshineOverrideOneofCase.PlanetshineMultiplier;
+            _hasBits0 |= 4;
+            planetshineMultiplier_ = value;
           }
         }
         /// <summary>Gets whether the "planetshineMultiplier" field is set</summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public bool HasPlanetshineMultiplier {
-          get { return planetshineOverrideCase_ == PlanetshineOverrideOneofCase.PlanetshineMultiplier; }
+          get { return (_hasBits0 & 4) != 0; }
         }
-        /// <summary> Clears the value of the oneof if it's currently set to "planetshineMultiplier" </summary>
+        /// <summary>Clears the value of the "planetshineMultiplier" field</summary>
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public void ClearPlanetshineMultiplier() {
-          if (HasPlanetshineMultiplier) {
-            ClearPlanetshineOverride();
-          }
-        }
-
-        private object shadowLimitOverride_;
-        /// <summary>Enum of possible cases for the "shadowLimitOverride" oneof.</summary>
-        public enum ShadowLimitOverrideOneofCase {
-          None = 0,
-          HeliocentricShadowLimit = 66,
-        }
-        private ShadowLimitOverrideOneofCase shadowLimitOverrideCase_ = ShadowLimitOverrideOneofCase.None;
-        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-        public ShadowLimitOverrideOneofCase ShadowLimitOverrideCase {
-          get { return shadowLimitOverrideCase_; }
-        }
-
-        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-        public void ClearShadowLimitOverride() {
-          shadowLimitOverrideCase_ = ShadowLimitOverrideOneofCase.None;
-          shadowLimitOverride_ = null;
-        }
-
-        private object reflectionQualityOverride_;
-        /// <summary>Enum of possible cases for the "reflectionQualityOverride" oneof.</summary>
-        public enum ReflectionQualityOverrideOneofCase {
-          None = 0,
-          SpacecraftReflectionQuality = 67,
-        }
-        private ReflectionQualityOverrideOneofCase reflectionQualityOverrideCase_ = ReflectionQualityOverrideOneofCase.None;
-        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-        public ReflectionQualityOverrideOneofCase ReflectionQualityOverrideCase {
-          get { return reflectionQualityOverrideCase_; }
-        }
-
-        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-        public void ClearReflectionQualityOverride() {
-          reflectionQualityOverrideCase_ = ReflectionQualityOverrideOneofCase.None;
-          reflectionQualityOverride_ = null;
-        }
-
-        private object planetshineOverride_;
-        /// <summary>Enum of possible cases for the "planetshineOverride" oneof.</summary>
-        public enum PlanetshineOverrideOneofCase {
-          None = 0,
-          PlanetshineMultiplier = 68,
-        }
-        private PlanetshineOverrideOneofCase planetshineOverrideCase_ = PlanetshineOverrideOneofCase.None;
-        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-        public PlanetshineOverrideOneofCase PlanetshineOverrideCase {
-          get { return planetshineOverrideCase_; }
-        }
-
-        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-        public void ClearPlanetshineOverride() {
-          planetshineOverrideCase_ = PlanetshineOverrideOneofCase.None;
-          planetshineOverride_ = null;
+          _hasBits0 &= ~4;
         }
 
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -11619,9 +11546,6 @@ namespace VizProtobufferMessage {
           if (HeliocentricShadowLimit != other.HeliocentricShadowLimit) return false;
           if (SpacecraftReflectionQuality != other.SpacecraftReflectionQuality) return false;
           if (!pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.Equals(PlanetshineMultiplier, other.PlanetshineMultiplier)) return false;
-          if (ShadowLimitOverrideCase != other.ShadowLimitOverrideCase) return false;
-          if (ReflectionQualityOverrideCase != other.ReflectionQualityOverrideCase) return false;
-          if (PlanetshineOverrideCase != other.PlanetshineOverrideCase) return false;
           return Equals(_unknownFields, other._unknownFields);
         }
 
@@ -11697,9 +11621,6 @@ namespace VizProtobufferMessage {
           if (HasHeliocentricShadowLimit) hash ^= HeliocentricShadowLimit.GetHashCode();
           if (HasSpacecraftReflectionQuality) hash ^= SpacecraftReflectionQuality.GetHashCode();
           if (HasPlanetshineMultiplier) hash ^= pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.GetHashCode(PlanetshineMultiplier);
-          hash ^= (int) shadowLimitOverrideCase_;
-          hash ^= (int) reflectionQualityOverrideCase_;
-          hash ^= (int) planetshineOverrideCase_;
           if (_unknownFields != null) {
             hash ^= _unknownFields.GetHashCode();
           }
@@ -12603,24 +12524,15 @@ namespace VizProtobufferMessage {
           if (other.ShowTruePathGroundTrackLines != 0) {
             ShowTruePathGroundTrackLines = other.ShowTruePathGroundTrackLines;
           }
-          switch (other.ShadowLimitOverrideCase) {
-            case ShadowLimitOverrideOneofCase.HeliocentricShadowLimit:
-              HeliocentricShadowLimit = other.HeliocentricShadowLimit;
-              break;
+          if (other.HasHeliocentricShadowLimit) {
+            HeliocentricShadowLimit = other.HeliocentricShadowLimit;
           }
-
-          switch (other.ReflectionQualityOverrideCase) {
-            case ReflectionQualityOverrideOneofCase.SpacecraftReflectionQuality:
-              SpacecraftReflectionQuality = other.SpacecraftReflectionQuality;
-              break;
+          if (other.HasSpacecraftReflectionQuality) {
+            SpacecraftReflectionQuality = other.SpacecraftReflectionQuality;
           }
-
-          switch (other.PlanetshineOverrideCase) {
-            case PlanetshineOverrideOneofCase.PlanetshineMultiplier:
-              PlanetshineMultiplier = other.PlanetshineMultiplier;
-              break;
+          if (other.HasPlanetshineMultiplier) {
+            PlanetshineMultiplier = other.PlanetshineMultiplier;
           }
-
           _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
         }
 
@@ -13316,9 +13228,10 @@ namespace VizProtobufferMessage {
         private double radius_;
         /**
          * <summary>
-         *  DEPRECATED - USE DIMENSIONS [m] radius of the sphere or cylinder, width of cube
+         *  [m] Legacy size. Use dimensions for new shapes.
          * </summary>
          */
+        [global::System.ObsoleteAttribute]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public double Radius {

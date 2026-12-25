@@ -87,16 +87,15 @@ public static class PersistentUserSettings
         scenarioPlanetshineMultiplier = null;
         if (settings == null) return;
 
-        if (settings.ShadowLimitOverrideCase == VizSettings.ShadowLimitOverrideOneofCase.HeliocentricShadowLimit &&
+        if (settings.HasHeliocentricShadowLimit &&
             System.Array.IndexOf(SolarShadowLimits, settings.HeliocentricShadowLimit) >= 0)
             scenarioSolarShadowLimit = settings.HeliocentricShadowLimit;
 
-        if (settings.ReflectionQualityOverrideCase == VizSettings.ReflectionQualityOverrideOneofCase.SpacecraftReflectionQuality &&
+        if (settings.HasSpacecraftReflectionQuality &&
             IsValidReflectionQuality(settings.SpacecraftReflectionQuality))
             scenarioReflectionQuality = (SpacecraftReflectionQuality)settings.SpacecraftReflectionQuality;
 
-        if (settings.PlanetshineOverrideCase == VizSettings.PlanetshineOverrideOneofCase.PlanetshineMultiplier &&
-            IsValidPlanetshine(settings.PlanetshineMultiplier))
+        if (settings.HasPlanetshineMultiplier && IsValidPlanetshine(settings.PlanetshineMultiplier))
             scenarioPlanetshineMultiplier = (float)settings.PlanetshineMultiplier;
     }
 

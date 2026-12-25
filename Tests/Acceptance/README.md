@@ -4,6 +4,21 @@ Run this suite against a built macOS player before distributing a candidate.
 It complements the [Unity Play Mode tests](../../README.md#running-vizard-tests).
 The tests use local recordings, GPU rendering and optional live Basilisk scenarios.
 
+## Check the schema
+
+Before loading the Python bindings, both `prepare.py` and `run.py` check that
+Vizard's `vizMessage.proto` matches the Basilisk source, including comments.
+The check reports a diff on failure. To run it alone on any platform with
+Python 3, use the following command from the Vizard repository root.
+
+```sh
+python3 Tests/Acceptance/check_schema.py --basilisk ../basilisk
+```
+
+The default path is the sibling `basilisk` checkout. No Unity installation,
+compiled bindings or recordings are required for this check. See
+[updating the bindings](../../README.md#updating-the-protobuf-bindings) to sync changes.
+
 ## Run the suite
 
 From the repository root, set `originals` to the **unpacked directory** containing

@@ -5,6 +5,7 @@
 using System.IO;
 using Google.Protobuf;
 using NUnit.Framework;
+using UnityEngine;
 using VizProtobufferMessage;
 using Settings = VizProtobufferMessage.VizMessage.Types.VizSettingsPb;
 
@@ -41,9 +42,9 @@ public class ProtobufCompatibilityTests : PlaybackTestFixture
     private static void AssertNoOverrides(Settings settings)
     {
         Assert.IsNotNull(settings);
-        Assert.AreEqual(Settings.ShadowLimitOverrideOneofCase.None, settings.ShadowLimitOverrideCase);
-        Assert.AreEqual(Settings.ReflectionQualityOverrideOneofCase.None, settings.ReflectionQualityOverrideCase);
-        Assert.AreEqual(Settings.PlanetshineOverrideOneofCase.None, settings.PlanetshineOverrideCase);
+        Assert.IsFalse(settings.HasHeliocentricShadowLimit);
+        Assert.IsFalse(settings.HasSpacecraftReflectionQuality);
+        Assert.IsFalse(settings.HasPlanetshineMultiplier);
     }
 
     [TestCase(false)]
@@ -61,12 +62,9 @@ public class ProtobufCompatibilityTests : PlaybackTestFixture
         var settings = VizMessage.Parser.ParseDelimitedFrom(output).Settings;
         if (off)
         {
-            Assert.AreEqual(Settings.ShadowLimitOverrideOneofCase.HeliocentricShadowLimit,
-                settings.ShadowLimitOverrideCase);
-            Assert.AreEqual(Settings.ReflectionQualityOverrideOneofCase.SpacecraftReflectionQuality,
-                settings.ReflectionQualityOverrideCase);
-            Assert.AreEqual(Settings.PlanetshineOverrideOneofCase.PlanetshineMultiplier,
-                settings.PlanetshineOverrideCase);
+            Assert.IsTrue(settings.HasHeliocentricShadowLimit);
+            Assert.IsTrue(settings.HasSpacecraftReflectionQuality);
+            Assert.IsTrue(settings.HasPlanetshineMultiplier);
             Assert.AreEqual(0, settings.HeliocentricShadowLimit);
             Assert.AreEqual(0, settings.SpacecraftReflectionQuality);
             Assert.AreEqual(0d, settings.PlanetshineMultiplier);
@@ -80,6 +78,20 @@ public class ProtobufCompatibilityTests : PlaybackTestFixture
         Assert.AreEqual(250000000d, next.CurrentTime.SimTimeElapsed); // ns
         Assert.IsNull(next.Settings);
         Assert.AreEqual(output.Length, output.Position);
+    }
+
+    [Test]
+    public void ClearingOneOverridePreservesOtherExplicitZeros()
+    {
+        using var input = new MemoryStream(Off);
+        var frame = VizMessage.Parser.ParseDelimitedFrom(input);
+        frame.Settings.ClearSpacecraftReflectionQuality();
+        var settings = VizMessage.Parser.ParseFrom(frame.ToByteArray()).Settings;
+        Assert.IsTrue(settings.HasHeliocentricShadowLimit);
+        Assert.IsFalse(settings.HasSpacecraftReflectionQuality);
+        Assert.IsTrue(settings.HasPlanetshineMultiplier);
+        Assert.AreEqual(0, settings.HeliocentricShadowLimit);
+        Assert.AreEqual(0d, settings.PlanetshineMultiplier);
     }
 
     [Test]
@@ -108,6 +120,22 @@ public class ProtobufCompatibilityTests : PlaybackTestFixture
         input.Position = 0;
         Assert.AreEqual(1L, VizMessage.Parser.ParseDelimitedFrom(input).CurrentTime.FrameNumber);
         Assert.Throws<InvalidProtocolBufferException>(() => VizMessage.Parser.ParseDelimitedFrom(input));
+    }
+
+    [Test]
+    public void LegacyRadiusSurvivesExportAndYieldsToExplicitDimensions()
+    {
+        // MultiShape field 3, encoded by a legacy writer as a double of 1.5 m.
+        byte[] legacy = { 25, 0, 0, 0, 0, 0, 0, 248, 63 };
+        var shape = VizMessage.Types.MultiShape.Parser.ParseFrom(legacy);
+        CollectionAssert.AreEqual(legacy, shape.ToByteArray());
+        var diameter = Vector3.one * 3f; // [m]
+        Assert.AreEqual(diameter, HudGeometry.MultiShapeScale(shape, Vector3.one));
+        shape.Dimensions.Add(new[] { 0d, 0d, 0d }); // [m]
+        Assert.AreEqual(diameter, HudGeometry.MultiShapeScale(shape, Vector3.one));
+        shape.Dimensions.Clear();
+        shape.Dimensions.Add(new[] { 4d, 5d, 6d }); // [m]
+        Assert.AreEqual(new Vector3(5, 6, 4), HudGeometry.MultiShapeScale(shape, Vector3.one)); // [m]
     }
 
     [Test]

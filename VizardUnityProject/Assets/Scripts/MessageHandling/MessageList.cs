@@ -27,6 +27,7 @@ using UnityEngine;
 using VizProtobufferMessage;
 using Location = VizProtobufferMessage.VizMessage.Types.Location;
 using QuadMap = VizProtobufferMessage.VizMessage.Types.QuadMap;
+using VizSettings = VizProtobufferMessage.VizMessage.Types.VizSettingsPb;
 using LineColor = Google.Protobuf.Collections.RepeatedField<int>;
 
 /// <summary>
@@ -513,13 +514,16 @@ public static class MessageList
     private sealed class FrameHistory<T> where T : class
     {
         private readonly List<(int index, T value)> changes = new List<(int, T)>();
+        private readonly Func<T, T, bool> same;
+
+        public FrameHistory(Func<T, T, bool> same = null) => this.same = same ?? EqualityComparer<T>.Default.Equals;
 
         public void Clear() => changes.Clear();
 
         public void Record(int index, T value)
         {
             int last = changes.Count - 1;
-            if (last >= 0 && Equals(changes[last].value, value)) return;
+            if (last >= 0 && same(changes[last].value, value)) return;
             if (last >= 0 && changes[last].index == index) changes[last] = (index, value);
             else changes.Add((index, value));
         }
@@ -583,10 +587,20 @@ public static class MessageList
         }
     }
 
-    private static readonly FrameHistory<VizMessage.Types.VizSettingsPb> sceneHistory = new();
+    // Protobuf's generated Equals compares scalar values. A trimmed recording
+    // also needs to distinguish an explicit Off from an inherited preference.
+    private static bool SameLightingPresence(VizSettings a, VizSettings b) =>
+        a.HasHeliocentricShadowLimit == b.HasHeliocentricShadowLimit &&
+        a.HasSpacecraftReflectionQuality == b.HasSpacecraftReflectionQuality &&
+        a.HasPlanetshineMultiplier == b.HasPlanetshineMultiplier;
+
+    private static readonly FrameHistory<VizSettings> sceneHistory =
+        new((a, b) => SameLightingPresence(a, b) && a.Equals(b));
+
     // The initial setup lives in firstMessage. Store one additional setup per
     // restart so a subset never borrows another run's hardware configuration.
-    private static readonly FrameHistory<VizMessage> restartSetups = new();
+    private static readonly FrameHistory<VizMessage> restartSetups =
+        new((a, b) => SameLightingPresence(a.Settings, b.Settings) && a.Equals(b));
 
     // Index only explicit color changes. Missing RGB components inherit within
     // the current run, including across a file buffer or compression boundary.

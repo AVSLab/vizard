@@ -10,6 +10,7 @@ import sys
 from google.protobuf.internal.decoder import _DecodeVarint32
 from google.protobuf.internal.encoder import _VarintBytes
 
+from check_schema import check_schema
 from report import Review
 
 
@@ -24,6 +25,7 @@ class TruncatedFrame(Review):
 
 
 def schema(basilisk):
+    check_schema(basilisk)
     folder = basilisk / "src/utilities/vizProtobuffer"
     if not (folder / "vizMessage_pb2.py").is_file():
         raise FileNotFoundError(f"Build Basilisk with vizInterface enabled. Missing schema in {folder}")

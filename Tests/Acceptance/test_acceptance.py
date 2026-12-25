@@ -13,12 +13,49 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
+from check_schema import check_schema
 import images
 import player
 import recordings
 import run
 from report import Report, Review
 import scenes
+
+
+class SchemaTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.basilisk = root / "Basilisk checkout"
+        project = root / "VizardUnityProject"
+        self.source = self.basilisk / "src/utilities/vizProtobuffer/vizMessage.proto"
+        self.mirror = project / "Assets/Protobufs/vizMessage.proto"
+        self.source.parent.mkdir(parents=True)
+        self.mirror.parent.mkdir(parents=True)
+        self.source.write_bytes(b"optional int32 heliocentricShadowLimit = 66;\n")
+        repo_patch = patch("check_schema.REPO", root)
+        repo_patch.start()
+        self.addCleanup(repo_patch.stop)
+
+    def test_schema_allows_different_line_endings(self):
+        self.mirror.write_bytes(self.source.read_bytes().replace(b"\n", b"\r\n"))
+        check_schema(self.basilisk)
+
+    def test_schema_mismatch_stops_loading_before_generated_bindings(self):
+        for change in (b"int32 heliocentricShadowLimit = 66;\n",
+                       b"optional int32 heliocentricShadowLimit = 67;\n"):
+            with self.subTest(change=change):
+                self.mirror.write_bytes(change)
+                with self.assertRaises(ValueError) as error:
+                    recordings.schema(self.basilisk)
+                self.assertIn("-optional int32 heliocentricShadowLimit = 66;", str(error.exception))
+                self.assertIn("+" + change.decode().strip(), str(error.exception))
+
+    def test_missing_mirror_reports_its_path(self):
+        with self.assertRaises(FileNotFoundError) as error:
+            check_schema(self.basilisk)
+        self.assertEqual(Path(error.exception.filename), self.mirror)
 
 
 class RecordingTests(unittest.TestCase):

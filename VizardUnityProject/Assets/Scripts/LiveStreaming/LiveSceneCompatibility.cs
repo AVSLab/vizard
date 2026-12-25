@@ -296,7 +296,8 @@ internal sealed class LiveSceneCompatibility
                     var a = expected.MultiShapes[j];
                     var b = actual.MultiShapes[j];
                     if (a.Shape != b.Shape || !a.Position.Equals(b.Position) || !a.Rotation.Equals(b.Rotation) ||
-                        !a.Dimensions.Equals(b.Dimensions) || a.Radius != b.Radius || a.MaxValue != b.MaxValue ||
+                        !a.Dimensions.Equals(b.Dimensions) || HudGeometry.LegacyRadius(a) != HudGeometry.LegacyRadius(b) ||
+                        a.MaxValue != b.MaxValue ||
                         !a.PositiveColor.Equals(b.PositiveColor) || !a.NegativeColor.Equals(b.NegativeColor) ||
                         a.NeutralOpacity != b.NeutralOpacity)
                         return $"Multi-shape {j} on spacecraft {i} changed its geometry or charge display settings.";

@@ -141,26 +141,35 @@ between runs.
 
 Updating the protobuf bindings
 ---------------------------------
-Vizard uses [Google.Protobuf 3.37.1](https://www.nuget.org/packages/Google.Protobuf/3.37.1)
-with [protoc 37.1](https://github.com/protocolbuffers/protobuf/releases/tag/v37.1).
-Keep the runtime and generated C# code together. A runtime upgrade alone does not require
-a change to the Basilisk or Vizard schema.
+Basilisk owns `src/utilities/vizProtobuffer/vizMessage.proto`. Edit it there and rebuild
+`vizInterface` to regenerate its C++ and Python bindings. Preserve field numbers and wire
+types. For the three lighting settings, omission keeps the saved preference and zero
+switches the feature off. Use the generated `Has…` properties in C# or `HasField` in Python.
 
-1. Copy `lib/netstandard2.0/Google.Protobuf.dll` from the NuGet package into
-   `VizardUnityProject/Assets/Plugins`. Keep the Unity metadata and include
-   `Google.Protobuf.LICENSE.txt` with the player. The existing plugins supply
-   `System.Memory` and `System.Runtime.CompilerServices.Unsafe`.
-2. From the repository root, regenerate the bindings and trim trailing spaces copied from schema comments.
+Run these commands from the Vizard repository root with
+[protoc 37.1](https://github.com/protocolbuffers/protobuf/releases/tag/v37.1).
+Set `bsk` to the Basilisk checkout that matches the Vizard branch.
 
-   ```sh
-   dir=VizardUnityProject/Assets/Protobufs
-   protoc --version  # libprotoc 37.1
-   protoc -I "$dir" --csharp_out="$dir" vizMessage.proto
-   perl -pi -e 's/[ \t]+$//' "$dir/VizMessage.cs"
-   ```
+```sh
+bsk=../basilisk
+dir=VizardUnityProject/Assets/Protobufs
+cp "$bsk/src/utilities/vizProtobuffer/vizMessage.proto" "$dir/"
+protoc --version  # libprotoc 37.1
+protoc -I "$dir" --csharp_out="$dir" vizMessage.proto
+perl -pi -e 's/[ \t]+$//' "$dir/VizMessage.cs"
+python3 Tests/Acceptance/check_schema.py --basilisk "$bsk"
+```
 
-3. Run the PlayMode and acceptance suites below. For schema changes, preserve existing field
-   numbers, wire types and the distinction between omitted settings and explicit zeros.
+The standalone check compares both source files, including comments, and ignores
+platform line endings. The [acceptance suite](Tests/Acceptance/README.md) runs the same
+check before loading recordings. Run PlayMode and acceptance tests after regeneration.
+
+When upgrading the runtime, keep the C# generator and runtime on the same release.
+Vizard uses `lib/netstandard2.0/Google.Protobuf.dll` from
+[Google.Protobuf 3.37.1](https://www.nuget.org/packages/Google.Protobuf/3.37.1).
+Replace the DLL in `VizardUnityProject/Assets/Plugins`, keep its Unity metadata and
+include `Google.Protobuf.LICENSE.txt` with the player. Existing plugins supply
+`System.Memory` and `System.Runtime.CompilerServices.Unsafe`.
 
 Running Vizard tests
 ---------------------------------

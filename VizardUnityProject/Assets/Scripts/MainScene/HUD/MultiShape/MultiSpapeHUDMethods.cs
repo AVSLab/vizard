@@ -115,21 +115,7 @@ public class MultiShapeHUDMethods : MonoBehaviour
 
         myShape.transform.localPosition = OrbitVectorMath.ReturnVector3(myPosition);
 
-        if (myMsg.Radius>0)
-        {
-            myShape.transform.localScale = Vector3.one * (2f * (float)myMsg.Radius);
-        }
-
-        if (myMsg.Dimensions.Count == 3)
-        {
-            Vector3 desiredDimensions = OrbitVectorMath.ReturnVector3(
-                OrbitVectorMath.TransformFromBSKCStoUnity(new[]
-                    {-myMsg.Dimensions[0], myMsg.Dimensions[1], myMsg.Dimensions[2]}));
-            if (desiredDimensions != Vector3.zero)
-            {
-                myShape.transform.localScale = desiredDimensions;
-            }
-        }
+        myShape.transform.localScale = HudGeometry.MultiShapeScale(myMsg, myShape.transform.localScale);
 
         if (myMsg.Rotation.Count == 3)
         {

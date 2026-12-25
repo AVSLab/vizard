@@ -17,6 +17,7 @@
 
  */
 using Google.Protobuf.Collections;
+using UnityEngine;
 using VizProtobufferMessage;
 
 /// <summary>Geometry consumed by both the live receiver and recorded HUD playback.</summary>
@@ -53,6 +54,26 @@ internal static class HudGeometry
             return "requires a valid field of view with one or two angles.";
         if (!float.IsFinite((float)sensor.Size)) return "requires a finite size.";
         return null;
+    }
+
+    // Old recordings and live streams can still specify size with field 3.
+#pragma warning disable CS0612
+    internal static double LegacyRadius(VizMessage.Types.MultiShape shape) => shape.Radius;
+#pragma warning restore CS0612
+
+    internal static Vector3 MultiShapeScale(VizMessage.Types.MultiShape shape, Vector3 defaultScale)
+    {
+        var dimensions = shape.Dimensions;
+        if (dimensions.Count == 3)
+        {
+            // Lengths follow the same axis permutation as positions, without a sign flip.
+            var scale = new Vector3((float)dimensions[1], (float)dimensions[2], (float)dimensions[0]);
+            if (scale != Vector3.zero) return scale;
+        }
+
+        // Older writers may supply three zero dimensions alongside a radius.
+        double radius = LegacyRadius(shape);
+        return radius > 0 ? Vector3.one * (2f * (float)radius) : defaultScale;
     }
 
     internal static bool ValidEllipsoid(VizMessage.Types.Ellipsoid shape)

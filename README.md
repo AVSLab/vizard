@@ -51,6 +51,11 @@ quality. **Off** stops the capture. **Low**, **Medium** (default) and **High** u
 and 1024 pixels per cubemap face, respectively. The setting is saved locally with your
 preferences. Unity quality levels that disable real-time probes also disable this control.
 
+In a Basilisk script, set `viz.settings.spacecraftReflectionQuality` to `0` (Off),
+`1` (Low), `2` (Medium) or `3` (High). Omit the setting or use `-1` to keep the
+saved preference. The recording sets the initial quality without changing that
+preference. Changes in the dropdown during playback take priority and are saved.
+
 In a close-up, one probe follows the focused spacecraft and its articulated parts. It replaces
 the probes embedded in individual spacecraft models and switches off in wider views. Built-in,
 downloaded, GLB and OBJ models use the same capture. The shader and material determine how
@@ -78,6 +83,12 @@ a spacecraft or an attached part and requires a Sun message. Vizard uses each
 body's color, apparent size and illuminated phase. The slider leaves direct
 sunlight, ambient lighting and spacecraft reflection quality unchanged.
 
+Set `viz.settings.planetshineMultiplier` in Basilisk to a value from `0.0` (off)
+through `1.0` (normal, the factory default) to `2.0` (double). Fractional values
+are supported. Omit the setting or use `-1.0` to keep the saved preference.
+The recording applies the multiplier at launch. Moving the slider takes
+priority and saves your choice.
+
 Sunlight in heliocentric view
 ---------------------------------
 Each visible spacecraft uses parallel rays from its own direction to the Sun. Vizard
@@ -94,6 +105,11 @@ Sprites, eclipsed vehicles and objects smaller than a pixel in radius do not use
 a shadow slot. Choose mesh display to see surface lighting. Attached effectors
 share their parent’s map. Separate spacecraft do not cast shadows on one another
 in this view. The spacecraft and planet views retain their existing scene shadows.
+
+Set `viz.settings.heliocentricShadowLimit` to `0` (Off), `1`, `4`, `10`, `16`
+or `32` in Basilisk. Omit it or use `-1` to keep the saved preference.
+The three rendering options are independent. Each supplied value applies
+at launch, and manual changes during playback take priority.
 
 Starting a live simulation
 ---------------------------------

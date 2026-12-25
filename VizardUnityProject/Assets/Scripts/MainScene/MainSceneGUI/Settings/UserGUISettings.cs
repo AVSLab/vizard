@@ -41,6 +41,7 @@ public class UserGUISettings : MonoBehaviour
 	{
 		ApplyMessageGUISettings(PersistentUserSettings.persistentSettingsFromLastSave, false);
 		VizMessage.Types.VizSettingsPb msgSettings = MessageList.FirstMessage.Settings;
+		PersistentUserSettings.ApplyScenarioCameraSettings(msgSettings);
 		if (msgSettings!=null)
 		{
 			ApplyMessageGUISettings(msgSettings, true);

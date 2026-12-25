@@ -231,7 +231,7 @@ public class MainCameraViewTests : PlaybackTestFixture
     }
 
     [Test]
-    public void MultiplierScalesOnlyThePlanetshineLightAndZeroSkipsIt()
+    public void RecordingScalesOnlyThePlanetshineLightAndZeroSkipsIt()
     {
         var previousSun = (Bodies.SunMsgAvailable, Bodies.SunTransform);
         float previous = PersistentUserSettings.PlanetshineMultiplier;
@@ -259,7 +259,10 @@ public class MainCameraViewTests : PlaybackTestFixture
             var glow = new Planetshine();
             foreach (double factor in new[] { 0.0, 1.0, 0.5, 2.0, 0.0 })
             {
-                PersistentUserSettings.PlanetshineMultiplier = (float)factor;
+                var message = new VizMessage { Settings = new VizMessage.Types.VizSettingsPb
+                    { PlanetshineMultiplier = factor } };
+                var decoded = VizMessage.Parser.ParseFrom(Google.Protobuf.MessageExtensions.ToByteArray(message));
+                PersistentUserSettings.ApplyScenarioCameraSettings(decoded.Settings);
                 glow.BeginView();
                 var fill = star.transform.Find("Planetshine");
                 if (factor == 0)
@@ -284,12 +287,15 @@ public class MainCameraViewTests : PlaybackTestFixture
     }
 
     [Test]
-    public void PlanetGlowSliderSetsTheMultiplier()
+    public void PlanetGlowSliderChangesOnlyTheUserChoiceAfterLaunch()
     {
         float previous = PersistentUserSettings.PlanetshineMultiplier;
         try
         {
             Assert.AreEqual(1f, PersistentUserSettings.DefaultPlanetshineMultiplier);
+            PersistentUserSettings.PlanetshineMultiplier = .75f;
+            var settings = new VizMessage.Types.VizSettingsPb { PlanetshineMultiplier = 0 };
+            PersistentUserSettings.ApplyScenarioCameraSettings(settings);
             var panel = Object.Instantiate(Resources.Load<GameObject>("Prefabs/GUIPanels/SettingsPanel"), root.transform)
                 .GetComponentInChildren<SettingsPanelMethods>(true);
             panel.CreatePlanetshineControl();
@@ -297,12 +303,25 @@ public class MainCameraViewTests : PlaybackTestFixture
                 item => item.name == "PlanetshineSlider");
             Assert.AreEqual(0f, slider.minValue);
             Assert.AreEqual(2f, slider.maxValue);
-            Assert.AreEqual(previous, slider.value);
+            Assert.AreEqual(0f, slider.value);
+            PersistentUserSettings.ApplyScenarioCameraSettings(new VizMessage.Types.VizSettingsPb());
+            Assert.AreEqual(.75f, PersistentUserSettings.PlanetshineMultiplier);
+
+            PersistentUserSettings.ApplyScenarioCameraSettings(settings);
             slider.value = 1.25f;
             panel.RefreshPlanetshineControl();
             Assert.AreEqual(1.25f, PersistentUserSettings.PlanetshineMultiplier);
             StringAssert.Contains(1.25f.ToString("0.00"), slider.transform.parent.GetComponent<TMPro.TextMeshProUGUI>().text);
             Assert.AreEqual(1.25f.ToString("0.00"), slider.GetComponentInChildren<TMPro.TextMeshProUGUI>(true).text);
+            Assert.AreEqual(0, settings.PlanetshineMultiplier);
+            PersistentUserSettings.ApplyScenarioCameraSettings(null);
+            Assert.AreEqual(1.25f, PersistentUserSettings.PlanetshineMultiplier);
+            foreach (double invalid in new[] { -.5, 2.1, double.NaN, double.PositiveInfinity })
+            {
+                settings.PlanetshineMultiplier = invalid;
+                PersistentUserSettings.ApplyScenarioCameraSettings(settings);
+                Assert.AreEqual(1.25f, PersistentUserSettings.PlanetshineMultiplier);
+            }
         }
         finally
         {
@@ -387,6 +406,115 @@ public class MainCameraViewTests : PlaybackTestFixture
         }
     }
 
+    [TestCase(0, 0)]
+    [TestCase(1, 256)]
+    [TestCase(2, 512)]
+    [TestCase(3, 1024)]
+    public void RecordingOverridesReflectionResolutionOnlyForThisScenario(int quality, int resolution)
+    {
+        var previous = PersistentUserSettings.ReflectionQuality;
+        try
+        {
+            Assert.AreEqual(SpacecraftReflectionQuality.Medium, PersistentUserSettings.DefaultReflectionQuality);
+            var saved = quality == 1 ? SpacecraftReflectionQuality.High : SpacecraftReflectionQuality.Low;
+            PersistentUserSettings.ReflectionQuality = saved;
+            var message = new VizMessage { Settings = new VizMessage.Types.VizSettingsPb
+                { SpacecraftReflectionQuality = quality } };
+            var decoded = VizMessage.Parser.ParseFrom(Google.Protobuf.MessageExtensions.ToByteArray(message));
+            PersistentUserSettings.ApplyScenarioCameraSettings(decoded.Settings);
+            Assert.AreEqual((SpacecraftReflectionQuality)quality, PersistentUserSettings.ReflectionQuality);
+            Assert.AreEqual(resolution, SpacecraftReflections.Resolution(PersistentUserSettings.ReflectionQuality));
+
+            PersistentUserSettings.ApplyScenarioCameraSettings(new VizMessage.Types.VizSettingsPb());
+            Assert.AreEqual(saved, PersistentUserSettings.ReflectionQuality);
+            PersistentUserSettings.ApplyScenarioCameraSettings(decoded.Settings);
+            PersistentUserSettings.ApplyScenarioCameraSettings(null);
+            Assert.AreEqual(saved, PersistentUserSettings.ReflectionQuality);
+        }
+        finally
+        {
+            PersistentUserSettings.ReflectionQuality = previous;
+        }
+    }
+
+    [Test]
+    public void ReflectionDropdownOverridesRecordingAndLeavesShadowLimitAlone()
+    {
+        var previous = PersistentUserSettings.ReflectionQuality;
+        int previousLimit = PersistentUserSettings.SolarShadowLimit;
+        try
+        {
+            PersistentUserSettings.ReflectionQuality = SpacecraftReflectionQuality.High;
+            PersistentUserSettings.SolarShadowLimit = 16;
+            var settings = new VizMessage.Types.VizSettingsPb { SpacecraftReflectionQuality = 0, HeliocentricShadowLimit = 4 };
+            PersistentUserSettings.ApplyScenarioCameraSettings(settings);
+            var panel = Object.Instantiate(Resources.Load<GameObject>("Prefabs/GUIPanels/SettingsPanel"), root.transform)
+                .GetComponentInChildren<SettingsPanelMethods>(true);
+            panel.CreateReflectionControl();
+            var dropdown = System.Array.Find(panel.GetComponentsInChildren<TMPro.TMP_Dropdown>(true),
+                item => item.transform.parent.name == "Spacecraft Reflections");
+            Assert.AreEqual("Off", dropdown.options[dropdown.value].text);
+            dropdown.value = (int)SpacecraftReflectionQuality.Low;
+            panel.RefreshReflectionControl();
+            Assert.AreEqual(SpacecraftReflectionQuality.Low, PersistentUserSettings.ReflectionQuality);
+            Assert.AreEqual(4, PersistentUserSettings.SolarShadowLimit);
+            Assert.AreEqual(0, settings.SpacecraftReflectionQuality);
+            PersistentUserSettings.ApplyScenarioCameraSettings(null);
+            Assert.AreEqual(SpacecraftReflectionQuality.Low, PersistentUserSettings.ReflectionQuality);
+            Assert.AreEqual(16, PersistentUserSettings.SolarShadowLimit);
+        }
+        finally
+        {
+            PersistentUserSettings.ReflectionQuality = previous;
+            PersistentUserSettings.SolarShadowLimit = previousLimit;
+        }
+    }
+
+    [Test]
+    public void CombinedRecordingOptionsRemainIndependentOfEachOtherAndSavedChoices()
+    {
+        var previous = (PersistentUserSettings.SolarShadowLimit, PersistentUserSettings.ReflectionQuality,
+            PersistentUserSettings.PlanetshineMultiplier);
+        try
+        {
+            PersistentUserSettings.SolarShadowLimit = 16;
+            PersistentUserSettings.ReflectionQuality = SpacecraftReflectionQuality.Low;
+            PersistentUserSettings.PlanetshineMultiplier = .75f;
+            var settings = new VizMessage.Types.VizSettingsPb
+                { HeliocentricShadowLimit = 0, SpacecraftReflectionQuality = 0, PlanetshineMultiplier = 0 };
+            var decoded = VizMessage.Types.VizSettingsPb.Parser.ParseFrom(Google.Protobuf.MessageExtensions.ToByteArray(settings));
+            PersistentUserSettings.ApplyScenarioCameraSettings(decoded);
+            Assert.AreEqual(0, PersistentUserSettings.SolarShadowLimit);
+            Assert.AreEqual(SpacecraftReflectionQuality.Off, PersistentUserSettings.ReflectionQuality);
+            Assert.AreEqual(0f, PersistentUserSettings.PlanetshineMultiplier);
+
+            var panel = Object.Instantiate(Resources.Load<GameObject>("Prefabs/GUIPanels/SettingsPanel"), root.transform)
+                .GetComponentInChildren<SettingsPanelMethods>(true);
+            panel.CreatePlanetshineControl();
+            panel.CreateReflectionControl();
+            var slider = System.Array.Find(panel.GetComponentsInChildren<UnityEngine.UI.Slider>(true),
+                item => item.name == "PlanetshineSlider");
+            slider.value = 1.5f;
+            panel.RefreshReflectionControl();
+            Assert.AreEqual(0, PersistentUserSettings.SolarShadowLimit);
+            Assert.AreEqual(SpacecraftReflectionQuality.Off, PersistentUserSettings.ReflectionQuality);
+            Assert.AreEqual(1.5f, PersistentUserSettings.PlanetshineMultiplier);
+
+            PersistentUserSettings.ApplyScenarioCameraSettings(new VizMessage.Types.VizSettingsPb
+                { SpacecraftReflectionQuality = 3 });
+            Assert.AreEqual(16, PersistentUserSettings.SolarShadowLimit);
+            Assert.AreEqual(SpacecraftReflectionQuality.High, PersistentUserSettings.ReflectionQuality);
+            Assert.AreEqual(1.5f, PersistentUserSettings.PlanetshineMultiplier);
+            PersistentUserSettings.ApplyScenarioCameraSettings(null);
+            Assert.AreEqual(SpacecraftReflectionQuality.Low, PersistentUserSettings.ReflectionQuality);
+        }
+        finally
+        {
+            (PersistentUserSettings.SolarShadowLimit, PersistentUserSettings.ReflectionQuality,
+                PersistentUserSettings.PlanetshineMultiplier) = previous;
+        }
+    }
+
     [Test]
     public void HeliocentricShadowDropdownChangesLimitWithoutChangingReflections()
     {
@@ -410,6 +538,65 @@ public class MainCameraViewTests : PlaybackTestFixture
             PersistentUserSettings.SolarShadowLimit = 4;
             panel.RefreshReflectionControl();
             Assert.AreEqual("4", dropdown.options[dropdown.value].text);
+        }
+        finally
+        {
+            PersistentUserSettings.SolarShadowLimit = previous;
+        }
+    }
+
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(4)]
+    [TestCase(10)]
+    [TestCase(16)]
+    [TestCase(32)]
+    public void RecordingShadowLimitOverridesOnlyTheCurrentScenario(int limit)
+    {
+        int previous = PersistentUserSettings.SolarShadowLimit;
+        try
+        {
+            int saved = limit == 4 ? 16 : 4;
+            PersistentUserSettings.SolarShadowLimit = saved;
+            var message = new VizMessage { Settings = new VizMessage.Types.VizSettingsPb
+                { HeliocentricShadowLimit = limit } };
+            var decoded = VizMessage.Parser.ParseFrom(Google.Protobuf.MessageExtensions.ToByteArray(message));
+            PersistentUserSettings.ApplyScenarioCameraSettings(decoded.Settings);
+            Assert.AreEqual(limit, PersistentUserSettings.SolarShadowLimit);
+
+            // Old recordings may have other settings, or no settings at all.
+            PersistentUserSettings.ApplyScenarioCameraSettings(new VizMessage.Types.VizSettingsPb());
+            Assert.AreEqual(saved, PersistentUserSettings.SolarShadowLimit);
+            PersistentUserSettings.ApplyScenarioCameraSettings(null);
+            Assert.AreEqual(saved, PersistentUserSettings.SolarShadowLimit);
+        }
+        finally
+        {
+            PersistentUserSettings.SolarShadowLimit = previous;
+        }
+    }
+
+    [Test]
+    public void ShadowDropdownOverridesTheRecordingAndSurvivesPanelRefresh()
+    {
+        int previous = PersistentUserSettings.SolarShadowLimit;
+        try
+        {
+            PersistentUserSettings.SolarShadowLimit = 16;
+            var scenario = new VizMessage.Types.VizSettingsPb { HeliocentricShadowLimit = 0 };
+            PersistentUserSettings.ApplyScenarioCameraSettings(scenario);
+            var panel = Object.Instantiate(Resources.Load<GameObject>("Prefabs/GUIPanels/SettingsPanel"), root.transform)
+                .GetComponentInChildren<SettingsPanelMethods>(true);
+            panel.CreateReflectionControl();
+            var dropdown = System.Array.Find(panel.GetComponentsInChildren<TMPro.TMP_Dropdown>(true),
+                item => item.transform.parent.name == "Heliocentric Shadow Limit");
+            Assert.AreEqual("Off", dropdown.options[dropdown.value].text);
+            dropdown.value = System.Array.IndexOf(PersistentUserSettings.SolarShadowLimits, 4);
+            panel.RefreshReflectionControl();
+            Assert.AreEqual(4, PersistentUserSettings.SolarShadowLimit);
+            Assert.AreEqual(0, scenario.HeliocentricShadowLimit);
+            PersistentUserSettings.ApplyScenarioCameraSettings(null);
+            Assert.AreEqual(4, PersistentUserSettings.SolarShadowLimit);
         }
         finally
         {

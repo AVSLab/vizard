@@ -17,6 +17,7 @@
 
  */
 using VizProtobufferMessage;
+using VizSettings = VizProtobufferMessage.VizMessage.Types.VizSettingsPb;
 using System.IO;
 using UnityEngine;
 /// <summary>
@@ -29,17 +30,75 @@ public static class PersistentUserSettings
     private const string SolarShadowKey = "Vizard.HeliocentricShadowLimit";
     internal const int DefaultSolarShadowLimit = 10;
     internal static readonly int[] SolarShadowLimits = { 0, 1, 4, 10, 16, 32 };
-    internal static int SolarShadowLimit = DefaultSolarShadowLimit;
+    private static int userSolarShadowLimit = DefaultSolarShadowLimit;
+    private static int? scenarioSolarShadowLimit;
+
+    // Only an explicit user choice should carry over to the next recording.
+    internal static int SolarShadowLimit
+    {
+        get => scenarioSolarShadowLimit ?? userSolarShadowLimit;
+        set
+        {
+            userSolarShadowLimit = value;
+            scenarioSolarShadowLimit = null;
+        }
+    }
 
     private const string ReflectionKey = "Vizard.SpacecraftReflections";
-    internal static SpacecraftReflectionQuality ReflectionQuality = SpacecraftReflectionQuality.Medium;
+    internal const SpacecraftReflectionQuality DefaultReflectionQuality = SpacecraftReflectionQuality.Medium;
+    private static SpacecraftReflectionQuality userReflectionQuality = DefaultReflectionQuality;
+    private static SpacecraftReflectionQuality? scenarioReflectionQuality;
+
+    internal static SpacecraftReflectionQuality ReflectionQuality
+    {
+        get => scenarioReflectionQuality ?? userReflectionQuality;
+        set
+        {
+            userReflectionQuality = value;
+            scenarioReflectionQuality = null;
+        }
+    }
+
+    private static bool IsValidReflectionQuality(int quality) =>
+        quality >= (int)SpacecraftReflectionQuality.Off && quality <= (int)SpacecraftReflectionQuality.High;
 
     private const string PlanetshineKey = "Vizard.PlanetshineMultiplier";
     internal const float DefaultPlanetshineMultiplier = 1f;
     internal const float MaxPlanetshineMultiplier = 2f;
-    internal static float PlanetshineMultiplier = DefaultPlanetshineMultiplier;
+    private static float userPlanetshineMultiplier = DefaultPlanetshineMultiplier;
+    private static float? scenarioPlanetshineMultiplier;
+
+    internal static float PlanetshineMultiplier
+    {
+        get => scenarioPlanetshineMultiplier ?? userPlanetshineMultiplier;
+        set
+        {
+            userPlanetshineMultiplier = value;
+            scenarioPlanetshineMultiplier = null;
+        }
+    }
 
     private static bool IsValidPlanetshine(double value) => value >= 0 && value <= MaxPlanetshineMultiplier;
+
+    internal static void ApplyScenarioCameraSettings(VizSettings settings)
+    {
+        scenarioSolarShadowLimit = null;
+        scenarioReflectionQuality = null;
+        scenarioPlanetshineMultiplier = null;
+        if (settings == null) return;
+
+        if (settings.ShadowLimitOverrideCase == VizSettings.ShadowLimitOverrideOneofCase.HeliocentricShadowLimit &&
+            System.Array.IndexOf(SolarShadowLimits, settings.HeliocentricShadowLimit) >= 0)
+            scenarioSolarShadowLimit = settings.HeliocentricShadowLimit;
+
+        if (settings.ReflectionQualityOverrideCase == VizSettings.ReflectionQualityOverrideOneofCase.SpacecraftReflectionQuality &&
+            IsValidReflectionQuality(settings.SpacecraftReflectionQuality))
+            scenarioReflectionQuality = (SpacecraftReflectionQuality)settings.SpacecraftReflectionQuality;
+
+        if (settings.PlanetshineOverrideCase == VizSettings.PlanetshineOverrideOneofCase.PlanetshineMultiplier &&
+            IsValidPlanetshine(settings.PlanetshineMultiplier))
+            scenarioPlanetshineMultiplier = (float)settings.PlanetshineMultiplier;
+    }
 
     private static string persistentSettingsPath = Application.persistentDataPath+"/VizardPersistentSettings.bin";
     public static VizMessage.Types.VizSettingsPb persistentSettingsFromLastSave = new VizMessage.Types.VizSettingsPb()
@@ -84,9 +143,9 @@ public static class PersistentUserSettings
     };
     public static void WritePersistentSettings()
     {
-        PlayerPrefs.SetInt(SolarShadowKey, SolarShadowLimit);
-        PlayerPrefs.SetInt(ReflectionKey, (int)ReflectionQuality);
-        PlayerPrefs.SetFloat(PlanetshineKey, PlanetshineMultiplier);
+        PlayerPrefs.SetInt(SolarShadowKey, userSolarShadowLimit);
+        PlayerPrefs.SetInt(ReflectionKey, (int)userReflectionQuality);
+        PlayerPrefs.SetFloat(PlanetshineKey, userPlanetshineMultiplier);
         if (!Directory.Exists(Path.GetDirectoryName(persistentSettingsPath)))
         {
             Directory.CreateDirectory(Path.GetDirectoryName(persistentSettingsPath));
@@ -104,9 +163,8 @@ public static class PersistentUserSettings
     {
         int limit = PlayerPrefs.GetInt(SolarShadowKey, DefaultSolarShadowLimit);
         SolarShadowLimit = System.Array.IndexOf(SolarShadowLimits, limit) >= 0 ? limit : DefaultSolarShadowLimit;
-        int quality = PlayerPrefs.GetInt(ReflectionKey, (int)SpacecraftReflectionQuality.Medium);
-        ReflectionQuality = quality >= 0 && quality <= (int)SpacecraftReflectionQuality.High
-            ? (SpacecraftReflectionQuality)quality : SpacecraftReflectionQuality.Medium;
+        int quality = PlayerPrefs.GetInt(ReflectionKey, (int)DefaultReflectionQuality);
+        ReflectionQuality = IsValidReflectionQuality(quality) ? (SpacecraftReflectionQuality)quality : DefaultReflectionQuality;
         float glow = PlayerPrefs.GetFloat(PlanetshineKey, DefaultPlanetshineMultiplier);
         PlanetshineMultiplier = IsValidPlanetshine(glow) ? glow : DefaultPlanetshineMultiplier;
         if (File.Exists(persistentSettingsPath))
@@ -129,7 +187,7 @@ public static class PersistentUserSettings
     public static void RestoreVizDefaultSettings()
     { 
         SolarShadowLimit = DefaultSolarShadowLimit;
-        ReflectionQuality = SpacecraftReflectionQuality.Medium;
+        ReflectionQuality = DefaultReflectionQuality;
         PlanetshineMultiplier = DefaultPlanetshineMultiplier;
         
         persistentSettingsFromLastSave = defaultSettings.Clone();

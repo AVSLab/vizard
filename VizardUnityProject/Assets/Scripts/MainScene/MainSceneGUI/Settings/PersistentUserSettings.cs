@@ -42,8 +42,9 @@ public static class PersistentUserSettings
     private static readonly VizMessage.Types.VizSettingsPb defaultSettings = new VizMessage.Types.VizSettingsPb()
     {
         //General Settings
-        Ambient = 0.3,
-        SpacecraftShadowBrightness = 0.25,
+        Ambient = 0.035,
+        SpacecraftShadowBrightness = 0,
+        // The viewer and instrument cameras share this light. Keep the existing instrument exposure.
         SunIntensity = 1,
         AttenuateSunLightWithDistance = -1,
         CustomGUIReferenceHeight = 768,

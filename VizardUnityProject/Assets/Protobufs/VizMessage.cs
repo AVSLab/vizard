@@ -24,7 +24,7 @@ namespace VizProtobufferMessage {
     static VizMessageReflection() {
       byte[] descriptorData = global::System.Convert.FromBase64String(
           string.Concat(
-            "ChB2aXpNZXNzYWdlLnByb3RvEhV2aXpQcm90b2J1ZmZlck1lc3NhZ2Ui0z0K",
+            "ChB2aXpNZXNzYWdlLnByb3RvEhV2aXpQcm90b2J1ZmZlck1lc3NhZ2UiiT8K",
             "ClZpek1lc3NhZ2USQAoLY3VycmVudFRpbWUYASABKAsyKy52aXpQcm90b2J1",
             "ZmZlck1lc3NhZ2UuVml6TWVzc2FnZS5UaW1lU3RhbXASSAoPY2VsZXN0aWFs",
             "Qm9kaWVzGAIgAygLMi8udml6UHJvdG9idWZmZXJNZXNzYWdlLlZpek1lc3Nh",
@@ -134,7 +134,7 @@ namespace VizProtobufferMessage {
             "c2FnZS5WaXpNZXNzYWdlLlBvaW50TGluZRIaChJyZWxhdGl2ZU9yYml0Q2hp",
             "ZWYYAiABKAkSFwoPdGVybWluYXRlVml6YXJkGAMgASgIEhYKDnBsYXliYWNr",
             "UGF1c2VkGAQgASgIEhoKEnBsYXliYWNrSW5SZWFsVGltZRgFIAEoBRIaChJw",
-            "bGF5YmFja011bHRpcGxpZXIYBiABKAUa+REKDVZpelNldHRpbmdzUGISDwoH",
+            "bGF5YmFja011bHRpcGxpZXIYBiABKAUarxMKDVZpelNldHRpbmdzUGISDwoH",
             "YW1iaWVudBgBIAEoARIUCgxvcmJpdExpbmVzT24YAiABKAUSFgoOc3BhY2Vj",
             "cmFmdENTb24YAyABKAUSEgoKcGxhbmV0Q1NvbhgEIAEoBRI/Cgpwb2ludExp",
             "bmVzGAUgAygLMisudml6UHJvdG9idWZmZXJNZXNzYWdlLlZpek1lc3NhZ2Uu",
@@ -185,44 +185,48 @@ namespace VizProtobufferMessage {
             "QW5kRnJhbWVzGD0gASgFEiYKHnNob3dPc2N1bGF0aW5nR3JvdW5kVHJhY2tM",
             "aW5lcxg+IAEoBRIgChhvc2N1bGF0aW5nT3JiaXRMaW5lUmFuZ2UYPyADKAUS",
             "Igoab3NjdWxhdGluZ0dyb3VuZFRyYWNrUmFuZ2UYQCADKAUSJAocc2hvd1Ry",
-            "dWVQYXRoR3JvdW5kVHJhY2tMaW5lcxhBIAEoBRrfAQoKTXVsdGlTaGFwZRIM",
-            "CgRpc09uGAEgASgFEhAKCHBvc2l0aW9uGAIgAygBEg4KBnJhZGl1cxgDIAEo",
-            "ARIUCgxjdXJyZW50VmFsdWUYBCABKAESEAoIbWF4VmFsdWUYBSABKAESFQoN",
-            "cG9zaXRpdmVDb2xvchgGIAMoBRIVCg1uZWdhdGl2ZUNvbG9yGAcgAygFEhYK",
-            "Dm5ldXRyYWxPcGFjaXR5GAggASgFEg0KBXNoYXBlGAkgASgJEhIKCmRpbWVu",
-            "c2lvbnMYCiADKAESEAoIcm90YXRpb24YCyADKAEawAEKCExvY2F0aW9uEhMK",
-            "C3N0YXRpb25OYW1lGAEgASgJEhYKDnBhcmVudEJvZHlOYW1lGAIgASgJEg4K",
-            "BnJfR1BfUBgDIAMoARIOCgZnSGF0X1AYBCADKAESEwoLZmllbGRPZlZpZXcY",
-            "BSABKAESDQoFY29sb3IYBiADKAUSDQoFcmFuZ2UYByABKAESEwoLbWFya2Vy",
-            "U2NhbGUYCCABKAESEAoIaXNIaWRkZW4YCSABKAgSDQoFbGFiZWwYCiABKAka",
-            "fgoJRWxsaXBzb2lkEgwKBGlzT24YASABKAUSFAoMdXNlQm9keUZyYW1lGAIg",
-            "ASgFEhAKCHBvc2l0aW9uGAMgAygBEhUKDXNlbWlNYWpvckF4ZXMYBCADKAES",
-            "DQoFY29sb3IYBSADKAUSFQoNc2hvd0dyaWRMaW5lcxgGIAEoBRpvCgdRdWFk",
-            "TWFwEgoKAklEGAEgASgFEhYKDnBhcmVudEJvZHlOYW1lGAIgASgJEhAKCHZl",
-            "cnRpY2VzGAMgAygBEg0KBWNvbG9yGAYgAygFEhAKCGlzSGlkZGVuGAQgASgI",
-            "Eg0KBWxhYmVsGAUgASgJIocCCghWaXpJbnB1dBITCgtmcmFtZU51bWJlchgB",
-            "IAEoAxJACglrZXlJbnB1dHMYAiABKAsyLS52aXpQcm90b2J1ZmZlck1lc3Nh",
-            "Z2UuVml6SW5wdXQuS2V5Ym9hcmRJbnB1dBI1CgdyZXBsaWVzGAMgAygLMiQu",
-            "dml6UHJvdG9idWZmZXJNZXNzYWdlLlZpekV2ZW50UmVwbHkSTgoVYnJvYWRj",
-            "YXN0U3luY1NldHRpbmdzGAQgASgLMi8udml6UHJvdG9idWZmZXJNZXNzYWdl",
-            "LlZpekJyb2FkY2FzdFN5bmNTZXR0aW5ncxodCg1LZXlib2FyZElucHV0EgwK",
-            "BGtleXMYASABKAkiVQoNVml6RXZlbnRSZXBseRIWCg5ldmVudEhhbmRsZXJJ",
-            "RBgBIAEoCRINCgVyZXBseRgCIAEoCRIdChVldmVudEhhbmRsZXJEZXN0cm95",
-            "ZWQYAyABKAgihAIKDlZpekV2ZW50RGlhbG9nEhYKDmV2ZW50SGFuZGxlcklE",
-            "GAEgASgJEhUKDWRpc3BsYXlTdHJpbmcYAiABKAkSEwoLdXNlck9wdGlvbnMY",
-            "AyADKAkSIAoYZm9yY2VFdmVudERpYWxvZ01heGltaXplGAQgASgIEhkKEWR1",
-            "cmF0aW9uT2ZEaXNwbGF5GAUgASgBEiQKHHVzZVNpbUVsYXBzZWRUaW1lRm9y",
-            "RHVyYXRpb24YBiABKAgSHAoUdXNlQ29uZmlybWF0aW9uUGFuZWwYByABKAUS",
-            "FwoPaGlkZU9uU2VsZWN0aW9uGAggASgFEhQKDGRpYWxvZ0Zvcm1hdBgJIAEo",
-            "CSLoAgoYVml6QnJvYWRjYXN0U3luY1NldHRpbmdzEhwKFGZvcmNlVHJhaW5l",
-            "clNldHRpbmdzGAEgASgIEhQKDG9yYml0TGluZXNPbhgCIAEoBRIdChV0cnVl",
-            "VHJhamVjdG9yeUxpbmVzT24YAyABKAUSFgoOc3BhY2VjcmFmdENTb24YBCAB",
-            "KAUSEgoKcGxhbmV0Q1NvbhgFIAEoBRIVCg1zaG93SGlsbEZyYW1lGAYgASgF",
-            "EjoKDGRpYWxvZ0V2ZW50cxgHIAMoCzIkLnZpelByb3RvYnVmZmVyTWVzc2Fn",
-            "ZS5WaXpFdmVudFJlcGx5EkIKE2N1cnJlbnRFdmVudERpYWxvZ3MYCCADKAsy",
-            "JS52aXpQcm90b2J1ZmZlck1lc3NhZ2UuVml6RXZlbnREaWFsb2cSGQoRc2hv",
-            "d1ZlbG9jaXR5RnJhbWUYCSABKAUSGwoTdHJ1ZVBhdGhCb2R5U2V0dGluZxgK",
-            "IAMoBWIGcHJvdG8z"));
+            "dWVQYXRoR3JvdW5kVHJhY2tMaW5lcxhBIAEoBRIhChdoZWxpb2NlbnRyaWNT",
+            "aGFkb3dMaW1pdBhCIAEoBUgAEiUKG3NwYWNlY3JhZnRSZWZsZWN0aW9uUXVh",
+            "bGl0eRhDIAEoBUgBEh8KFXBsYW5ldHNoaW5lTXVsdGlwbGllchhEIAEoAUgC",
+            "QhUKE3NoYWRvd0xpbWl0T3ZlcnJpZGVCGwoZcmVmbGVjdGlvblF1YWxpdHlP",
+            "dmVycmlkZUIVChNwbGFuZXRzaGluZU92ZXJyaWRlGt8BCgpNdWx0aVNoYXBl",
+            "EgwKBGlzT24YASABKAUSEAoIcG9zaXRpb24YAiADKAESDgoGcmFkaXVzGAMg",
+            "ASgBEhQKDGN1cnJlbnRWYWx1ZRgEIAEoARIQCghtYXhWYWx1ZRgFIAEoARIV",
+            "Cg1wb3NpdGl2ZUNvbG9yGAYgAygFEhUKDW5lZ2F0aXZlQ29sb3IYByADKAUS",
+            "FgoObmV1dHJhbE9wYWNpdHkYCCABKAUSDQoFc2hhcGUYCSABKAkSEgoKZGlt",
+            "ZW5zaW9ucxgKIAMoARIQCghyb3RhdGlvbhgLIAMoARrAAQoITG9jYXRpb24S",
+            "EwoLc3RhdGlvbk5hbWUYASABKAkSFgoOcGFyZW50Qm9keU5hbWUYAiABKAkS",
+            "DgoGcl9HUF9QGAMgAygBEg4KBmdIYXRfUBgEIAMoARITCgtmaWVsZE9mVmll",
+            "dxgFIAEoARINCgVjb2xvchgGIAMoBRINCgVyYW5nZRgHIAEoARITCgttYXJr",
+            "ZXJTY2FsZRgIIAEoARIQCghpc0hpZGRlbhgJIAEoCBINCgVsYWJlbBgKIAEo",
+            "CRp+CglFbGxpcHNvaWQSDAoEaXNPbhgBIAEoBRIUCgx1c2VCb2R5RnJhbWUY",
+            "AiABKAUSEAoIcG9zaXRpb24YAyADKAESFQoNc2VtaU1ham9yQXhlcxgEIAMo",
+            "ARINCgVjb2xvchgFIAMoBRIVCg1zaG93R3JpZExpbmVzGAYgASgFGm8KB1F1",
+            "YWRNYXASCgoCSUQYASABKAUSFgoOcGFyZW50Qm9keU5hbWUYAiABKAkSEAoI",
+            "dmVydGljZXMYAyADKAESDQoFY29sb3IYBiADKAUSEAoIaXNIaWRkZW4YBCAB",
+            "KAgSDQoFbGFiZWwYBSABKAkihwIKCFZpeklucHV0EhMKC2ZyYW1lTnVtYmVy",
+            "GAEgASgDEkAKCWtleUlucHV0cxgCIAEoCzItLnZpelByb3RvYnVmZmVyTWVz",
+            "c2FnZS5WaXpJbnB1dC5LZXlib2FyZElucHV0EjUKB3JlcGxpZXMYAyADKAsy",
+            "JC52aXpQcm90b2J1ZmZlck1lc3NhZ2UuVml6RXZlbnRSZXBseRJOChVicm9h",
+            "ZGNhc3RTeW5jU2V0dGluZ3MYBCABKAsyLy52aXpQcm90b2J1ZmZlck1lc3Nh",
+            "Z2UuVml6QnJvYWRjYXN0U3luY1NldHRpbmdzGh0KDUtleWJvYXJkSW5wdXQS",
+            "DAoEa2V5cxgBIAEoCSJVCg1WaXpFdmVudFJlcGx5EhYKDmV2ZW50SGFuZGxl",
+            "cklEGAEgASgJEg0KBXJlcGx5GAIgASgJEh0KFWV2ZW50SGFuZGxlckRlc3Ry",
+            "b3llZBgDIAEoCCKEAgoOVml6RXZlbnREaWFsb2cSFgoOZXZlbnRIYW5kbGVy",
+            "SUQYASABKAkSFQoNZGlzcGxheVN0cmluZxgCIAEoCRITCgt1c2VyT3B0aW9u",
+            "cxgDIAMoCRIgChhmb3JjZUV2ZW50RGlhbG9nTWF4aW1pemUYBCABKAgSGQoR",
+            "ZHVyYXRpb25PZkRpc3BsYXkYBSABKAESJAocdXNlU2ltRWxhcHNlZFRpbWVG",
+            "b3JEdXJhdGlvbhgGIAEoCBIcChR1c2VDb25maXJtYXRpb25QYW5lbBgHIAEo",
+            "BRIXCg9oaWRlT25TZWxlY3Rpb24YCCABKAUSFAoMZGlhbG9nRm9ybWF0GAkg",
+            "ASgJIugCChhWaXpCcm9hZGNhc3RTeW5jU2V0dGluZ3MSHAoUZm9yY2VUcmFp",
+            "bmVyU2V0dGluZ3MYASABKAgSFAoMb3JiaXRMaW5lc09uGAIgASgFEh0KFXRy",
+            "dWVUcmFqZWN0b3J5TGluZXNPbhgDIAEoBRIWCg5zcGFjZWNyYWZ0Q1NvbhgE",
+            "IAEoBRISCgpwbGFuZXRDU29uGAUgASgFEhUKDXNob3dIaWxsRnJhbWUYBiAB",
+            "KAUSOgoMZGlhbG9nRXZlbnRzGAcgAygLMiQudml6UHJvdG9idWZmZXJNZXNz",
+            "YWdlLlZpekV2ZW50UmVwbHkSQgoTY3VycmVudEV2ZW50RGlhbG9ncxgIIAMo",
+            "CzIlLnZpelByb3RvYnVmZmVyTWVzc2FnZS5WaXpFdmVudERpYWxvZxIZChFz",
+            "aG93VmVsb2NpdHlGcmFtZRgJIAEoBRIbChN0cnVlUGF0aEJvZHlTZXR0aW5n",
+            "GAogAygFYgZwcm90bzM="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(null, new pbr::GeneratedClrTypeInfo[] {
@@ -245,7 +249,7 @@ namespace VizProtobufferMessage {
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.InstrumentSettings), global::VizProtobufferMessage.VizMessage.Types.InstrumentSettings.Parser, new[]{ "SpacecraftName", "ViewCSSPanel", "ViewCSSCoverage", "ShowCSSLabels", "ViewCSSBoresight", "ShowGenericSensorLabels", "ShowTransceiverLabels", "ShowTransceiverFrustum", "ShowGenericStoragePanel", "ShowMultiShapeLabels" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.CustomModel), global::VizProtobufferMessage.VizMessage.Types.CustomModel.Parser, new[]{ "ModelPath", "SimBodiesToModify", "Offset", "Rotation", "Scale", "CustomTexturePath", "NormalMapPath", "Shader", "Color" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.LiveVizSettingsPb), global::VizProtobufferMessage.VizMessage.Types.LiveVizSettingsPb.Parser, new[]{ "TargetLines", "RelativeOrbitChief", "TerminateVizard", "PlaybackPaused", "PlaybackInRealTime", "PlaybackMultiplier" }, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.VizSettingsPb), global::VizProtobufferMessage.VizMessage.Types.VizSettingsPb.Parser, new[]{ "Ambient", "OrbitLinesOn", "SpacecraftCSon", "PlanetCSon", "PointLines", "KeepOutInCones", "StandardCameraSettings", "ViewCameraViewHUD", "InstrumentSettings", "ActuatorSettings", "Skybox", "CustomModels", "ViewCameraBoresightHUD", "ViewCameraFrustumHUD", "ShowCSLabels", "ShowCelestialBodyLabels", "ShowSpacecraftLabels", "ShowCameraLabels", "CustomGUIReferenceHeight", "DefaultSpacecraftSprite", "ShowSpacecraftAsSprites", "ShowCelestialBodiesAsSprites", "Show24HrClock", "ShowDataRateDisplay", "KeyboardAngularRate", "KeyboardZoomRate", "DefaultThrusterColor", "DefaultThrusterPlumeLifeScalar", "OrbitLineSegments", "RelativeOrbitRange", "ShowHillFrame", "ShowVelocityFrame", "RelativeOrbitFrame", "MainCameraTarget", "SpacecraftShadowBrightness", "SpacecraftSizeMultiplier", "ShowLocationCommLines", "ShowLocationCones", "ShowLocationLabels", "TrueTrajectoryLinesOn", "AtmospheresOff", "ScViewToPlanetViewBoundaryMultiplier", "PlanetViewToHelioViewBoundaryMultiplier", "SunIntensity", "AttenuateSunLightWithDistance", "ShowLightLabels", "CelestialBodyHelioViewSizeMultiplier", "ShowMissionTime", "SpacecraftHelioViewSizeMultiplier", "ForceStartAtSpacecraftLocalView", "UseSimpleLocationMarkers", "KeyboardLiveInput", "MessageBufferSize", "TruePathRelativeBody", "TruePathRotatingFrame", "TruePathFixedFrame", "ShowQuadMapLabels", "SpacecraftOrbitLineWidth", "CelestialBodyOrbitLineWidth", "LinesAndFramesLineWidth", "UseLineRenderersForTargetLinesAndFrames", "ShowOsculatingGroundTrackLines", "OsculatingOrbitLineRange", "OsculatingGroundTrackRange", "ShowTruePathGroundTrackLines" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.VizSettingsPb), global::VizProtobufferMessage.VizMessage.Types.VizSettingsPb.Parser, new[]{ "Ambient", "OrbitLinesOn", "SpacecraftCSon", "PlanetCSon", "PointLines", "KeepOutInCones", "StandardCameraSettings", "ViewCameraViewHUD", "InstrumentSettings", "ActuatorSettings", "Skybox", "CustomModels", "ViewCameraBoresightHUD", "ViewCameraFrustumHUD", "ShowCSLabels", "ShowCelestialBodyLabels", "ShowSpacecraftLabels", "ShowCameraLabels", "CustomGUIReferenceHeight", "DefaultSpacecraftSprite", "ShowSpacecraftAsSprites", "ShowCelestialBodiesAsSprites", "Show24HrClock", "ShowDataRateDisplay", "KeyboardAngularRate", "KeyboardZoomRate", "DefaultThrusterColor", "DefaultThrusterPlumeLifeScalar", "OrbitLineSegments", "RelativeOrbitRange", "ShowHillFrame", "ShowVelocityFrame", "RelativeOrbitFrame", "MainCameraTarget", "SpacecraftShadowBrightness", "SpacecraftSizeMultiplier", "ShowLocationCommLines", "ShowLocationCones", "ShowLocationLabels", "TrueTrajectoryLinesOn", "AtmospheresOff", "ScViewToPlanetViewBoundaryMultiplier", "PlanetViewToHelioViewBoundaryMultiplier", "SunIntensity", "AttenuateSunLightWithDistance", "ShowLightLabels", "CelestialBodyHelioViewSizeMultiplier", "ShowMissionTime", "SpacecraftHelioViewSizeMultiplier", "ForceStartAtSpacecraftLocalView", "UseSimpleLocationMarkers", "KeyboardLiveInput", "MessageBufferSize", "TruePathRelativeBody", "TruePathRotatingFrame", "TruePathFixedFrame", "ShowQuadMapLabels", "SpacecraftOrbitLineWidth", "CelestialBodyOrbitLineWidth", "LinesAndFramesLineWidth", "UseLineRenderersForTargetLinesAndFrames", "ShowOsculatingGroundTrackLines", "OsculatingOrbitLineRange", "OsculatingGroundTrackRange", "ShowTruePathGroundTrackLines", "HeliocentricShadowLimit", "SpacecraftReflectionQuality", "PlanetshineMultiplier" }, new[]{ "ShadowLimitOverride", "ReflectionQualityOverride", "PlanetshineOverride" }, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.MultiShape), global::VizProtobufferMessage.VizMessage.Types.MultiShape.Parser, new[]{ "IsOn", "Position", "Radius", "CurrentValue", "MaxValue", "PositiveColor", "NegativeColor", "NeutralOpacity", "Shape", "Dimensions", "Rotation" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.Location), global::VizProtobufferMessage.VizMessage.Types.Location.Parser, new[]{ "StationName", "ParentBodyName", "RGPP", "GHatP", "FieldOfView", "Color", "Range", "MarkerScale", "IsHidden", "Label" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.Ellipsoid), global::VizProtobufferMessage.VizMessage.Types.Ellipsoid.Parser, new[]{ "IsOn", "UseBodyFrame", "Position", "SemiMajorAxes", "Color", "ShowGridLines" }, null, null, null),
@@ -7305,6 +7309,24 @@ namespace VizProtobufferMessage {
           osculatingOrbitLineRange_ = other.osculatingOrbitLineRange_.Clone();
           osculatingGroundTrackRange_ = other.osculatingGroundTrackRange_.Clone();
           showTruePathGroundTrackLines_ = other.showTruePathGroundTrackLines_;
+          switch (other.ShadowLimitOverrideCase) {
+            case ShadowLimitOverrideOneofCase.HeliocentricShadowLimit:
+              HeliocentricShadowLimit = other.HeliocentricShadowLimit;
+              break;
+          }
+
+          switch (other.ReflectionQualityOverrideCase) {
+            case ReflectionQualityOverrideOneofCase.SpacecraftReflectionQuality:
+              SpacecraftReflectionQuality = other.SpacecraftReflectionQuality;
+              break;
+          }
+
+          switch (other.PlanetshineOverrideCase) {
+            case PlanetshineOverrideOneofCase.PlanetshineMultiplier:
+              PlanetshineMultiplier = other.PlanetshineMultiplier;
+              break;
+          }
+
           _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
         }
 
@@ -8199,6 +8221,102 @@ namespace VizProtobufferMessage {
           }
         }
 
+        /// <summary>Field number for the "heliocentricShadowLimit" field.</summary>
+        public const int HeliocentricShadowLimitFieldNumber = 66;
+        /// <summary>
+        /// Maximum self-shadowed spacecraft in heliocentric view. Omit to keep the user preference.
+        /// </summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        public int HeliocentricShadowLimit {
+          get { return shadowLimitOverrideCase_ == ShadowLimitOverrideOneofCase.HeliocentricShadowLimit ? (int) shadowLimitOverride_ : 0; }
+          set {
+            shadowLimitOverride_ = value;
+            shadowLimitOverrideCase_ = ShadowLimitOverrideOneofCase.HeliocentricShadowLimit;
+          }
+        }
+
+        /// <summary>Field number for the "spacecraftReflectionQuality" field.</summary>
+        public const int SpacecraftReflectionQualityFieldNumber = 67;
+        /// <summary>
+        /// 0 Off, 1 Low, 2 Medium (factory default), 3 High. Omit to keep the user preference.
+        /// </summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        public int SpacecraftReflectionQuality {
+          get { return reflectionQualityOverrideCase_ == ReflectionQualityOverrideOneofCase.SpacecraftReflectionQuality ? (int) reflectionQualityOverride_ : 0; }
+          set {
+            reflectionQualityOverride_ = value;
+            reflectionQualityOverrideCase_ = ReflectionQualityOverrideOneofCase.SpacecraftReflectionQuality;
+          }
+        }
+
+        /// <summary>Field number for the "planetshineMultiplier" field.</summary>
+        public const int PlanetshineMultiplierFieldNumber = 68;
+        /// <summary>
+        /// [-] 0 off, 1 normal, 2 double. Omit to keep the user preference.
+        /// </summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        public double PlanetshineMultiplier {
+          get { return planetshineOverrideCase_ == PlanetshineOverrideOneofCase.PlanetshineMultiplier ? (double) planetshineOverride_ : 0D; }
+          set {
+            planetshineOverride_ = value;
+            planetshineOverrideCase_ = PlanetshineOverrideOneofCase.PlanetshineMultiplier;
+          }
+        }
+
+        private object shadowLimitOverride_;
+        /// <summary>Enum of possible cases for the "shadowLimitOverride" oneof.</summary>
+        public enum ShadowLimitOverrideOneofCase {
+          None = 0,
+          HeliocentricShadowLimit = 66,
+        }
+        private ShadowLimitOverrideOneofCase shadowLimitOverrideCase_ = ShadowLimitOverrideOneofCase.None;
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        public ShadowLimitOverrideOneofCase ShadowLimitOverrideCase {
+          get { return shadowLimitOverrideCase_; }
+        }
+
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        public void ClearShadowLimitOverride() {
+          shadowLimitOverrideCase_ = ShadowLimitOverrideOneofCase.None;
+          shadowLimitOverride_ = null;
+        }
+
+        private object reflectionQualityOverride_;
+        /// <summary>Enum of possible cases for the "reflectionQualityOverride" oneof.</summary>
+        public enum ReflectionQualityOverrideOneofCase {
+          None = 0,
+          SpacecraftReflectionQuality = 67,
+        }
+        private ReflectionQualityOverrideOneofCase reflectionQualityOverrideCase_ = ReflectionQualityOverrideOneofCase.None;
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        public ReflectionQualityOverrideOneofCase ReflectionQualityOverrideCase {
+          get { return reflectionQualityOverrideCase_; }
+        }
+
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        public void ClearReflectionQualityOverride() {
+          reflectionQualityOverrideCase_ = ReflectionQualityOverrideOneofCase.None;
+          reflectionQualityOverride_ = null;
+        }
+
+        private object planetshineOverride_;
+        /// <summary>Enum of possible cases for the "planetshineOverride" oneof.</summary>
+        public enum PlanetshineOverrideOneofCase {
+          None = 0,
+          PlanetshineMultiplier = 68,
+        }
+        private PlanetshineOverrideOneofCase planetshineOverrideCase_ = PlanetshineOverrideOneofCase.None;
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        public PlanetshineOverrideOneofCase PlanetshineOverrideCase {
+          get { return planetshineOverrideCase_; }
+        }
+
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        public void ClearPlanetshineOverride() {
+          planetshineOverrideCase_ = PlanetshineOverrideOneofCase.None;
+          planetshineOverride_ = null;
+        }
+
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         public override bool Equals(object other) {
           return Equals(other as VizSettingsPb);
@@ -8277,6 +8395,12 @@ namespace VizProtobufferMessage {
           if(!osculatingOrbitLineRange_.Equals(other.osculatingOrbitLineRange_)) return false;
           if(!osculatingGroundTrackRange_.Equals(other.osculatingGroundTrackRange_)) return false;
           if (ShowTruePathGroundTrackLines != other.ShowTruePathGroundTrackLines) return false;
+          if (HeliocentricShadowLimit != other.HeliocentricShadowLimit) return false;
+          if (SpacecraftReflectionQuality != other.SpacecraftReflectionQuality) return false;
+          if (!pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.Equals(PlanetshineMultiplier, other.PlanetshineMultiplier)) return false;
+          if (ShadowLimitOverrideCase != other.ShadowLimitOverrideCase) return false;
+          if (ReflectionQualityOverrideCase != other.ReflectionQualityOverrideCase) return false;
+          if (PlanetshineOverrideCase != other.PlanetshineOverrideCase) return false;
           return Equals(_unknownFields, other._unknownFields);
         }
 
@@ -8348,6 +8472,12 @@ namespace VizProtobufferMessage {
           hash ^= osculatingOrbitLineRange_.GetHashCode();
           hash ^= osculatingGroundTrackRange_.GetHashCode();
           if (ShowTruePathGroundTrackLines != 0) hash ^= ShowTruePathGroundTrackLines.GetHashCode();
+          if (shadowLimitOverrideCase_ == ShadowLimitOverrideOneofCase.HeliocentricShadowLimit) hash ^= HeliocentricShadowLimit.GetHashCode();
+          if (reflectionQualityOverrideCase_ == ReflectionQualityOverrideOneofCase.SpacecraftReflectionQuality) hash ^= SpacecraftReflectionQuality.GetHashCode();
+          if (planetshineOverrideCase_ == PlanetshineOverrideOneofCase.PlanetshineMultiplier) hash ^= pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.GetHashCode(PlanetshineMultiplier);
+          hash ^= (int) shadowLimitOverrideCase_;
+          hash ^= (int) reflectionQualityOverrideCase_;
+          hash ^= (int) planetshineOverrideCase_;
           if (_unknownFields != null) {
             hash ^= _unknownFields.GetHashCode();
           }
@@ -8594,6 +8724,18 @@ namespace VizProtobufferMessage {
             output.WriteRawTag(136, 4);
             output.WriteInt32(ShowTruePathGroundTrackLines);
           }
+          if (shadowLimitOverrideCase_ == ShadowLimitOverrideOneofCase.HeliocentricShadowLimit) {
+            output.WriteRawTag(144, 4);
+            output.WriteInt32(HeliocentricShadowLimit);
+          }
+          if (reflectionQualityOverrideCase_ == ReflectionQualityOverrideOneofCase.SpacecraftReflectionQuality) {
+            output.WriteRawTag(152, 4);
+            output.WriteInt32(SpacecraftReflectionQuality);
+          }
+          if (planetshineOverrideCase_ == PlanetshineOverrideOneofCase.PlanetshineMultiplier) {
+            output.WriteRawTag(161, 4);
+            output.WriteDouble(PlanetshineMultiplier);
+          }
           if (_unknownFields != null) {
             _unknownFields.WriteTo(output);
           }
@@ -8778,6 +8920,15 @@ namespace VizProtobufferMessage {
           size += osculatingGroundTrackRange_.CalculateSize(_repeated_osculatingGroundTrackRange_codec);
           if (ShowTruePathGroundTrackLines != 0) {
             size += 2 + pb::CodedOutputStream.ComputeInt32Size(ShowTruePathGroundTrackLines);
+          }
+          if (shadowLimitOverrideCase_ == ShadowLimitOverrideOneofCase.HeliocentricShadowLimit) {
+            size += 2 + pb::CodedOutputStream.ComputeInt32Size(HeliocentricShadowLimit);
+          }
+          if (reflectionQualityOverrideCase_ == ReflectionQualityOverrideOneofCase.SpacecraftReflectionQuality) {
+            size += 2 + pb::CodedOutputStream.ComputeInt32Size(SpacecraftReflectionQuality);
+          }
+          if (planetshineOverrideCase_ == PlanetshineOverrideOneofCase.PlanetshineMultiplier) {
+            size += 2 + 8;
           }
           if (_unknownFields != null) {
             size += _unknownFields.CalculateSize();
@@ -8967,6 +9118,24 @@ namespace VizProtobufferMessage {
           if (other.ShowTruePathGroundTrackLines != 0) {
             ShowTruePathGroundTrackLines = other.ShowTruePathGroundTrackLines;
           }
+          switch (other.ShadowLimitOverrideCase) {
+            case ShadowLimitOverrideOneofCase.HeliocentricShadowLimit:
+              HeliocentricShadowLimit = other.HeliocentricShadowLimit;
+              break;
+          }
+
+          switch (other.ReflectionQualityOverrideCase) {
+            case ReflectionQualityOverrideOneofCase.SpacecraftReflectionQuality:
+              SpacecraftReflectionQuality = other.SpacecraftReflectionQuality;
+              break;
+          }
+
+          switch (other.PlanetshineOverrideCase) {
+            case PlanetshineOverrideOneofCase.PlanetshineMultiplier:
+              PlanetshineMultiplier = other.PlanetshineMultiplier;
+              break;
+          }
+
           _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
         }
 
@@ -9239,6 +9408,18 @@ namespace VizProtobufferMessage {
               }
               case 520: {
                 ShowTruePathGroundTrackLines = input.ReadInt32();
+                break;
+              }
+              case 528: {
+                HeliocentricShadowLimit = input.ReadInt32();
+                break;
+              }
+              case 536: {
+                SpacecraftReflectionQuality = input.ReadInt32();
+                break;
+              }
+              case 545: {
+                PlanetshineMultiplier = input.ReadDouble();
                 break;
               }
             }

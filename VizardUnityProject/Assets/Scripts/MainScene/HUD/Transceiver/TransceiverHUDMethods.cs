@@ -143,7 +143,9 @@ public class TransceiverHUDMethods : MonoBehaviour
 			mode = 0;
 		}
 		SetTransmissionParticlesMode(mode);
-		visibleCone.SetActive(!inSpriteMode);
+		// Visibility may have changed while the spacecraft was a sprite. Restore the
+		// shared parent without overriding the individual Comm and Frustum toggles.
+		visibleCone.transform.parent.gameObject.SetActive(!inSpriteMode && !lastFrameHidden);
 	}
 
 	private void SetFieldOfViewAndVisibleConeHeight(float coneFOV, float coneHeight){

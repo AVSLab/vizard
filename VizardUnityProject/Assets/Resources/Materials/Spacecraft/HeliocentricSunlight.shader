@@ -26,9 +26,16 @@ Shader "Vizard/Heliocentric Sunlight"
         CGINCLUDE
         #include "UnityCG.cginc"
         sampler2D _MainTex;
-        float4 _MainTex_ST;
+        float4 _MainTex_ST, _VehicleTile;
+        float4x4 _VehicleBasis;
         half4 _Color;
         half _Cutoff;
+
+        // Keep all depth comparisons in the same normalized light space on every backend.
+        float2 AtlasUV(float2 position)
+        {
+            return _VehicleTile.xy + position * _VehicleTile.z;
+        }
 
         half3 Albedo(float2 uv)
         {
@@ -47,7 +54,7 @@ Shader "Vizard/Heliocentric Sunlight"
             #pragma fragment Shade
             #pragma multi_compile_instancing
             #include "UnityPBSLighting.cginc"
-            sampler2D _Surface, _BumpMap, _EmissionMap;
+            sampler2D _Surface, _BumpMap, _EmissionMap, _VehicleDepth;
             half _Workflow, _Metallic, _Gloss, _BumpScale;
             half3 _EmissionColor;
             float4 _VehicleSun;
@@ -75,6 +82,28 @@ Shader "Vizard/Heliocentric Sunlight"
                     input.tangent.w * unity_WorldTransformParams.w);
                 output.uv = TRANSFORM_TEX(input.texcoord, _MainTex);
                 return output;
+            }
+
+            half Visibility(float3 world, half facing)
+            {
+                if (_VehicleTile.z == 0) return 1;
+                float3 p = mul(_VehicleBasis, float4(world, 1)).xyz;
+                // Compare first, then interpolate. A slope-dependent bias prevents the
+                // nearest texel on a grazing surface from shadowing its own triangle.
+                float cosine = saturate(abs(facing));
+                float slope = sqrt(1 - cosine * cosine) / max(cosine, .08);
+                float receiver = p.z - (.5 + 1.25 * slope) * _VehicleTile.w;
+                float texel = 2 * _VehicleTile.z * _VehicleTile.w;
+                float2 address = AtlasUV(p.xy) / texel - .5;
+                float2 weight = frac(address);
+                float2 uv = (floor(address) + .5) * texel;
+                float4 depths = float4(
+                    tex2Dlod(_VehicleDepth, float4(uv, 0, 0)).r,
+                    tex2Dlod(_VehicleDepth, float4(uv + float2(texel, 0), 0, 0)).r,
+                    tex2Dlod(_VehicleDepth, float4(uv + float2(0, texel), 0, 0)).r,
+                    tex2Dlod(_VehicleDepth, float4(uv + texel, 0, 0)).r);
+                half4 lit = step(receiver, depths);
+                return lerp(lerp(lit.x, lit.y, weight.x), lerp(lit.z, lit.w, weight.x), weight.y);
             }
 
             half4 Shade(Fragment input, fixed face : VFACE) : SV_Target
@@ -105,7 +134,7 @@ Shader "Vizard/Heliocentric Sunlight"
                 UnityLight sun;
                 sun.dir = _VehicleSun.xyz;
                 sun.ndotl = saturate(dot(n, sun.dir));
-                sun.color = _VehicleSun.w;
+                sun.color = _VehicleSun.w * Visibility(input.world, dot(input.normal, sun.dir));
                 UnityIndirect fill;
                 // The solar system camera has no local reflection probe. Use the
                 // viewer's ambient setting for diffuse and metallic surfaces alike.

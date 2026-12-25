@@ -26,7 +26,11 @@ using UnityEngine;
 /// </summary>
 public static class PersistentUserSettings
 {
-    // Local rendering preference. Keep it independent of the Basilisk message format.
+    private const string SolarShadowKey = "Vizard.HeliocentricShadowLimit";
+    internal const int DefaultSolarShadowLimit = 10;
+    internal static readonly int[] SolarShadowLimits = { 0, 1, 4, 10, 16, 32 };
+    internal static int SolarShadowLimit = DefaultSolarShadowLimit;
+
     private const string ReflectionKey = "Vizard.SpacecraftReflections";
     internal static SpacecraftReflectionQuality ReflectionQuality = SpacecraftReflectionQuality.Medium;
 
@@ -73,6 +77,7 @@ public static class PersistentUserSettings
     };
     public static void WritePersistentSettings()
     {
+        PlayerPrefs.SetInt(SolarShadowKey, SolarShadowLimit);
         PlayerPrefs.SetInt(ReflectionKey, (int)ReflectionQuality);
         if (!Directory.Exists(Path.GetDirectoryName(persistentSettingsPath)))
         {
@@ -89,6 +94,8 @@ public static class PersistentUserSettings
 
     public static void ReadPersistentSettings()
     {
+        int limit = PlayerPrefs.GetInt(SolarShadowKey, DefaultSolarShadowLimit);
+        SolarShadowLimit = System.Array.IndexOf(SolarShadowLimits, limit) >= 0 ? limit : DefaultSolarShadowLimit;
         int quality = PlayerPrefs.GetInt(ReflectionKey, (int)SpacecraftReflectionQuality.Medium);
         ReflectionQuality = quality >= 0 && quality <= (int)SpacecraftReflectionQuality.High
             ? (SpacecraftReflectionQuality)quality : SpacecraftReflectionQuality.Medium;
@@ -111,6 +118,7 @@ public static class PersistentUserSettings
 
     public static void RestoreVizDefaultSettings()
     { 
+        SolarShadowLimit = DefaultSolarShadowLimit;
         ReflectionQuality = SpacecraftReflectionQuality.Medium;
         
         persistentSettingsFromLastSave = defaultSettings.Clone();

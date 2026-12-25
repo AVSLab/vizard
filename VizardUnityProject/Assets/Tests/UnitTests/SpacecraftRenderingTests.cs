@@ -224,6 +224,162 @@ public class SpacecraftRenderingTests : PlaybackTestFixture
         Assert.IsFalse(HeliocentricSunlight.Obstructed(ray, planet, radius));
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ShadowTilesStayDisjointAndWithinTheAtlas(bool tracked)
+    {
+        foreach (int count in PersistentUserSettings.SolarShadowLimits)
+        {
+            int grid = Mathf.CeilToInt(Mathf.Sqrt(count + (tracked ? 3 : 0)));
+            var previous = new List<RectInt>();
+            for (int i = 0; i < count; ++i)
+            {
+                var tile = HeliocentricSunlight.TileRect(i, grid, tracked);
+                int width = Mathf.RoundToInt(2 * tile.z * grid);
+                Assert.AreEqual(tracked && i == 0 ? 2 : 1, width);
+                var rect = new RectInt(Mathf.RoundToInt((tile.x - tile.z) * grid),
+                    Mathf.RoundToInt((tile.y - tile.z) * grid), width, width);
+                Assert.GreaterOrEqual(rect.xMin, 0);
+                Assert.GreaterOrEqual(rect.yMin, 0);
+                Assert.LessOrEqual(rect.xMax, grid);
+                Assert.LessOrEqual(rect.yMax, grid);
+                foreach (var other in previous) Assert.IsFalse(rect.Overlaps(other));
+                previous.Add(rect);
+            }
+        }
+    }
+
+    [Test]
+    public void SeparatedSpacecraftKeepIndependentSunlightWhenShadowLimitOrTargetChanges()
+    {
+        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+            Assert.Ignore("Testing the solar atlas requires a graphics device.");
+        var old = (Bodies.SunMsgAvailable, Bodies.SunTransform, PersistentUserSettings.SolarShadowLimit,
+            QualitySettings.shadows, Cameras.MainCamera);
+        var settings = PersistentUserSettings.persistentSettingsFromLastSave;
+        var light = new HeliocentricSunlight();
+        var previous = new MaterialPropertyBlock();
+        previous.SetFloat("_Original", 7);
+        try
+        {
+            PersistentUserSettings.persistentSettingsFromLastSave = new VizMessage.Types.VizSettingsPb
+                { SunIntensity = 1, AttenuateSunLightWithDistance = -1 };
+            Bodies.ViewIsLocal = Bodies.ViewIsSpacecraftLocal = false;
+            Bodies.SunMsgAvailable = true;
+            var source = new GameObject("Sun").AddComponent<SunBuilder>();
+            source.enabled = false;
+            source.transform.SetParent(root.transform);
+            Bodies.SunTransform = source.transform;
+            source.sunPointLight = source.gameObject.AddComponent<Light>();
+            source.sunPointLight.shadows = LightShadows.Hard;
+            QualitySettings.shadows = ShadowQuality.All;
+            var camera = new GameObject("Viewer").AddComponent<Camera>();
+            camera.transform.SetParent(root.transform);
+            camera.transform.position = Vector3.back * 24; // [Unity units]
+            camera.enabled = false;
+            camera.targetTexture = output = RenderTexture.GetTemporary(320, 240, 24);
+            Cameras.MainCamera = camera;
+
+            var other = Body("Other", Vector3.one);
+            var hidden = Body("Sprite", Vector3.one);
+            var message = new VizMessage
+            {
+                CelestialBodies = { new VizMessage.Types.CelestialBody { Position = { 0, 0, 0 } } }
+            };
+            foreach (var ship in new[] { chaser, other, hidden })
+            {
+                ship.spacecraftModel = Object.Instantiate(Resources.Load<GameObject>("Models/BSKSAT_model"),
+                    ship.transform);
+                ship.transform.position = Vector3.right * (ship.spacecraftIndex * 8 - 4); // [Unity units]
+                message.Spacecraft.Add(new VizMessage.Types.Spacecraft
+                {
+                    Position = { ship == chaser ? 1.5e11 : -1.5e11, 0, 0 } // [m]
+                });
+            }
+            MessageList.AddLiveMessage(message);
+            hidden.spacecraftModel.SetActive(false);
+            other.transform.localScale = 1.5f * Vector3.one;
+            var first = chaser.ModelRenderers[0];
+            var second = other.ModelRenderers[0];
+            var original = first.sharedMaterial;
+            first.SetPropertyBlock(previous);
+            var slot = new MaterialPropertyBlock();
+            slot.SetColor("_Color", Color.cyan);
+            first.SetPropertyBlock(slot, 0);
+            var block = new MaterialPropertyBlock();
+
+            PersistentUserSettings.SolarShadowLimit = 1;
+            light.BeginView(camera);
+            Assert.AreEqual("Vizard/Heliocentric Sunlight", first.sharedMaterial.shader.name);
+            first.GetPropertyBlock(block);
+            Assert.AreEqual(7, block.GetFloat("_Original"), "Preserve the renderer override during the draw");
+            first.GetPropertyBlock(block, 0);
+            Assert.AreEqual(Color.cyan, block.GetColor("_Color"));
+            Assert.AreEqual(Vector3.forward, (Vector3)block.GetVector("_VehicleSun"));
+            Assert.AreEqual(1f / 1024, block.GetVector("_VehicleTile").w);
+            foreach (var mesh in chaser.ModelRenderers)
+            {
+                mesh.GetPropertyBlock(block);
+                Assert.AreEqual(Vector3.forward, (Vector3)block.GetVector("_VehicleSun"));
+                Assert.AreEqual(1f / 1024, block.GetVector("_VehicleTile").w);
+            }
+            var atlas = (RenderTexture)block.GetTexture("_VehicleDepth");
+            Assert.IsTrue(atlas && atlas.IsCreated());
+            var sample = new Texture2D(8, 8, TextureFormat.RFloat, false);
+            try
+            {
+                RenderTexture.active = atlas;
+                sample.ReadPixels(new Rect(atlas.width / 2 - 4, atlas.height / 2 - 4, 8, 8), 0, 0);
+                Assert.That(sample.GetPixel(4, 4).r, Is.InRange(.01f, .99f), "Missing depth draw");
+            }
+            finally
+            {
+                RenderTexture.active = previousActive;
+                Object.DestroyImmediate(sample);
+            }
+            second.GetPropertyBlock(block);
+            Assert.AreEqual(Vector3.back, (Vector3)block.GetVector("_VehicleSun"));
+            Assert.AreEqual(Vector4.zero, block.GetVector("_VehicleTile"));
+            Assert.IsFalse(hidden.ModelRenderers[0].HasPropertyBlock());
+            light.EndView();
+            Assert.AreSame(original, first.sharedMaterial);
+            first.GetPropertyBlock(block);
+            Assert.AreEqual(7, block.GetFloat("_Original"));
+            Assert.AreEqual(Vector4.zero, block.GetVector("_VehicleSun"));
+            first.GetPropertyBlock(block, 0);
+            Assert.AreEqual(Color.cyan, block.GetColor("_Color"));
+            Assert.AreEqual(Vector4.zero, block.GetVector("_VehicleSun"));
+            first.SetPropertyBlock(null, 0);
+            first.SetPropertyBlock(null);
+            Assert.IsFalse(second.HasPropertyBlock());
+
+            Cameras.CameraTarget = source.gameObject;
+            Cameras.CameraTargetIsSpacecraftOrEffector = false;
+            light.BeginView(camera);
+            second.GetPropertyBlock(block);
+            Assert.AreEqual(1f / 512, block.GetVector("_VehicleTile").w, "Larger visible model wins");
+            light.EndView();
+            Assert.IsFalse(first.HasPropertyBlock(), "A reused binding must not restore a stale override");
+            Assert.IsFalse(second.HasPropertyBlock());
+            PersistentUserSettings.SolarShadowLimit = 0;
+            light.BeginView(camera);
+            second.GetPropertyBlock(block);
+            Assert.AreEqual(Vector3.back, (Vector3)block.GetVector("_VehicleSun"));
+            Assert.AreEqual(Vector4.zero, block.GetVector("_VehicleTile"));
+            light.EndView();
+            Bodies.SunMsgAvailable = false;
+            light.BeginView(camera);
+            Assert.AreSame(original, first.sharedMaterial);
+        }
+        finally
+        {
+            light.Release();
+            PersistentUserSettings.persistentSettingsFromLastSave = settings;
+            (Bodies.SunMsgAvailable, Bodies.SunTransform, PersistentUserSettings.SolarShadowLimit,
+                QualitySettings.shadows, Cameras.MainCamera) = old;
+        }
+    }
+
     [TestCase(1f)]
     [TestCase(2000f)]
     public void NoDisplayMainCameraKeepsInstrumentDepthRangeDuringCulling(float scale)

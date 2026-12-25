@@ -17,12 +17,14 @@ internal sealed class SolarMaterials
     }
 
     private readonly Dictionary<Material, Material> variants = new Dictionary<Material, Material>();
+    private readonly Dictionary<Material, Material> casters = new Dictionary<Material, Material>();
+    private Shader depthShader;
     private readonly List<Binding> bindings = new List<Binding>();
     private readonly List<Material> replacements = new List<Material>();
     private MaterialPropertyBlock combined;
     private int used;
 
-    internal void Apply(Renderer renderer, Shader shader, MaterialPropertyBlock light)
+    internal void Apply(Renderer renderer, Shader shader, MaterialPropertyBlock light, CommandBuffer depth)
     {
         if (used == bindings.Count) bindings.Add(new Binding());
         var binding = bindings[used];
@@ -56,6 +58,20 @@ internal sealed class SolarMaterials
         renderer.SetSharedMaterials(replacements);
         if (hasOverrides) ApplyWithOverrides(binding, shader, light);
         else renderer.SetPropertyBlock(light);
+        if (depth == null || renderer.shadowCastingMode == ShadowCastingMode.Off) return;
+        for (int i = 0; i < replacements.Count; ++i)
+        {
+            var material = replacements[i];
+            if (!material || material.shader != shader) continue;
+            if (!casters.TryGetValue(material, out var caster))
+            {
+                if (!depthShader) depthShader = Resources.Load<Shader>("Materials/Spacecraft/SpacecraftDepth");
+                caster = new Material(depthShader) { hideFlags = HideFlags.HideAndDontSave };
+                caster.CopyMatchingPropertiesFromMaterial(material);
+                casters.Add(material, caster);
+            }
+            depth.DrawRenderer(renderer, caster, i, 0);
+        }
     }
 
     private void ApplyWithOverrides(Binding binding, Shader shader, MaterialPropertyBlock light)
@@ -167,6 +183,9 @@ internal sealed class SolarMaterials
         foreach (var material in variants.Values)
             if (material) Object.Destroy(material);
         variants.Clear();
+        foreach (var caster in casters.Values)
+            if (caster) Object.Destroy(caster);
+        casters.Clear();
         replacements.Clear();
         bindings.Clear();
     }

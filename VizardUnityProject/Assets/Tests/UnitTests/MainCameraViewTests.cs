@@ -286,6 +286,36 @@ public class MainCameraViewTests : PlaybackTestFixture
         }
     }
 
+    [Test]
+    public void HeliocentricShadowDropdownChangesLimitWithoutChangingReflections()
+    {
+        int previous = PersistentUserSettings.SolarShadowLimit;
+        var reflections = PersistentUserSettings.ReflectionQuality;
+        try
+        {
+            var panel = Object.Instantiate(Resources.Load<GameObject>("Prefabs/GUIPanels/SettingsPanel"), root.transform)
+                .GetComponentInChildren<SettingsPanelMethods>(true);
+            panel.CreateReflectionControl();
+            var dropdown = System.Array.Find(panel.GetComponentsInChildren<TMPro.TMP_Dropdown>(true),
+                item => item.transform.parent.name == "Heliocentric Shadow Limit");
+            Assert.IsNotNull(dropdown);
+            Assert.AreEqual(10, PersistentUserSettings.DefaultSolarShadowLimit);
+            for (int index = 0; index < PersistentUserSettings.SolarShadowLimits.Length; index++)
+            {
+                dropdown.value = index;
+                Assert.AreEqual(PersistentUserSettings.SolarShadowLimits[index], PersistentUserSettings.SolarShadowLimit);
+                Assert.AreEqual(reflections, PersistentUserSettings.ReflectionQuality);
+            }
+            PersistentUserSettings.SolarShadowLimit = 4;
+            panel.RefreshReflectionControl();
+            Assert.AreEqual("4", dropdown.options[dropdown.value].text);
+        }
+        finally
+        {
+            PersistentUserSettings.SolarShadowLimit = previous;
+        }
+    }
+
     private double EnterPlanetView()
     {
         view.ApplyMainCameraTargetChange(spacecraft, true);

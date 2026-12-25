@@ -53,6 +53,7 @@ public class SettingsPanelMethods : MonoBehaviour
 	public TMP_InputField cameraAngularKeyboardRate;
 	public TMP_InputField cameraZoomKeyboardRate;
 	private TMP_Dropdown reflectionQuality;
+	private TMP_Dropdown solarShadowLimit;
 	
 	[Header ("Lines Tab GUI Components")]
 	//Orbit Lines
@@ -88,38 +89,55 @@ public class SettingsPanelMethods : MonoBehaviour
 	public Toggle syncBroadcastViewersWithCommandVizardToggle;
 	internal void CreateReflectionControl()
 	{
-		// Both the desktop and VR panels have the camera rate row and share this dropdown style.
+		reflectionQuality = CreateCameraDropdown("Spacecraft Reflections", 1);
+		foreach (var level in System.Enum.GetNames(typeof(SpacecraftReflectionQuality)))
+			reflectionQuality.options.Add(new TMP_Dropdown.OptionData(level));
+		reflectionQuality.onValueChanged.AddListener(value =>
+			PersistentUserSettings.ReflectionQuality = (SpacecraftReflectionQuality)value);
+
+		solarShadowLimit = CreateCameraDropdown("Heliocentric Shadow Limit", 2);
+		foreach (int limit in PersistentUserSettings.SolarShadowLimits)
+			solarShadowLimit.options.Add(new TMP_Dropdown.OptionData(limit == 0 ? "Off" : limit.ToString()));
+		solarShadowLimit.onValueChanged.AddListener(value =>
+			PersistentUserSettings.SolarShadowLimit = PersistentUserSettings.SolarShadowLimits[value]);
+		RefreshReflectionControl();
+	}
+
+	private TMP_Dropdown CreateCameraDropdown(string title, int row)
+	{
 		var rate = cameraAngularKeyboardRate.transform.parent.GetComponent<TextMeshProUGUI>();
-		var label = new GameObject("Spacecraft Reflections", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
+		var label = new GameObject(title, typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
 		label.gameObject.layer = rate.gameObject.layer;
 		label.rectTransform.SetParent(rate.transform.parent, false);
 		label.rectTransform.anchorMin = label.rectTransform.anchorMax = label.rectTransform.pivot = Vector2.up;
-		label.rectTransform.anchoredPosition = rate.rectTransform.anchoredPosition + Vector2.down * 30;
+		label.rectTransform.anchoredPosition = rate.rectTransform.anchoredPosition + Vector2.down * (30 * row);
 		label.rectTransform.sizeDelta = new Vector2(205, 24);
 		label.font = rate.font;
 		label.fontSize = rate.fontSize;
 		label.color = rate.color;
 		label.alignment = TextAlignmentOptions.MidlineLeft;
-		label.text = "Spacecraft Reflections";
+		label.text = title;
+		label.enableAutoSizing = true;
+		label.fontSizeMax = rate.fontSize;
+		label.fontSizeMin = 10;
 		label.raycastTarget = false;
 
 		var prefab = Resources.Load<TMP_Dropdown>("Prefabs/GUIGenerics/GenericDropdown");
-		reflectionQuality = Instantiate(prefab, label.transform, false);
-		var rect = (RectTransform)reflectionQuality.transform;
+		var dropdown = Instantiate(prefab, label.transform, false);
+		var rect = (RectTransform)dropdown.transform;
 		rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.up;
 		rect.anchoredPosition = new Vector2(205, 0);
 		rect.sizeDelta = new Vector2(145, 24);
-		reflectionQuality.ClearOptions();
-		foreach (var level in System.Enum.GetNames(typeof(SpacecraftReflectionQuality)))
-			reflectionQuality.options.Add(new TMP_Dropdown.OptionData(level));
-		reflectionQuality.onValueChanged.AddListener(value =>
-			PersistentUserSettings.ReflectionQuality = (SpacecraftReflectionQuality)value);
-		RefreshReflectionControl();
+		dropdown.ClearOptions();
+		return dropdown;
 	}
 
 	internal void RefreshReflectionControl()
 	{
 		if (!reflectionQuality) return;
+		solarShadowLimit.SetValueWithoutNotify(System.Array.IndexOf(
+			PersistentUserSettings.SolarShadowLimits, PersistentUserSettings.SolarShadowLimit));
+		solarShadowLimit.RefreshShownValue();
 		reflectionQuality.interactable = QualitySettings.realtimeReflectionProbes;
 		reflectionQuality.SetValueWithoutNotify(reflectionQuality.interactable
 			? (int)PersistentUserSettings.ReflectionQuality : (int)SpacecraftReflectionQuality.Off);

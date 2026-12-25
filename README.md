@@ -78,6 +78,15 @@ eclipses, even when the display enlarges spacecraft or planets. The main camera
 applies this lighting to opaque and cutout Standard, OBJ and glTF PBR surfaces.
 Unlit, blended and other custom shaders keep their native rendering.
 
+Choose **File > Settings > Main Camera > Heliocentric Shadow Limit** to set the
+maximum number of spacecraft with detailed self-shadows. The default is **10**.
+The tracked spacecraft gets a 1024 × 1024 map. Remaining slots go to the largest
+visible models, with 512 × 512 maps. **Off** keeps independent solar directions.
+Sprites, eclipsed vehicles and objects smaller than a pixel in radius do not use
+a shadow slot. Choose mesh display to see surface lighting. Attached effectors
+share their parent’s map. Separate spacecraft do not cast shadows on one another
+in this view. The spacecraft and planet views retain their existing scene shadows.
+
 Starting a live simulation
 ---------------------------------
 When launched with `-directComm` or `-opNavMode` (also `-opNav` or `-noDisplay`), Vizard keeps

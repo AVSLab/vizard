@@ -49,8 +49,14 @@ public class LoadScenarioFile : MonoBehaviour
         }
         else
         {
+#if UNITY_STANDALONE_OSX && !UNITY_EDITOR
+            if (!MacPlaybackFileDialog.TryOpen("Choose file", out string singleFile))
+                return;
+            filepathText.text = singleFile;
+#else
             filepathText.text =
                 FileBrowser.Instance.OpenSingleFile("Choose file", DataManager.LastDirectory, string.Empty, fileExtension);
+#endif
         }
 #else
         fileChooser.OpenFileBrowser(filepathText, "*."+fileExtension, true);

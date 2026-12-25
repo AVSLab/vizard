@@ -234,8 +234,13 @@ public class StartUpScreenManager : MonoBehaviour
     /// </summary>
     public void OpenSingleFileWithFileBrowser()
     {
+#if UNITY_STANDALONE_OSX && !UNITY_EDITOR
+        if (!MacPlaybackFileDialog.TryOpen("Choose playback file", out string singleFile))
+            return;
+#else
         string singleFile = FileBrowser.Instance.OpenSingleFile("Choose playback file", DataManager.LastDirectory,
             string.Empty, "bin");
+#endif
         filepathText.text = singleFile;
         DataManager.FilePath = singleFile;
     }

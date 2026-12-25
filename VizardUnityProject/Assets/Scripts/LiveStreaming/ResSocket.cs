@@ -65,10 +65,14 @@ public class ResSocket
         {
             AsyncIO.ForceDotNet.Force();
             Debug.Log($"Trying to connect to {address}");
-            server = new ResponseSocket("@" + address);
+            // Keep ownership if Bind fails so NetMQ cleanup can finish on retry or quit.
+            server = new ResponseSocket();
+            server.Bind(address);
         }
         catch
         {
+            server?.Dispose();
+            server = null;
             Debug.Log("Creation of ResponseSocket failed. Returning to Basilisk Startup Screen.");
             return false;
         }

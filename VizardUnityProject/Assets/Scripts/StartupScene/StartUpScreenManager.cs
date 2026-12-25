@@ -57,7 +57,7 @@ public class StartUpScreenManager : MonoBehaviour
 
     // Allow one normal two-second publisher interval plus scheduling jitter.
     private const double BroadcastSettingsTimeoutSeconds = 3.0; // [s]
-    private const double FirstFrameTimeoutSeconds = 10.0; // [s]
+    private const double GuiFirstFrameTimeoutSeconds = 10.0; // [s]
     private bool waitingForLiveData;
     private Save lastSave; // Vizard Configuration data from last use (used to set up Startup Screen GUI)
 
@@ -122,27 +122,26 @@ public class StartUpScreenManager : MonoBehaviour
             }
         }
 
-        for (int i = 0; i < args.Length; i++)
-        {
-            if (args[i] == "-opNavMode" || args[i] == "-opNav" || args[i] == "-noDisplay")
-            {
-                string socketAddress = args[i + 1];
-                socketAddressInput.text = socketAddress;
-                DataManager.SocketAddress = socketAddress;
-                Debug.Log("Connecting to socketAddress: " + DataManager.SocketAddress);
-                SetDataManagerSettingsAndUpdateToggles(true, false, true);
-                StartVisualizationButtonClicked();
-                return;
-            }
+        ConfigureStartupScreen(args);
+    }
 
-            if (args[i] == "-directComm")
+    internal void ConfigureStartupScreen(string[] args)
+    {
+        // A failed command-line launch leaves this screen available for a manual retry.
+        socketAddressInput.onValueChanged.AddListener(SocketAddressFieldChange);
+        selectFileButton.onClick.AddListener(SelectFileButtonClicked);
+
+        for (int i = 0; i + 1 < args.Length; i++)
+        {
+            bool noDisplay = args[i] == "-opNavMode" || args[i] == "-opNav" || args[i] == "-noDisplay";
+            if (noDisplay || args[i] == "-directComm")
             {
                 string socketAddress = args[i + 1];
-                socketAddressInput.text = socketAddress;
+                socketAddressInput.SetTextWithoutNotify(socketAddress);
                 DataManager.SocketAddress = socketAddress;
                 Debug.Log("Connecting to SocketAddress: " + DataManager.SocketAddress);
-                SetDataManagerSettingsAndUpdateToggles(true, false, false);
-                StartVisualizationButtonClicked();
+                SetDataManagerSettingsAndUpdateToggles(true, false, noDisplay);
+                StartVisualization(waitIndefinitely: true);
                 return;
             }
 
@@ -152,7 +151,7 @@ public class StartUpScreenManager : MonoBehaviour
                 filepathText.text = filepathArg;
                 SetDataManagerSettingsAndUpdateToggles(false, false, false);
                 DataManager.FilePath = filepathArg;
-                StartVisualizationButtonClicked();
+                StartVisualization(waitIndefinitely: false);
                 return;
             }
         }
@@ -160,9 +159,6 @@ public class StartUpScreenManager : MonoBehaviour
         lastSave = DataManager.LoadUserData();
         SetLastCommMethod();
         LiveConnectionTogglesInteractable(false);
-
-        socketAddressInput.onValueChanged.AddListener(SocketAddressFieldChange);
-        selectFileButton.onClick.AddListener(SelectFileButtonClicked);
     }
 #if VIZARD_OPENXR
 ///<summary>
@@ -305,7 +301,9 @@ public class StartUpScreenManager : MonoBehaviour
     /// <summary>
     /// Configure DirectCommController and DataManager for user settings and trigger transition to VizardMainScene
     /// </summary>
-    public void StartVisualizationButtonClicked()
+    public void StartVisualizationButtonClicked() => StartVisualization(waitIndefinitely: false);
+
+    private void StartVisualization(bool waitIndefinitely)
     {
         if (waitingForLiveData)
         {
@@ -326,7 +324,7 @@ public class StartUpScreenManager : MonoBehaviour
                 return;
             }
 
-            RunStartupCoroutine(WaitForLiveData());
+            RunStartupCoroutine(WaitForLiveData(waitIndefinitely));
             return;
         }
 
@@ -362,7 +360,7 @@ public class StartUpScreenManager : MonoBehaviour
         LiveConnectionTogglesInteractable(!waiting);
     }
 
-    private IEnumerator WaitForLiveData()
+    private IEnumerator WaitForLiveData(bool waitIndefinitely)
     {
         SetWaitingForLiveData(true);
         double startTime = RealtimeSeconds;
@@ -371,7 +369,8 @@ public class StartUpScreenManager : MonoBehaviour
         Debug.Log("Waiting for messages to load.");
         while (MessageList.TimestepsTotal < 1)
         {
-            if (RealtimeSeconds - startTime >= FirstFrameTimeoutSeconds)
+            // A command-line listener can start long before the simulation. Keep the same socket open.
+            if (!waitIndefinitely && RealtimeSeconds - startTime >= GuiFirstFrameTimeoutSeconds)
             {
                 Debug.Log("Timed out waiting for messages to load.");
                 errorText.color = Color.red;

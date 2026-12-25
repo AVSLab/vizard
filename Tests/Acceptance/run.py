@@ -107,6 +107,8 @@ def check_release(args, report, message_type):
     report.check("Scheduled", "Earth at 85.4 s", images.scheduled_capture, args.app,
                  args.suite, args.output / "scheduled", message_type)
     if args.opnav:
+        report.check("Live", "DirectComm occupied port", live.occupied_port, args.app,
+                     args.output / "occupied-port")
         report.check("Live", "DirectComm recovery", live.reconnect, args.app,
                      args.output / "reconnect", message_type)
         for mode in ("-noDisplay", "-directComm"):

@@ -87,9 +87,34 @@ def target_column(rgb):
     return float(columns.mean())
 
 
+def occupied_port(app, folder):
+    """A failed bind must return to the startup screen and allow a clean shutdown."""
+    expected = "Creation of ResponseSocket failed. Returning to Basilisk Startup Screen."
+    with socket.socket() as owner:
+        owner.bind(("127.0.0.1", 0))
+        owner.listen()
+        address = f"tcp://127.0.0.1:{owner.getsockname()[1]}"
+        with player.launch(app, folder, extra=("-directComm", address)) as (child, log, _):
+            deadline = time.monotonic() + 30  # [s]
+            while expected not in player.read_log(log):
+                if child.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError(f"Missing occupied-port diagnostic. See {log}")
+                time.sleep(0.1)  # [s]
+            if child.poll() is not None:
+                raise RuntimeError("Player exited after a failed bind")
+
+    # player.launch requests shutdown and kills the player if it hangs in NetMQ cleanup.
+    if child.returncode != 0:
+        raise RuntimeError(f"Player failed to shut down after a failed bind (exit {child.returncode})")
+    warnings = player.diagnostics(player.read_log(log))
+    if warnings != [expected]:
+        raise ValueError(f"Unexpected diagnostics: {warnings[:3]}")
+    return "Rejected occupied port and exited cleanly"
+
+
 def reconnect(app, folder, message_type):
     with session(app, folder, "-directComm") as request:
-        time.sleep(3)  # s, longer than the old half-second startup timeout
+        time.sleep(12)  # [s] Send the first SIM_UPDATE after the GUI's ten-second deadline.
         first = scene(message_type, -5)
         update(request, first, 1)
         first.ClearField("settings")

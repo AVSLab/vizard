@@ -23,7 +23,7 @@ py="../basilisk/.venv/bin/python"
     --suite "$originals" --output "$results/negative" --negative
 ```
 
-With the 34 listed recordings and an existing profile, expect 116 release checks
+With the 34 listed recordings and an existing profile, expect 117 release checks
 in `release/Summary.md` and seven separate regression checks in `negative/Summary.md`.
 Use the same candidate for both runs. If needed, pass `--app` to both invocations
 of `run.py` and `--basilisk` to all three commands.
@@ -195,7 +195,10 @@ local paths and scenario data.
   output for a nonflat reference and a color mismatch worse than an all-black
   image. Inspect outliers on the same GPU with matching assets before accepting
   any reference changes.
-- **DirectComm recovery.** Wait three seconds after the initial handshake.
+- **Occupied DirectComm port.** Reserve a private loopback port and start Vizard on it.
+  Check that Vizard reports the bind failure and can quit without a forced shutdown.
+- **DirectComm recovery.** Wait twelve seconds after the initial handshake to verify
+  that the command-line listener stays open past the GUI's ten-second deadline.
   Submit a two-spacecraft scene, then an incompatible one-spacecraft setup.
   Check the mismatch reason and blocked input, image and sparse update requests.
   Send a valid restart on the same connection and verify input resumes and the

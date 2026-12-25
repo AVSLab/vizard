@@ -74,7 +74,7 @@ public class LiveSimulationStartupTests : PlaybackTestFixture
 
     private StartupScreen screen;
     private (bool live, bool receiveOnly, bool noDisplay, bool mostRecent) previousStream;
-    private (string file, string directory) previousPaths;
+    private (string file, string directory, string socketAddress) previousPaths;
     private (GameObject log, string text) previousConsole;
     private float previousTimeScale;
 
@@ -83,7 +83,7 @@ public class LiveSimulationStartupTests : PlaybackTestFixture
     {
         previousStream = (DataManager.IsLiveSim, DataManager.SocketIsReceiveOnly,
             DataManager.InNoDisplayMode, DataManager.DisplayMostRecentMessage);
-        previousPaths = (DataManager.FilePath, DataManager.LastDirectory);
+        previousPaths = (DataManager.FilePath, DataManager.LastDirectory, DataManager.SocketAddress);
         previousConsole = (VizardGUISettings.ConsoleLog, VizardGUISettings.ConsoleMsgText);
         previousTimeScale = Time.timeScale;
         VizardGUISettings.ConsoleLog = null;
@@ -126,6 +126,7 @@ public class LiveSimulationStartupTests : PlaybackTestFixture
         // Setting FilePath also changes LastDirectory.
         DataManager.FilePath = previousPaths.file;
         DataManager.LastDirectory = previousPaths.directory;
+        DataManager.SocketAddress = previousPaths.socketAddress;
         (VizardGUISettings.ConsoleLog, VizardGUISettings.ConsoleMsgText) = previousConsole;
     }
 
@@ -170,10 +171,62 @@ public class LiveSimulationStartupTests : PlaybackTestFixture
         Assert.AreEqual(1, screen.Loads);
     }
 
+    [TestCase("-opNavMode", true)]
+    [TestCase("-opNav", true)]
+    [TestCase("-noDisplay", true)]
+    [TestCase("-directComm", false)]
+    public void CommandLineKeepsOneListenerUntilTheFirstFrame(string mode, bool noDisplay)
+    {
+        const string address = "tcp://127.0.0.1:5556";
+        screen.ConfigureStartupScreen(new[] { "Vizard", "-batchmode", mode, address });
+        Assert.AreEqual(address, DataManager.SocketAddress);
+        Assert.AreEqual(noDisplay, DataManager.InNoDisplayMode);
+        Assert.IsFalse(DataManager.SocketIsReceiveOnly);
+
+        screen.Advance(10); // [s] GUI deadline.
+        Assert.Zero(screen.Stops);
+        screen.StartVisualizationButtonClicked(); // Repeated clicks cannot replace the listener.
+        screen.Advance(86400); // [s] A day without a simulation.
+        Assert.AreEqual(1, screen.Starts);
+        Assert.Zero(screen.Stops);
+        Assert.Zero(screen.Loads);
+        CheckControls(false);
+
+        MessageList.AddLiveMessage(new VizMessage());
+        screen.Advance(0);
+        Assert.AreEqual(1, screen.Loads);
+        Assert.Zero(screen.Stops);
+    }
+
     [Test]
-    public void TimeoutAtTenSecondsRestoresControlsAndAllowsRetryWhilePaused()
+    public void GuiRetryAfterCommandLineFailureUsesCorrectedAddressAndGuiDeadline()
+    {
+        screen.CanConnect = false;
+        screen.ConfigureStartupScreen(new[] { "-directComm", "bad-address" });
+        Assert.AreEqual(1, screen.Starts);
+        Assert.AreEqual(Color.red, screen.errorText.color);
+        CheckControls(true);
+
+        screen.socketAddressInput.text = "";
+        Assert.IsFalse(screen.rxTxToggle.interactable);
+        const string corrected = "tcp://127.0.0.1:5556";
+        screen.socketAddressInput.text = corrected;
+        CheckControls(true);
+        screen.CanConnect = true;
+        screen.StartVisualizationButtonClicked();
+        Assert.AreEqual(corrected, DataManager.SocketAddress);
+        screen.Advance(10); // [s]
+        Assert.AreEqual(2, screen.Starts);
+        Assert.AreEqual(1, screen.Stops);
+        CheckControls(true);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void GuiTimeoutAtTenSecondsRestoresControlsAndAllowsRetryWhilePaused(bool noDisplay)
     {
         Time.timeScale = 0;
+        screen.noDisplayToggle.isOn = noDisplay;
         screen.StartVisualizationButtonClicked();
         screen.Advance(9.999); // [s]
         Assert.Zero(screen.Stops);
@@ -247,12 +300,21 @@ public class LiveSimulationStartupTests : PlaybackTestFixture
         CheckControls(true);
     }
 
-    [Test]
-    public void RecordingLoadsImmediatelyWithoutOpeningASocket()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RecordingLoadsImmediatelyWithoutOpeningASocket(bool commandLine)
     {
         screen.socketAddressInput.text = "";
-        screen.filepathText.text = Path.Combine(Application.dataPath, "Tests", "TestMessageFiles", BufferRecording);
-        screen.StartVisualizationButtonClicked();
+        string path = Path.Combine(Application.dataPath, "Tests", "TestMessageFiles", BufferRecording);
+        if (commandLine)
+        {
+            screen.ConfigureStartupScreen(new[] { "-loadFile", path });
+        }
+        else
+        {
+            screen.filepathText.text = path;
+            screen.StartVisualizationButtonClicked();
+        }
         Assert.AreEqual(595, MessageList.TimestepsTotal);
         Assert.Zero(screen.Starts);
         Assert.AreEqual(1, screen.Loads);

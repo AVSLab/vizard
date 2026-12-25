@@ -44,6 +44,13 @@ Cloning Vizard
 9. **Test local installation.** Press the Play button at the top center of the Unity Editor and in the Game screen, use the "Select" button to navigate to a Basilisk scenario .bin file to confirm successful installation.
 10. **Optional: Install C# IDE.** A C# IDE is recommended for script editing. Both Visual Studio and JetBrains Rider have optional packages to support Unity Development. 
 
+Starting a live simulation
+---------------------------------
+When launched with `-directComm` or `-opNavMode` (also `-opNav` or `-noDisplay`), Vizard keeps
+the socket open until the first simulation frame arrives or you quit. You can start Vizard
+before Basilisk. A connection started from the GUI waits ten seconds for the first frame,
+including when **No Display** is selected. If it times out, you can retry from the startup screen.
+
 Reusing a live scene
 ---------------------------------
 You can keep Vizard open between Basilisk runs with the same scene. Keep the spacecraft and celestial
@@ -75,7 +82,7 @@ test or suite. No scene setup or running Basilisk process is needed.
 - `TestTruePathTrajectory` covers all five trajectory modes, including the Hill, velocity, and inertial frames.
 - `OsculatingOrbitLineTests` checks projected curvature, spacing, and the past and future arcs across views and open orbits.
 - `GroundTrackOsculatingTests` checks live startup and ground tracks on rotating and stationary bodies.
-- `LiveSimulationStartupTests` checks the first-frame timeout, retries, broadcast settings, and file playback.
+- `LiveSimulationStartupTests` checks delayed command-line startup, GUI timeouts and retries, broadcast settings, and file playback.
 - `LiveSceneCompatibilityTests` checks live scene reuse, rejected updates, console warnings and broadcast recovery.
 - `LiveSocketTests` checks idle waits, delivery after a timeout, reply retries and DirectComm shutdown.
 - `SubSocketTests` checks for duplicate subscriptions and messages using a NetMQ publisher on a random localhost TCP port.

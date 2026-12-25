@@ -12,6 +12,9 @@ Shader "Vizard/Heliocentric Sunlight"
         _BumpMap ("Normal", 2D) = "bump" {}
         _BumpScale ("Normal scale", Float) = 1
         _Surface ("Surface", 2D) = "white" {}
+        _OcclusionMap ("Occlusion", 2D) = "white" {}
+        _OcclusionStrength ("Occlusion strength", Range(0,1)) = 1
+        _OcclusionUV ("Rotation xy, UV set, glTF", Vector) = (0,0,0,0)
         _Metallic ("Metallic", Float) = 0
         _Gloss ("Smoothness or roughness factor", Float) = 0
         _SpecColor ("Specular", Color) = (0,0,0,1)
@@ -53,12 +56,16 @@ Shader "Vizard/Heliocentric Sunlight"
             #pragma vertex Vertex
             #pragma fragment Shade
             #pragma multi_compile_instancing
+            #pragma multi_compile_local _ VIZ_PACKED_OCCLUSION VIZ_OCCLUSION
             #include "UnityPBSLighting.cginc"
             sampler2D _Surface, _BumpMap, _EmissionMap, _VehicleDepth;
             half _Workflow, _Metallic, _Gloss, _BumpScale;
             half3 _EmissionColor;
             float4 _VehicleSun;
             half _VehicleAmbient;
+            sampler2D _OcclusionMap;
+            float4 _OcclusionMap_ST, _OcclusionUV;
+            half _OcclusionStrength;
 
             struct Fragment
             {
@@ -67,6 +74,9 @@ Shader "Vizard/Heliocentric Sunlight"
                 half3 normal : TEXCOORD1;
                 half4 tangent : TEXCOORD2;
                 float2 uv : TEXCOORD3;
+                #if defined(VIZ_OCCLUSION)
+                    float2 occlusionUV : TEXCOORD4;
+                #endif
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -81,6 +91,11 @@ Shader "Vizard/Heliocentric Sunlight"
                 output.tangent = half4(UnityObjectToWorldDir(input.tangent.xyz),
                     input.tangent.w * unity_WorldTransformParams.w);
                 output.uv = TRANSFORM_TEX(input.texcoord, _MainTex);
+                #if defined(VIZ_OCCLUSION)
+                    float2 uv = lerp(input.texcoord.xy, input.texcoord1.xy, _OcclusionUV.z);
+                    float2 mapped = TRANSFORM_TEX(uv, _OcclusionMap) + uv.yx * _OcclusionUV.yx;
+                    output.occlusionUV = lerp(output.uv, mapped, _OcclusionUV.w);
+                #endif
                 return output;
             }
 
@@ -138,8 +153,15 @@ Shader "Vizard/Heliocentric Sunlight"
                 UnityIndirect fill;
                 // The solar system camera has no local reflection probe. Use the
                 // viewer's ambient setting for diffuse and metallic surfaces alike.
-                fill.diffuse = _VehicleAmbient;
-                fill.specular = _VehicleAmbient;
+                half ambient = _VehicleAmbient;
+                #if defined(VIZ_PACKED_OCCLUSION)
+                    ambient *= lerp(1.0h, surface.g, _OcclusionStrength);
+                #elif defined(VIZ_OCCLUSION)
+                    half2 rg = tex2D(_OcclusionMap, input.occlusionUV).rg;
+                    ambient *= lerp(1.0h, lerp(rg.g, rg.r, _OcclusionUV.w), _OcclusionStrength);
+                #endif
+                fill.diffuse = ambient;
+                fill.specular = ambient;
                 half4 color = UNITY_BRDF_PBS(diffuse, specular, reflectivity, gloss, n, view, sun, fill);
                 color.rgb += _EmissionColor * tex2D(_EmissionMap, input.uv).rgb;
                 return color;

@@ -9,6 +9,7 @@ using Cameras = MainCameraUtilities;
 /// <summary>Approximate diffuse sunlight returned by nearby bodies with one spacecraft-only light.</summary>
 internal sealed class Planetshine
 {
+    private static readonly int FillDirection = Shader.PropertyToID("_VizardPlanetshine");
     private Light fill;
 
     // Artistic full-phase tints and strengths relative to the directional Sun.
@@ -37,7 +38,11 @@ internal sealed class Planetshine
 
     internal void EndView()
     {
-        if (fill) fill.enabled = false;
+        if (fill && fill.enabled)
+        {
+            fill.enabled = false;
+            Shader.SetGlobalVector(FillDirection, Vector4.zero);
+        }
     }
 
     // Local shadows and reflected light must use the same source even when
@@ -109,6 +114,9 @@ internal sealed class Planetshine
         tint.a = 1f;
         fill.color = tint;
         fill.intensity = sun.intensity * strength * multiplier;
+        var directionToBody = -fill.transform.forward;
+        Shader.SetGlobalVector(FillDirection,
+            new Vector4(directionToBody.x, directionToBody.y, directionToBody.z, 1));
         fill.enabled = true;
     }
 }

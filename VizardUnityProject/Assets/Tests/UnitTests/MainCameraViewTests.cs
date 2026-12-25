@@ -274,8 +274,12 @@ public class MainCameraViewTests : PlaybackTestFixture
                     Assert.AreEqual(1.6f * .16f * .25f * multiplier, fill.intensity, 1e-6f);
                     Assert.AreEqual(LayerMask.GetMask("Spacecraft"), fill.cullingMask);
                     Assert.Greater(Vector3.Dot(Vector3.back, fill.transform.forward), .999f);
+                    var fillDirection = Shader.GetGlobalVector("_VizardPlanetshine");
+                    Assert.AreEqual(1, fillDirection.w);
+                    Assert.Greater(Vector3.Dot((Vector3)fillDirection, -fill.transform.forward), .999f);
                 }
                 glow.EndView();
+                Assert.AreEqual(Vector4.zero, Shader.GetGlobalVector("_VizardPlanetshine"));
                 if (child) Assert.IsFalse(child.GetComponent<Light>().enabled);
                 Assert.AreEqual(1.6f, light.intensity);
             }

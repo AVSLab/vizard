@@ -476,6 +476,7 @@ public sealed partial class AcceptanceProbe : MonoBehaviour
                       x.spacecraftModel.GetComponentsInChildren<MeshFilter>(true).Any(m =>
                           m.sharedMesh && m.sharedMesh.triangles.Length == 8 * 3)), "20 triangular panel meshes");
                 yield return Seek(2118);
+                ImportedMaterials();
                 break;
             case "wheelDisplays":
                 WheelDisplays();

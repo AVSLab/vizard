@@ -100,7 +100,11 @@ namespace Dummiesman
                 case ".jpg":
                 case ".jpeg":
                     returnTex = new Texture2D(1, 1);
-                    returnTex.LoadImage(textureBytes);
+                    if (!returnTex.LoadImage(textureBytes))
+                    {
+                        UnityEngine.Object.Destroy(returnTex);
+                        return null;
+                    }
                     break;
                 case ".dds":
                     returnTex = DDSLoader.Load(textureBytes);
@@ -147,7 +151,9 @@ namespace Dummiesman
             
             if (returnTex != null)
             {
-                returnTex = ImageLoaderHelper.VerifyFormat(returnTex);
+                var decoded = returnTex;
+                returnTex = ImageLoaderHelper.VerifyFormat(decoded);
+                if (decoded != returnTex) UnityEngine.Object.Destroy(decoded);
                 returnTex.name = Path.GetFileNameWithoutExtension(fn);
             }                                           
 

@@ -110,7 +110,7 @@ internal sealed class SolarMaterials
         bool decal = name == "Custom/SpriteShadow";
         bool gltf = name == "glTF/PbrMetallicRoughness" || name == "glTF/PbrSpecularGlossiness";
         bool specular = name == "Standard (Specular setup)" || name == "glTF/PbrSpecularGlossiness";
-        if (!gltf && !decal && !specular && name != "Standard") return null;
+        if (!gltf && !decal && !specular && name != "Standard" && name != "Vizard/BSKSat Thermal") return null;
 
         var variant = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
         string albedo = gltf ? "baseColorTexture" : "_MainTex";
@@ -130,6 +130,7 @@ internal sealed class SolarMaterials
             : (specular ? "_SpecGlossMap" : "_MetallicGlossMap");
         var map = source.GetTexture(surface);
         variant.SetTexture("_Surface", map);
+        SetOcclusion(source, variant, gltf, map);
         variant.SetTexture("_BumpMap", source.GetTexture(gltf ? "normalTexture" : "_BumpMap"));
         variant.SetFloat("_BumpScale", source.GetFloat(gltf ? "normalTexture_scale" : "_BumpScale"));
         variant.SetTexture("_EmissionMap", source.GetTexture(gltf ? "emissiveTexture" : "_EmissionMap"));
@@ -149,6 +150,35 @@ internal sealed class SolarMaterials
         variant.SetFloat("_Gloss", gltf ? source.GetFloat(specular ? "glossinessFactor" : "roughnessFactor")
             : source.GetFloat(map ? "_GlossMapScale" : "_Glossiness"));
         return variant;
+    }
+
+    private static void SetOcclusion(Material source, Material variant, bool gltf, Texture surface)
+    {
+        var texture = source.GetTexture(gltf ? "occlusionTexture" : "_OcclusionMap");
+        if (!texture) return;
+        float strength = source.GetFloat(gltf ? "occlusionTexture_strength" : "_OcclusionStrength");
+        if (strength <= 0) return;
+        variant.SetFloat("_OcclusionStrength", strength);
+
+        // Standard uses the green channel and shares the albedo UVs. The
+        // bskSat blanket already samples this map for metal and smoothness.
+        if (!gltf && texture == surface)
+        {
+            variant.EnableKeyword("VIZ_PACKED_OCCLUSION");
+            return;
+        }
+
+        variant.EnableKeyword("VIZ_OCCLUSION");
+        variant.SetTexture("_OcclusionMap", texture);
+        if (!gltf) return;
+
+        // glTFast stores the off-diagonal terms separately from scale and offset.
+        const string map = "occlusionTexture";
+        variant.SetTextureScale("_OcclusionMap", source.GetTextureScale(map));
+        variant.SetTextureOffset("_OcclusionMap", source.GetTextureOffset(map));
+        var rotation = source.GetVector("occlusionTexture_Rotation");
+        variant.SetVector("_OcclusionUV", new Vector4(rotation.x, rotation.y,
+            source.GetFloat("occlusionTexture_texCoord"), 1));
     }
 
     internal void Restore()

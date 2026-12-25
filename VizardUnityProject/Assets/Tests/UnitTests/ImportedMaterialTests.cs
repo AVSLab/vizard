@@ -1,0 +1,345 @@
+// Copyright (c) 2026 Autonomous Vehicle Systems Lab, University of Colorado at Boulder
+// SPDX-License-Identifier: ISC
+
+#if UNITY_INCLUDE_TESTS
+using System.Collections.Generic;
+using System.IO;
+using Dummiesman;
+using NUnit.Framework;
+using UnityEngine;
+using VizProtobufferMessage;
+
+/// <summary>Runtime OBJ materials and the lighting properties preserved across camera modes.</summary>
+public class ImportedMaterialTests
+{
+    private string folder;
+    private bool previousWorkflow;
+    private readonly HashSet<Object> allocated = new HashSet<Object>();
+
+    private T Track<T>(T item) where T : Object
+    {
+        allocated.Add(item);
+        return item;
+    }
+
+    [SetUp]
+    public void SetUp()
+    {
+        previousWorkflow = VizardGUISettings.UseDefaultSpecularShader;
+        VizardGUISettings.UseDefaultSpecularShader = true;
+        folder = Directory.CreateDirectory(Path.Combine(Application.temporaryCachePath,
+            Path.GetRandomFileName())).FullName;
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        foreach (var item in allocated)
+            if (item) Object.DestroyImmediate(item);
+        allocated.Clear();
+        Directory.Delete(folder, true);
+        VizardGUISettings.UseDefaultSpecularShader = previousWorkflow;
+    }
+
+    private Texture2D Image(string name, params Color[] pixels)
+    {
+        var texture = Track(new Texture2D(pixels.Length, 1, TextureFormat.RGBA32, false, true));
+        texture.SetPixels(pixels);
+        texture.Apply();
+        File.WriteAllBytes(Path.Combine(folder, name), texture.EncodeToPNG());
+        return texture;
+    }
+
+    private Material Load(string text)
+    {
+        string path = Path.Combine(folder, "finishes.mtl");
+        File.WriteAllText(path, "newmtl bus\n" + text);
+        var material = Track(new MTLLoader().Load(path)["bus"]);
+        foreach (var slot in material.GetTexturePropertyNames())
+            if (material.GetTexture(slot) is Texture2D texture) Track(texture);
+        return material;
+    }
+
+    [Test]
+    public void ObjUsesTheNamedMaterialFromItsAdjacentLibrary()
+    {
+        string path = Path.Combine(folder, "panel.obj");
+        File.WriteAllText(Path.Combine(folder, "panel.mtl"),
+            "newmtl Aluminum\nKd 0.75 0.78 0.80\nPm 0.85\nPr 0.32\n");
+        File.WriteAllText(path, "mtllib panel.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl Aluminum\nf 1 2 3\n");
+        var obj = Track(new OBJLoader().Load(path));
+        Track(obj.GetComponentInChildren<MeshFilter>().sharedMesh);
+        var mat = Track(obj.GetComponentInChildren<MeshRenderer>().sharedMaterial);
+        Assert.AreEqual("Aluminum", mat.name);
+        Assert.AreEqual(.75f, mat.color.r, .001f);
+        Assert.AreEqual(.85f, mat.GetFloat("_Metallic"), .001f);
+        Assert.AreEqual(.68f, mat.GetFloat("_Glossiness"), .001f);
+    }
+
+    [Test]
+    public void LegacyPhongValuesAndSelectedWorkflowSurviveImport()
+    {
+        const string legacy = "Kd .2 .3 .5\nKa .4 .6 .8\nKs .7 .4 .2\nNs 350\nTr .25";
+        var specular = Load(legacy);
+        Assert.AreEqual("Standard (Specular setup)", specular.shader.name);
+        Assert.AreEqual(.7f, specular.GetColor("_SpecColor").r, .001f);
+        Assert.AreEqual(.35f, specular.GetFloat("_Glossiness"), .001f);
+        Assert.AreEqual(.03f, specular.GetColor("_EmissionColor").g, .001f);
+        Assert.AreEqual(.75f, specular.color.a, .001f);
+        VizardGUISettings.UseDefaultSpecularShader = false;
+        Assert.AreEqual("Standard", Load(legacy).shader.name);
+    }
+
+    [Test]
+    public void LegacyAmbientMapRequiresAnAmbientColorAndStaysSeparateFromOcclusion()
+    {
+        Image("panel.png", Color.gray);
+        var plain = Load("map_Ka panel.png");
+        Assert.IsNotNull(plain.GetTexture("_EmissionMap"));
+        Assert.IsFalse(plain.IsKeywordEnabled("_EMISSION"));
+        Assert.IsNull(plain.GetTexture("_OcclusionMap"));
+        var tinted = Load("map_Ka panel.png\nKa .2 .6 1");
+        Assert.AreEqual(.03f, tinted.GetColor("_EmissionColor").g, .001f);
+        Assert.IsFalse(MTLLoader.HasAuthoredEmission(tinted));
+    }
+
+    [Test]
+    public void TexturePathsAreResolvedRelativeToTheLibrary()
+    {
+        Directory.CreateDirectory(Path.Combine(folder, "finishes_Textures"));
+        Image("finishes_Textures/silver.png", Color.red);
+        var fallback = Load("map_Kd silver.png");
+        Assert.AreEqual(Color.red, ((Texture2D)fallback.mainTexture).GetPixel(0, 0));
+        Image("silver.png", Color.blue);
+        var adjacent = Load("map_Kd silver.png  # prefer the file beside the library");
+        Assert.AreEqual(Color.blue, ((Texture2D)adjacent.mainTexture).GetPixel(0, 0));
+    }
+
+    [Test]
+    public void SpecularTintAndShininessUseSeparateMapChannels()
+    {
+        Image("polished metal.png", new Color(.8f, .5f, .2f));
+        Image("gloss.png", Color.black, Color.white);
+        var mat = Load("map_Ks polished metal.png\nmap_Ns gloss.png\nNs 750\nKs .5 .6 .8");
+        var map = (Texture2D)mat.GetTexture("_SpecGlossMap");
+        Assert.IsTrue(mat.IsKeywordEnabled("_SPECGLOSSMAP"));
+        Assert.AreEqual(2, map.width);
+        Assert.AreEqual(.4f, map.GetPixel(1, 0).r, .01f);
+        Assert.AreEqual(.3f, map.GetPixel(1, 0).g, .01f);
+        Assert.AreEqual(0, map.GetPixel(0, 0).a);
+        Assert.AreEqual(.75f, map.GetPixel(1, 0).a, .01f);
+        Assert.AreEqual(1, mat.GetFloat("_GlossMapScale"));
+    }
+
+    [Test]
+    public void MetalAndRoughnessOverrideLegacyFieldsInEitherOrder()
+    {
+        Image("metal.png", Color.white, Color.black);
+        Image("rough.png", Color.green, Color.black);
+        const string maps = "map_Pm metal.png\nmap_Pr -imfchan g rough.png\n";
+        const string values = "Ks 1 0 0\nNs 75\nPm .8\nPr .6\n";
+        foreach (string input in new[] { maps + values, values + maps })
+        {
+            var mat = Load(input);
+            Assert.AreEqual("Standard", mat.shader.name);
+            Assert.IsTrue(mat.IsKeywordEnabled("_METALLICGLOSSMAP"));
+            var map = (Texture2D)mat.GetTexture("_MetallicGlossMap");
+            Assert.IsFalse(map.isDataSRGB);
+            Assert.AreEqual(.8f, map.GetPixel(0, 0).r, .01f);
+            Assert.AreEqual(.4f, map.GetPixel(0, 0).a, .01f);
+            Assert.AreEqual(0, map.GetPixel(1, 0).r);
+            Assert.AreEqual(1, map.GetPixel(1, 0).a);
+        }
+        var simple = Load("Pm .8\nPr .3");
+        Assert.AreEqual(.8f, simple.GetFloat("_Metallic"), .001f);
+        Assert.AreEqual(.7f, simple.GetFloat("_Glossiness"), .001f);
+    }
+
+    [Test]
+    public void OpacityMultipliesExistingAlphaAndPreservesDissolve()
+    {
+        Image("glass.png", new Color(.3f, .6f, 1, .5f));
+        Image("mask.png", Color.gray, Color.white);
+        var mat = Load("map_d mask.png\nd .8\nmap_Kd glass.png");
+        Assert.AreEqual(.8f, mat.color.a, .001f);
+        var map = (Texture2D)mat.mainTexture;
+        Assert.AreEqual(.25f, map.GetPixel(0, 0).a, .01f);
+        Assert.AreEqual(.5f, map.GetPixel(1, 0).a, .01f);
+        Assert.AreEqual(.6f, map.GetPixel(1, 0).g, .01f);
+        Assert.IsTrue(mat.IsKeywordEnabled("_ALPHABLEND_ON"));
+        Assert.IsNull(SolarMaterials.CreateVariant(mat, SolarShader));
+    }
+
+    [Test]
+    public void ObjNormalAndOcclusionMapsHaveIndependentLinearChannels()
+    {
+        Image("ao.png", new Color(.25f, 1, 1));
+        Image("panel.png", new Color(.5f, .5f, 1));
+        var mat = Load("map_AO ao.png\nbump -bm .4 panel.png");
+        var normal = (Texture2D)mat.GetTexture("_BumpMap");
+        Assert.IsFalse(normal.isDataSRGB);
+        Assert.AreEqual(.4f, mat.GetFloat("_BumpScale"), .001f);
+        var center = normal.GetPixel(0, 0);
+        Assert.AreEqual(.5f, center.r * center.a, .01f, "Unity decodes X from red times alpha");
+        Assert.AreEqual(.5f, center.g, .01f);
+        var ao = (Texture2D)mat.GetTexture("_OcclusionMap");
+        Assert.IsFalse(ao.isDataSRGB);
+        Assert.AreEqual(.25f, ao.GetPixel(0, 0).g, .01f);
+        var variant = Track(SolarMaterials.CreateVariant(mat, SolarShader));
+        Assert.AreSame(ao, variant.GetTexture("_OcclusionMap"));
+        Assert.IsTrue(variant.IsKeywordEnabled("VIZ_OCCLUSION"));
+    }
+
+    [Test]
+    public void MapOptionsHandlePathsWithSpacesAndIndependentOffsets()
+    {
+        Image("two cells.png", Color.red, Color.green);
+        var single = Load("map_Kd -s 2 3 -o -.25 .5 0 -clamp on two cells.png");
+        Assert.AreEqual(new Vector2(2, 3), single.mainTextureScale);
+        Assert.AreEqual(new Vector2(-.25f, .5f), single.mainTextureOffset);
+        Assert.AreEqual(TextureWrapMode.Clamp, single.mainTexture.wrapMode);
+        var independent = Load("map_Kd two cells.png\nmap_d -o .5 0 two cells.png");
+        var pixels = ((Texture2D)independent.mainTexture).GetPixels();
+        Assert.AreEqual(1, pixels[0].r);
+        Assert.AreEqual(0, pixels[0].a, .01f);
+        Assert.AreEqual(1, pixels[1].g);
+        Assert.AreEqual(1, pixels[1].a, .01f);
+    }
+
+    [TestCase(0f)]
+    [TestCase(.2f)]
+    public void ObjEmitterSurvivesSpacecraftBrightnessAndViewChanges(float brightness)
+    {
+        Image("lamp.png", Color.white);
+        var material = Load("map_Ke lamp.png\nKe .6 .1 0\nKa .1 .1 .1");
+        var go = Track(new GameObject("Emitter"));
+        var craft = go.AddComponent<SpacecraftController>();
+        craft.enabled = false;
+        craft.spacecraftModel = go;
+        var renderer = go.AddComponent<MeshRenderer>();
+        renderer.sharedMaterial = material;
+        var old = PersistentUserSettings.persistentSettingsFromLastSave;
+        try
+        {
+            PersistentUserSettings.persistentSettingsFromLastSave =
+                new VizMessage.Types.VizSettingsPb { SpacecraftShadowBrightness = brightness };
+            craft.ApplyCurrentEmissionSetting();
+            var instance = Track(renderer.sharedMaterial);
+            Assert.IsTrue(instance.IsKeywordEnabled("_EMISSION"));
+            Assert.AreEqual(.6f, instance.GetColor("_EmissionColor").r, .001f);
+            Assert.AreSame(material.GetTexture("_EmissionMap"), instance.GetTexture("_EmissionMap"));
+            var variant = Track(SolarMaterials.CreateVariant(instance, SolarShader));
+            Assert.AreSame(material.GetTexture("_EmissionMap"), variant.GetTexture("_EmissionMap"));
+        }
+        finally
+        {
+            PersistentUserSettings.persistentSettingsFromLastSave = old;
+        }
+    }
+
+    private static Shader SolarShader => Resources.Load<Shader>("Materials/Spacecraft/HeliocentricSunlight");
+
+    [Test]
+    public void BskSatReusesTheMetallicTextureForIndirectLight()
+    {
+        var prefab = Resources.Load<GameObject>("Models/BSKSAT_model");
+        var body = prefab.GetComponent<MeshRenderer>().sharedMaterial;
+        Assert.IsTrue(body.shader.isSupported);
+        Assert.GreaterOrEqual(body.FindPass("FORWARD"), 0);
+        Assert.GreaterOrEqual(body.FindPass("FORWARD_DELTA"), 0);
+        Assert.GreaterOrEqual(body.FindPass("SHADOWCASTER"), 0);
+        Assert.GreaterOrEqual(body.FindPass("DEFERRED"), 0);
+        Assert.GreaterOrEqual(body.FindPass("META"), 0);
+        Assert.AreSame(body.GetTexture("_MetallicGlossMap"), body.GetTexture("_OcclusionMap"));
+        var variant = Track(SolarMaterials.CreateVariant(body, SolarShader));
+        Assert.IsTrue(variant.IsKeywordEnabled("VIZ_PACKED_OCCLUSION"));
+        Assert.IsFalse(variant.IsKeywordEnabled("VIZ_OCCLUSION"));
+        Assert.Greater(variant.GetFloat("_OcclusionStrength"), 0);
+        Assert.AreEqual(body.GetFloat("_OcclusionStrength"), variant.GetFloat("_OcclusionStrength"));
+    }
+
+    [TestCase("glTF/PbrMetallicRoughness")]
+    [TestCase("glTF/PbrSpecularGlossiness")]
+    public void GltfOcclusionRetainsItsOwnUvSetAndTransform(string name)
+    {
+        var source = Track(new Material(Shader.Find(name)));
+        var mask = Image("visibility.png", Color.red);
+        source.SetTexture("occlusionTexture", mask);
+        source.SetTextureScale("occlusionTexture", new Vector2(.2f, .4f));
+        source.SetTextureOffset("occlusionTexture", new Vector2(.1f, .3f));
+        source.SetFloat("occlusionTexture_texCoord", 1);
+        source.SetFloat("occlusionTexture_strength", .7f);
+        source.SetVector("occlusionTexture_Rotation", new Vector4(.25f, -.5f, 0, 0));
+        var variant = Track(SolarMaterials.CreateVariant(source, SolarShader));
+        Assert.IsTrue(variant.IsKeywordEnabled("VIZ_OCCLUSION"));
+        Assert.AreSame(mask, variant.GetTexture("_OcclusionMap"));
+        Assert.AreEqual(.7f, variant.GetFloat("_OcclusionStrength"));
+        Assert.AreEqual(new Vector2(.2f, .4f), variant.GetTextureScale("_OcclusionMap"));
+        Assert.AreEqual(new Vector2(.1f, .3f), variant.GetTextureOffset("_OcclusionMap"));
+        Assert.AreEqual(new Vector4(.25f, -.5f, 1, 1), variant.GetVector("_OcclusionUV"));
+        source.SetFloat("occlusionTexture_strength", 0);
+        var disabled = Track(SolarMaterials.CreateVariant(source, SolarShader));
+        Assert.IsFalse(disabled.IsKeywordEnabled("VIZ_OCCLUSION"));
+        Assert.IsFalse(disabled.IsKeywordEnabled("VIZ_PACKED_OCCLUSION"));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void RenderedOcclusionOnlyAttenuatesIndirectLight(bool gltf)
+    {
+        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+            Assert.Ignore("Camera rendering requires a graphics device.");
+
+        // A zero red channel in glTF and a zero green channel in Standard must
+        // produce the same result, even when the other channel is fully lit.
+        var source = Track(new Material(Shader.Find(gltf ? "glTF/PbrMetallicRoughness" : "Standard")));
+        source.SetTexture(gltf ? "occlusionTexture" : "_OcclusionMap",
+            Image("mask.png", gltf ? Color.green : Color.red));
+        source.SetFloat(gltf ? "metallicFactor" : "_Metallic", 0);
+        var material = Track(SolarMaterials.CreateVariant(source, SolarShader));
+        Assert.IsTrue(material.IsKeywordEnabled("VIZ_OCCLUSION"));
+        var camera = Track(new GameObject("AO test")).AddComponent<Camera>();
+        camera.enabled = false;
+        camera.orthographic = true;
+        camera.orthographicSize = .4f; // [Unity units]
+        camera.transform.position = Vector3.back;
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.backgroundColor = Color.black;
+        var quad = Track(GameObject.CreatePrimitive(PrimitiveType.Quad));
+        quad.layer = 31;
+        camera.cullingMask = 1 << quad.layer;
+        quad.GetComponent<MeshRenderer>().sharedMaterial = material;
+        var target = Track(new RenderTexture(16, 16, 16, RenderTextureFormat.ARGB32));
+        camera.targetTexture = target;
+        var pixel = Track(new Texture2D(1, 1, TextureFormat.RGBA32, false));
+        var previous = RenderTexture.active;
+        float Read(float strength, float ambient, float sun)
+        {
+            material.SetFloat("_OcclusionStrength", strength);
+            material.SetFloat("_VehicleAmbient", ambient);
+            material.SetVector("_VehicleSun", new Vector4(0, 0, -1, sun));
+            camera.Render();
+            RenderTexture.active = target;
+            pixel.ReadPixels(new Rect(8, 8, 1, 1), 0, 0);
+            return pixel.GetPixel(0, 0).r;
+        }
+        try
+        {
+            var lit = Read(0, .5f, 0);
+            Assert.Greater(lit, .1f);
+            Assert.Less(Read(1, .5f, 0), .01f);
+            Assert.That(Read(.5f, .5f, 0), Is.InRange(.05f, lit - .01f));
+            var direct = Read(0, 0, .4f);
+            Assert.Greater(direct, .03f);
+            Assert.AreEqual(direct, Read(1, 0, .4f), .005f);
+            material.SetColor("_EmissionColor", Color.red * .4f);
+            Assert.Greater(Read(1, 0, 0), .3f);
+        }
+        finally
+        {
+            camera.targetTexture = null;
+            RenderTexture.active = previous;
+        }
+    }
+}
+#endif

@@ -91,6 +91,12 @@ class RecordingTests(unittest.TestCase):
 
 
 class PlayerTests(unittest.TestCase):
+    def test_material_import_warning_is_fatal_only_for_active_shaders(self):
+        for shader in ("Vizard/BSKSat Thermal", "glTF/PbrMetallicRoughness"):
+            with self.subTest(shader=shader), self.assertRaises(RuntimeError):
+                player.diagnostics(f"WARNING: Shader Unsupported: '{shader}' - All subshaders removed")
+        self.assertFalse(player.FATAL.search("Shader Unsupported: 'Shader Graphs/glTF-unlit-Blend'"))
+
     def test_caught_parse_diagnostic_cannot_mask_player_exception(self):
         line = "Parsing failed on message 2118 in file with exception:"
         self.assertEqual(player.diagnostics(line), [line])

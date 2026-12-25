@@ -943,6 +943,8 @@ public class SpacecraftController : MonoBehaviour {
             if(!r.transform.gameObject.CompareTag("ReflectiveSolarPanel")){
                 Material[] materials = r.materials;
                 foreach(Material myMaterial in materials){	
+                    // Imported emitters have their own color and map, independent of the shadow slider.
+                    if (MTLLoader.HasAuthoredEmission(myMaterial)) continue;
                     if (value < .001f){
                         myMaterial.DisableKeyword("_EMISSION");
                         myMaterial.globalIlluminationFlags = MaterialGlobalIlluminationFlags.EmissiveIsBlack;

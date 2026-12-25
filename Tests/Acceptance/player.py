@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 
+from build import UNSUPPORTED_MATERIAL
 from report import Review
 
 
@@ -23,7 +24,7 @@ SCHEDULES = {
     PAIRED_CAMERAS: {1: 1000, 2: 5000},
     "twoInstCams_DepthRenderRateOn2nd10ns": {2: 10},
 }
-FATAL = re.compile(r"\b\w*Exception:|Native Crash Reporting|Missing Script|Shader error|"
+FATAL = re.compile(UNSUPPORTED_MATERIAL + r"|\b\w*Exception:|Native Crash Reporting|Missing Script|Shader error|"
                    r"DllNotFound|EntryPointNotFound|unsupported shader|^\[Error\]", re.I)
 WARNING = re.compile(r"Skipping (?:reaction wheel|light|thruster|coarse sun sensor|transceiver)|"
                      r"Parsing failed|Unable to load|Could not load|Timed out loading the HD atmosphere|Failed to |failed\.|"

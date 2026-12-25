@@ -13,6 +13,9 @@ import subprocess
 TOOLS = Path(__file__).resolve().parent
 REPO = TOOLS.parents[1]
 PROJECT = REPO / "VizardUnityProject"
+# A clean import also reports unused legacy and SRP shaders from packages.
+# Only check shaders used by Vizard's built-in rendering pipeline here.
+UNSUPPORTED_MATERIAL = r"Shader Unsupported: '(?:Vizard/|glTF/Pbr)[^']+'"
 
 
 def default_editor():
@@ -81,7 +84,11 @@ def build(work, unity, log, version):
     if {k: v["version"] for k, v in actual.items()} != locked:
         raise RuntimeError("Unity changed locked package versions")
     success = f"Acceptance build succeeded for {version}"
-    if not app.is_dir() or success not in log.read_text(errors="replace").splitlines():
+    output = log.read_text(errors="replace")
+    unsupported = re.search(UNSUPPORTED_MATERIAL, output, re.I)
+    if unsupported:
+        raise RuntimeError(f"{unsupported.group()}. See {log}")
+    if not app.is_dir() or success not in output.splitlines():
         raise RuntimeError(f"Diagnostic build incomplete. See {log}")
 
     # Unity can leave the copied native plug-ins unsigned on Apple Silicon.

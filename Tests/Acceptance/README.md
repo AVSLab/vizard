@@ -154,6 +154,11 @@ local paths and scenario data.
   two render-rate recordings. Their sampled times are multiples of both
   periods, so they cannot demonstrate the rate ratio.
   Startup success alone says nothing about later playback.
+- **Imported materials.** After checking the deployed solar panels, the player
+  renders a test surface under uniform ambient light. Both glTF material
+  workflows must respond to the occlusion strength. A self-lit OBJ material
+  with a metalness map and 50% opacity must produce half-intensity red.
+  These checks catch shader variants stripped from standalone builds.
 - **Camera cadence.** The diagnostic player selects ten samples of a temporary
   copy at 100 ms intervals and returns to sample 5. It waits for the first color
   image before seeking to avoid canceling an exposure during HD loading.
@@ -279,3 +284,11 @@ case, update the dispatch in `AcceptanceProbe.cs` and the matching entry in
 failure case. Go To is one-based and saved subset indices are zero-based.
 Keep the probe outside `VizardUnityProject/Assets` so production players never
 include the test driver.
+
+Runtime imports can use combinations of material properties absent from every
+scene in the project. Graphics Settings keeps the glTFast metallic and specular
+shaders and Unity's Standard specular shader available in players. For the
+Standard metallic shader, `Resources/Materials/Spacecraft/ObjMetallic.shadervariants`
+retains the forward lighting and shadow variants for opacity, emission,
+metallic maps and normal maps. Update the collection when adding a new OBJ
+shader keyword.

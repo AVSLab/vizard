@@ -44,12 +44,35 @@ internal sealed class Planetshine
     {
         float multiplier = PersistentUserSettings.PlanetshineMultiplier;
         if (multiplier <= 0 || !Bodies.ViewIsLocal || !Cameras.CameraTargetIsSpacecraftOrEffector ||
-            !Cameras.CameraTarget || !Bodies.SunMsgAvailable || !Bodies.SunTransform ||
-            !Bodies.SunTransform.TryGetComponent<SunBuilder>(out var source)) return;
-        var sun = source.sunDirectionalLight;
+            !Cameras.CameraTarget) return;
+
+        Light sun;
+        SunBuilder source = null;
+        bool hasSun = Bodies.SunMsgAvailable;
+        if (hasSun)
+        {
+            if (!Bodies.SunTransform || !Bodies.SunTransform.TryGetComponent(out source)) return;
+            sun = source.sunDirectionalLight;
+        }
+        else
+        {
+            var main = VizardGUISettings.MainLight;
+            if (!main || !main.TryGetComponent(out sun) || sun.type != LightType.Directional) return;
+        }
         if (!sun || !sun.isActiveAndEnabled || sun.intensity <= 0) return;
+
+        double3 star = default;
+        double3 fallbackDirection = default;
+        if (hasSun)
+            star = Cameras.ObjectPositionBSK(source.msgIndex, false);
+        else
+        {
+            // Unity's forward axis follows the rays. Every body sees the same
+            // direction toward the fallback light, regardless of its position.
+            var direction = OrbitVectorMath.TransformFromUnityCStoBSK(-sun.transform.forward);
+            fallbackDirection = new double3(direction.x, direction.y, direction.z);
+        }
         var vehicle = Cameras.CameraTargetPositionBSK();
-        var star = Cameras.ObjectPositionBSK(source.msgIndex, false);
         Vector3 incoming = Vector3.zero;
         Color sum = Color.clear;
         foreach (var body in Bodies.CelestialBodiesList)
@@ -57,7 +80,7 @@ internal sealed class Planetshine
             if (!body || !body.TryGetComponent<PlanetController>(out var planet)) continue;
             var center = Cameras.ObjectPositionBSK(planet.planetIndex, false);
             var ray = vehicle - center; // [m]
-            float factor = DiskFactor(planet.planetRadius, ray, star - center);
+            float factor = DiskFactor(planet.planetRadius, ray, hasSun ? star - center : fallbackDirection);
             if (factor <= 0) continue;
             Color contribution = Reflectance(planet.bodyDictionaryKey) * factor;
             sum += contribution;

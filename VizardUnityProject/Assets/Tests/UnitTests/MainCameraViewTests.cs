@@ -230,6 +230,123 @@ public class MainCameraViewTests : PlaybackTestFixture
         Assert.IsFalse(blanket.IsKeywordEnabled("_EMISSION"));
     }
 
+    private void SetUpPlanetshineView()
+    {
+        Bodies.ViewIsLocal = true;
+        Cameras.CameraTarget = spacecraft;
+        Cameras.CameraTargetIndex = 0;
+        Cameras.CameraTargetIsSpacecraftOrEffector = true;
+        var planet = Bodies.CelestialBodiesList[0].GetComponent<PlanetController>();
+        planet.planetIndex = 0;
+        planet.planetRadius = 522.5f; // [m] Half the range in the camera fixture.
+        planet.bodyDictionaryKey = "earth";
+    }
+
+    [Test]
+    public void PlanetshineWithoutSunFollowsTheDirectionalLight()
+    {
+        var previous = (Bodies.SunMsgAvailable, Bodies.SunTransform, VizardGUISettings.MainLight,
+            PersistentUserSettings.PlanetshineMultiplier);
+        var fallback = Object.Instantiate(Resources.Load<GameObject>("Prefabs/NoSunMsgLight"));
+        try
+        {
+            Bodies.SunMsgAvailable = false;
+            Bodies.SunTransform = null;
+            VizardGUISettings.MainLight = fallback;
+            SetUpPlanetshineView();
+            var light = fallback.GetComponent<Light>();
+            light.intensity = 1.6f;
+            // The spacecraft is on BSK +X (Unity -Z). Rays along +Z illuminate the near side.
+            light.transform.forward = Vector3.forward;
+            var glow = new Planetshine();
+            foreach (float multiplier in new[] { 0f, 1f, 2f, 0f })
+            {
+                PersistentUserSettings.PlanetshineMultiplier = multiplier;
+                glow.BeginView();
+                var child = fallback.transform.Find("Planetshine");
+                if (multiplier == 0)
+                    Assert.IsTrue(!child || !child.GetComponent<Light>().enabled);
+                else
+                {
+                    Assert.IsNotNull(child);
+                    var fill = child.GetComponent<Light>();
+                    Assert.IsTrue(fill.enabled);
+                    Assert.AreEqual(1.6f * .16f * .25f * multiplier, fill.intensity, 1e-6f);
+                    Assert.AreEqual(LayerMask.GetMask("Spacecraft"), fill.cullingMask);
+                    Assert.Greater(Vector3.Dot(Vector3.back, fill.transform.forward), .999f);
+                }
+                glow.EndView();
+                if (child) Assert.IsFalse(child.GetComponent<Light>().enabled);
+                Assert.AreEqual(1.6f, light.intensity);
+            }
+
+            // A quarter phase returns 1/pi as much light as full phase.
+            PersistentUserSettings.PlanetshineMultiplier = 1f;
+            light.transform.forward = Vector3.right;
+            light.intensity = .8f;
+            glow.BeginView();
+            var bounce = fallback.transform.Find("Planetshine").GetComponent<Light>();
+            Assert.IsTrue(bounce.enabled);
+            Assert.AreEqual(.8f * .16f * .25f / Mathf.PI, bounce.intensity, 1e-6f);
+            glow.EndView();
+
+            light.transform.forward = Vector3.back;
+            glow.BeginView();
+            Assert.IsFalse(bounce.enabled);
+        }
+        finally
+        {
+            Object.DestroyImmediate(fallback);
+            (Bodies.SunMsgAvailable, Bodies.SunTransform, VizardGUISettings.MainLight,
+                PersistentUserSettings.PlanetshineMultiplier) = previous;
+        }
+    }
+
+    [Test]
+    public void PlanetshineSkipsUnavailableLightAndNonSpacecraftViews()
+    {
+        var previous = (Bodies.SunMsgAvailable, Bodies.SunTransform, VizardGUISettings.MainLight,
+            PersistentUserSettings.PlanetshineMultiplier);
+        var fallback = new GameObject("Fallback light");
+        try
+        {
+            SetUpPlanetshineView();
+            var glow = new Planetshine();
+            PersistentUserSettings.PlanetshineMultiplier = 1f;
+            Bodies.SunMsgAvailable = false;
+            Bodies.SunTransform = null;
+            VizardGUISettings.MainLight = null;
+            glow.BeginView();
+
+            VizardGUISettings.MainLight = fallback;
+            var light = fallback.AddComponent<Light>();
+            light.type = LightType.Directional;
+            light.enabled = false;
+            glow.BeginView();
+            light.enabled = true;
+            light.intensity = 0;
+            glow.BeginView();
+            light.intensity = 1;
+            Bodies.ViewIsLocal = false;
+            glow.BeginView();
+            Bodies.ViewIsLocal = true;
+            Cameras.CameraTargetIsSpacecraftOrEffector = false;
+            glow.BeginView();
+
+            // A missing Sun object during setup must not substitute the fallback.
+            Cameras.CameraTargetIsSpacecraftOrEffector = true;
+            Bodies.SunMsgAvailable = true;
+            glow.BeginView();
+            Assert.IsNull(fallback.transform.Find("Planetshine"));
+        }
+        finally
+        {
+            Object.DestroyImmediate(fallback);
+            (Bodies.SunMsgAvailable, Bodies.SunTransform, VizardGUISettings.MainLight,
+                PersistentUserSettings.PlanetshineMultiplier) = previous;
+        }
+    }
+
     [Test]
     public void RecordingScalesOnlyThePlanetshineLightAndZeroSkipsIt()
     {
@@ -245,14 +362,7 @@ public class MainCameraViewTests : PlaybackTestFixture
             source.msgIndex = 1;
             Bodies.SunMsgAvailable = true;
             Bodies.SunTransform = star.transform;
-            Bodies.ViewIsLocal = true;
-            Cameras.CameraTarget = spacecraft;
-            Cameras.CameraTargetIndex = 0;
-            Cameras.CameraTargetIsSpacecraftOrEffector = true;
-            var planet = Bodies.CelestialBodiesList[0].GetComponent<PlanetController>();
-            planet.planetIndex = 0;
-            planet.planetRadius = 522.5f; // [m] Half the range in the camera fixture.
-            planet.bodyDictionaryKey = "earth";
+            SetUpPlanetshineView();
             MessageList.CurrentMessage.CelestialBodies.Add(new VizMessage.Types.CelestialBody
                 { Position = { 1.5e11, 0, 0 } }); // [m] Full phase.
 

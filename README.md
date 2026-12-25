@@ -79,9 +79,14 @@ Planet glow
 ---------------------------------
 **File > Settings > General > Planet Glow** scales the sunlight reflected onto
 spacecraft by nearby planets and moons. It works in local views while tracking
-a spacecraft or an attached part and requires a Sun message. Vizard uses each
-body's color, apparent size and illuminated phase. The slider leaves direct
-sunlight, ambient lighting and spacecraft reflection quality unchanged.
+a spacecraft or an attached part. Vizard uses each body's color, apparent size
+and illuminated phase. If the recording omits the Sun, Vizard estimates the phase
+and brightness using the scene's fallback directional light. Include the Sun
+for lighting based on the simulated Sun position.
+
+To see the effect, pause near a sunlit planet and look at the spacecraft's
+shaded surfaces facing the planet. The slider leaves direct sunlight, ambient
+lighting and spacecraft reflection quality unchanged.
 
 Set `viz.settings.planetshineMultiplier` in Basilisk to a value from `0.0` (off)
 through `1.0` (normal, the factory default) to `2.0` (double). Fractional values

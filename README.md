@@ -85,7 +85,8 @@ test or suite. No scene setup or running Basilisk process is needed.
 - `LiveSimulationStartupTests` checks delayed command-line startup, GUI timeouts and retries, broadcast settings, and file playback.
 - `LiveSceneCompatibilityTests` checks live scene reuse, rejected updates, console warnings and broadcast recovery.
 - `LiveSocketTests` checks idle waits, delivery after a timeout, reply retries and DirectComm shutdown.
-- `SubSocketTests` checks for duplicate subscriptions and messages using a NetMQ publisher on a random localhost TCP port.
+- `SubSocketTests` uses a local NetMQ publisher to check message delivery and verify that broadcast
+  retries preserve custom topics and register each required topic once.
 - `BroadcastEventDialogTests` checks receive-only dialogs, late trainer settings, and repeated replies.
 - `AtmosphereLoadingTests` uses in-memory materials and real Unity Addressables callbacks to check texture
   selection and atmosphere activation on Earth, Mars and Venus. Use the optional HD bundle for visual checks.

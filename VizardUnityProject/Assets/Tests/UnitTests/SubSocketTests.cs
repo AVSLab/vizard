@@ -37,6 +37,55 @@ public class SubSocketTests
         NetMQConfig.Cleanup();
     }
 
+    [TestCase("")]
+    [TestCase("SIM_UPDATE")]
+    [TestCase("SYNC_SETTINGS")]
+    [TestCase("CUSTOM")]
+    public void BroadcastRestartKeepsOneSubscriptionPerTopic(string existingTopic)
+    {
+        AsyncIO.ForceDotNet.Force();
+        bool wasReceiveOnly = DataManager.SocketIsReceiveOnly;
+        var host = new UnityEngine.GameObject("Broadcast restart test");
+        try
+        {
+            DataManager.SocketIsReceiveOnly = true;
+            var controller = host.AddComponent<DirectCommunicationController>();
+            controller.enabled = false;
+            if (existingTopic.Length > 0)
+                controller.messageSubscriptions.Add(existingTopic);
+
+            var expected = new List<string> { "SIM_UPDATE", "SYNC_SETTINGS" };
+            if (existingTopic == "CUSTOM")
+                expected.Add(existingTopic);
+
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                bool started = false;
+                try
+                {
+                    // Dispose the publisher before StopSocket cleans up the NetMQ context.
+                    using var publisher = new XPublisherSocket();
+                    publisher.Options.XPubVerbose = true;
+                    int port = publisher.BindRandomPort(Loopback);
+                    started = controller.StartCommunication($"{Loopback}:{port}");
+                    Assert.IsTrue(started, "Could not start the broadcast subscriber.");
+                    CollectionAssert.AreEquivalent(expected, controller.messageSubscriptions);
+                    WaitForSubscriptions(publisher, expected);
+                }
+                finally
+                {
+                    if (started)
+                        controller.StopSocket();
+                }
+            }
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(host);
+            DataManager.SocketIsReceiveOnly = wasReceiveOnly;
+        }
+    }
+
     [Test]
     public void OneConnectionDeliversEachBroadcastOnce()
     {

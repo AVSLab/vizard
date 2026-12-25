@@ -99,9 +99,10 @@ public class DirectCommunicationController : MonoBehaviour
         pendingSceneError = null;
         if (DataManager.SocketIsReceiveOnly) //Set up receive only socket
         {
-            //Add only the NetMQ message types that can be handled in receive only
-            messageSubscriptions.Add("SIM_UPDATE");
-            messageSubscriptions.Add("SYNC_SETTINGS");
+            // Retries reuse this list. Subscription guard adapted from @stephen-ritter in AVSLab/vizard#3.
+            AddSubscriptionIfMissing("SIM_UPDATE");
+            AddSubscriptionIfMissing("SYNC_SETTINGS");
+
             //Create the subscription socket
             subSocket = new SubSocket(ReceiveVizMessageSubSocket, address, messageSubscriptions);
             //Start the socket
@@ -112,6 +113,14 @@ public class DirectCommunicationController : MonoBehaviour
         resSocket = new ResSocket(address, RequestCallback);
         //Start the socket
         return resSocket.Start();
+    }
+
+    private void AddSubscriptionIfMissing(string topic)
+    {
+        if (!messageSubscriptions.Contains(topic))
+        {
+            messageSubscriptions.Add(topic);
+        }
     }
 
     /// <summary>

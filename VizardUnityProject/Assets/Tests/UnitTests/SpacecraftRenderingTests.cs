@@ -380,6 +380,149 @@ public class SpacecraftRenderingTests : PlaybackTestFixture
         }
     }
 
+    [TestCase(1f, false)]
+    [TestCase(2000f, false)]
+    [TestCase(1f, true)]
+    public void CloseShadowSplitsFollowAssemblyAtLocalScale(float scale, bool formation)
+    {
+        float near = .1f * scale; // [Unity units]
+        float range = 150 * scale; // [Unity units]
+        float focus = SpacecraftCameraShadows.LocalShadowFocus(near, 6 * scale, 3 * scale,
+            formation, ref range, out var splits);
+        Assert.AreEqual(1f, focus);
+        if (formation) Assert.AreEqual(150 * scale, range, "Keep distant formation members in shadow range");
+        else Assert.Less(range, 40 * scale, "A single assembly can use a shorter range");
+
+        var ends = (Vector3.one * near + splits * (range - near)) / scale; // [m]
+        Assert.That(ends.x, Is.InRange(.1f, 6f));
+        Assert.Greater(ends.y, 6f);
+        Assert.Greater(ends.z, ends.y);
+        Assert.Greater(ends.z, 9f, "The farthest attached part still receives detailed shadows");
+        Assert.Less(splits.z, 1f);
+    }
+
+    [Test]
+    public void LocalShadowFocusFadesBeforeTheProjectionLimit()
+    {
+        float range = 40; // [Unity units] Limited by a projected planet.
+        float Focus(float depth) => SpacecraftCameraShadows.LocalShadowFocus(1, depth, 2, false,
+            ref range, out _);
+        Assert.AreEqual(0f, Focus(.5f), "Target is behind the near plane");
+        Assert.AreEqual(1f, Focus(16));
+        Assert.That(Focus(24), Is.InRange(.4f, .6f));
+        Assert.AreEqual(0f, Focus(30));
+        Assert.AreEqual(40, range);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void OnlyTheLocalViewerChangesSunShadowsAndRestoresThem(bool recordedSun)
+    {
+        var oldView = (Cameras.MainCamera, DataManager.InNoDisplayMode, PersistentUserSettings.PlanetshineMultiplier);
+        var oldSun = (Bodies.SunMsgAvailable, Bodies.SunTransform, VizardGUISettings.MainLight);
+        var oldQuality = (QualitySettings.shadows, QualitySettings.shadowCascades, QualitySettings.shadowCascade4Split);
+        var oldFleet = (Craft.ParentSpacecraftList, Craft.ParentAndEffectorDictionary);
+        var camera = new GameObject("Viewer").AddComponent<Camera>();
+        camera.transform.SetParent(root.transform);
+        camera.enabled = false;
+        camera.transform.position = 6 * Vector3.back; // [Unity units]
+        var shadows = camera.gameObject.AddComponent<SpacecraftCameraShadows>();
+        var source = new GameObject("Sun");
+        source.transform.SetParent(root.transform);
+        var sun = source.AddComponent<Light>();
+        sun.type = LightType.Directional;
+        sun.shadows = LightShadows.Hard;
+        sun.shadowNormalBias = .18f;
+        var bus = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        bus.transform.SetParent(chaser.transform);
+
+        try
+        {
+            chaser.spacecraftName = chaser.name;
+            Craft.ParentSpacecraftList = new List<GameObject> { chaser.gameObject };
+            Craft.ParentAndEffectorDictionary = new Dictionary<string, List<int>>();
+            Bodies.SunMsgAvailable = recordedSun;
+            VizardGUISettings.MainLight = source;
+            if (recordedSun)
+            {
+                var star = source.AddComponent<SunBuilder>();
+                star.enabled = false;
+                star.sunDirectionalLight = sun;
+                Bodies.SunTransform = source.transform;
+            }
+            Cameras.MainCamera = camera;
+            PersistentUserSettings.PlanetshineMultiplier = 0;
+            Bodies.SpacecraftLocalViewScale = 1; // [Unity units/m]
+            Cameras.DistanceToProjectionWallUnityUnits = 1000; // [Unity units]
+            QualitySettings.shadows = ShadowQuality.All;
+            QualitySettings.shadowCascades = 4;
+            QualitySettings.shadowDistance = 150; // [Unity units]
+            var original = QualitySettings.shadowCascade4Split = new Vector3(.07f, .2f, .47f);
+            Bodies.ViewIsLocal = Bodies.ViewIsSpacecraftLocal = true;
+
+            void AssertRestored()
+            {
+                Assert.AreEqual(original, QualitySettings.shadowCascade4Split);
+                Assert.AreEqual(150f, QualitySettings.shadowDistance);
+                Assert.AreEqual(.18f, sun.shadowNormalBias, 1e-5f);
+            }
+
+            DataManager.InNoDisplayMode = true;
+            shadows.SendMessage("OnPreCull");
+            AssertRestored();
+            shadows.SendMessage("OnPostRender");
+
+            DataManager.InNoDisplayMode = false;
+            Bodies.ViewIsSpacecraftLocal = false;
+            shadows.SendMessage("OnPreCull");
+            AssertRestored();
+            shadows.SendMessage("OnPostRender");
+
+            Bodies.ViewIsSpacecraftLocal = true;
+            QualitySettings.shadowCascades = 2;
+            shadows.SendMessage("OnPreCull");
+            AssertRestored();
+            shadows.SendMessage("OnPostRender");
+
+            QualitySettings.shadowCascades = 4;
+            shadows.SendMessage("OnPreCull");
+            float busRange = QualitySettings.shadowDistance; // [Unity units]
+            Assert.Less(busRange, 150f);
+            Assert.AreNotEqual(original, QualitySettings.shadowCascade4Split);
+            Assert.AreEqual(.1f, sun.shadowNormalBias, 1e-5f);
+            Assert.AreEqual(LightShadows.Hard, sun.shadows);
+            shadows.SendMessage("OnPostRender");
+            AssertRestored();
+
+            // The panel has a separate BSK state but belongs to the same spacecraft.
+            var panel = Body("Panel", Vector3.one);
+            panel.isEffector = true;
+            GameObject.CreatePrimitive(PrimitiveType.Cube).transform.SetParent(panel.transform);
+            panel.transform.position = 4 * Vector3.forward; // [Unity units]
+            Craft.ParentAndEffectorDictionary[chaser.name] = new List<int> { panel.spacecraftIndex };
+            shadows.SendMessage("OnPreCull");
+            Assert.Greater(QualitySettings.shadowDistance, busRange, "Include the extended panel");
+            Assert.Less(QualitySettings.shadowDistance, 150f, "An attached panel is not a second vehicle");
+            shadows.SendMessage("OnPostRender");
+            AssertRestored();
+
+            Craft.ParentSpacecraftList.Add(Body("Target", Vector3.one).gameObject);
+            shadows.SendMessage("OnPreCull");
+            Assert.AreEqual(150f, QualitySettings.shadowDistance, "Preserve formation range");
+            Assert.AreNotEqual(original, QualitySettings.shadowCascade4Split);
+            shadows.enabled = false;
+            AssertRestored();
+        }
+        finally
+        {
+            shadows.enabled = false;
+            (Craft.ParentSpacecraftList, Craft.ParentAndEffectorDictionary) = oldFleet;
+            (QualitySettings.shadows, QualitySettings.shadowCascades, QualitySettings.shadowCascade4Split) = oldQuality;
+            (Bodies.SunMsgAvailable, Bodies.SunTransform, VizardGUISettings.MainLight) = oldSun;
+            (Cameras.MainCamera, DataManager.InNoDisplayMode, PersistentUserSettings.PlanetshineMultiplier) = oldView;
+        }
+    }
+
     [TestCase(1f)]
     [TestCase(2000f)]
     public void NoDisplayMainCameraKeepsInstrumentDepthRangeDuringCulling(float scale)

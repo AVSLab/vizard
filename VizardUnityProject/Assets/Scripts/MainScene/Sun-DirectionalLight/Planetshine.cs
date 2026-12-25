@@ -40,25 +40,28 @@ internal sealed class Planetshine
         if (fill) fill.enabled = false;
     }
 
+    // Local shadows and reflected light must use the same source even when
+    // the recording omits the Sun or the user disables planetshine.
+    internal static Light DirectionalLight(out SunBuilder source)
+    {
+        source = null;
+        if (Bodies.SunMsgAvailable)
+            return Bodies.SunTransform && Bodies.SunTransform.TryGetComponent(out source)
+                ? source.sunDirectionalLight : null;
+
+        var main = VizardGUISettings.MainLight;
+        return main && main.TryGetComponent<Light>(out var sun) && sun.type == LightType.Directional
+            ? sun : null;
+    }
+
     internal void BeginView()
     {
         float multiplier = PersistentUserSettings.PlanetshineMultiplier;
         if (multiplier <= 0 || !Bodies.ViewIsLocal || !Cameras.CameraTargetIsSpacecraftOrEffector ||
             !Cameras.CameraTarget) return;
 
-        Light sun;
-        SunBuilder source = null;
+        var sun = DirectionalLight(out var source);
         bool hasSun = Bodies.SunMsgAvailable;
-        if (hasSun)
-        {
-            if (!Bodies.SunTransform || !Bodies.SunTransform.TryGetComponent(out source)) return;
-            sun = source.sunDirectionalLight;
-        }
-        else
-        {
-            var main = VizardGUISettings.MainLight;
-            if (!main || !main.TryGetComponent(out sun) || sun.type != LightType.Directional) return;
-        }
         if (!sun || !sun.isActiveAndEnabled || sun.intensity <= 0) return;
 
         double3 star = default;

@@ -31,6 +31,9 @@ public sealed class SpacecraftCameraShadows : MonoBehaviour
     private float previousNear;
     private float drawFar;
     private float previousDistance;
+    private Light focusedLight;
+    private Vector3 previousSplits;
+    private float previousNormalBias;
     private readonly HeliocentricSunlight sunlight = new HeliocentricSunlight();
 
     // In a close view leave room for the projection wall plus 16 logarithmic layers of
@@ -64,6 +67,57 @@ public sealed class SpacecraftCameraShadows : MonoBehaviour
         // for shadow culling. Reserve precision without crossing the focused model.
         const float maxRatio = 2e6f;
         return Mathf.Max(near, Mathf.Min(distance * .30f, far / maxRatio));
+    }
+
+    // Concentrate the near cascades around the visible assembly. Body bounds
+    // include deployed effectors and are already in the scaled camera frame.
+    internal static float LocalShadowFocus(float near, float depth, float halfDepth, bool formation,
+        ref float range, out Vector3 splits)
+    {
+        splits = default;
+        float center = depth - near; // [Unity units]
+        float span = range - near; // [Unity units]
+        float back = center + 1.1f * halfDepth; // [Unity units] Include a margin for the outermost surfaces.
+        if (center <= 0 || halfDepth <= 0 || back >= .75f * span) return 0;
+
+        // Preserve the outer reach when another vehicle may be in view.
+        if (!formation)
+        {
+            span = Mathf.Min(span, 4 * back);
+            range = near + span;
+        }
+
+        // Straddle the vehicle with the second cascade. Divide the remaining
+        // depth geometrically, keeping the far side of the assembly in the third.
+        float padding = Mathf.Clamp(.55f * halfDepth, .1f * center, .3f * center); // [Unity units]
+        float outer = Mathf.Max(back, Mathf.Sqrt((center + padding) * span)); // [Unity units]
+        splits = new Vector3(center - padding, center + padding, outer) / span;
+        // Return gradually to the configured splits as the camera pulls away.
+        return Mathf.InverseLerp(.75f, .5f, back / span);
+    }
+
+    private void FocusLocalShadows(ref float range)
+    {
+        if (!Cameras.CameraTargetIsSpacecraftOrEffector || QualitySettings.shadows == ShadowQuality.Disable ||
+            QualitySettings.shadowCascades != 4) return;
+        var sun = Planetshine.DirectionalLight(out _);
+        if (!sun || !sun.isActiveAndEnabled || sun.shadows == LightShadows.None ||
+            !SpacecraftReflections.TryGetAssemblyBounds(Bodies.SpacecraftScaleReference(), out var bounds)) return;
+
+        Vector3 forward = transform.forward;
+        float depth = Vector3.Dot(bounds.center - transform.position, forward); // [Unity units]
+        var axis = new Vector3(Mathf.Abs(forward.x), Mathf.Abs(forward.y), Mathf.Abs(forward.z));
+        float halfDepth = Vector3.Dot(bounds.extents, axis); // [Unity units]
+        // SpacecraftList also contains separately simulated panels and other attached parts.
+        bool formation = SpacecraftStateUtilities.ParentSpacecraftList?.Count > 1;
+        float focus = LocalShadowFocus(viewer.nearClipPlane, depth, halfDepth, formation, ref range, out var splits);
+        if (focus <= 0) return;
+
+        previousSplits = QualitySettings.shadowCascade4Split;
+        previousNormalBias = sun.shadowNormalBias;
+        focusedLight = sun;
+        QualitySettings.shadowCascade4Split = Vector3.Lerp(previousSplits, splits, focus);
+        sun.shadowNormalBias = Mathf.Lerp(previousNormalBias, Mathf.Min(previousNormalBias, .1f), focus);
     }
 
     private void OnPreCull()
@@ -129,6 +183,7 @@ public sealed class SpacecraftCameraShadows : MonoBehaviour
             float surface = Vector3.Distance(eye, center.position) - center.localScale.x;
             if (surface > 0) range = Mathf.Min(range, 0.95f * surface);
         }
+        if (isViewer && Bodies.ViewIsLocal) FocusLocalShadows(ref range);
         if (isViewer || range > previousDistance) QualitySettings.shadowDistance = range;
     }
 
@@ -157,6 +212,12 @@ public sealed class SpacecraftCameraShadows : MonoBehaviour
                 drawFar = 0;
             }
             viewer = null;
+        }
+        if (focusedLight is not null)
+        {
+            QualitySettings.shadowCascade4Split = previousSplits;
+            if (focusedLight) focusedLight.shadowNormalBias = previousNormalBias;
+            focusedLight = null;
         }
         sunlight.EndView();
         planetshine.EndView();

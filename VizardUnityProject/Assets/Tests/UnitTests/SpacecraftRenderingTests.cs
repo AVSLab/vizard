@@ -200,6 +200,30 @@ public class SpacecraftRenderingTests : PlaybackTestFixture
         }
     }
 
+    [Test]
+    public void SunDirectionsAreParallelAcrossOneModelAndIndependentAcrossTheFleet()
+    {
+        var ray = new Unity.Mathematics.double3(3e11, 4e11, 0); // [m]
+        Vector3 light = HeliocentricSunlight.Direction(ray);
+        Assert.That(Vector3.Distance(new Vector3(.8f, 0, -.6f), light), Is.LessThan(1e-6f));
+        Assert.That(Vector3.Distance(light, HeliocentricSunlight.Direction(ray * 5)), Is.LessThan(1e-6f));
+        Assert.AreEqual(-light, HeliocentricSunlight.Direction(-ray));
+        Assert.AreEqual(Vector3.zero, HeliocentricSunlight.Direction(default));
+    }
+
+    [Test]
+    public void EclipseRequiresPhysicalIntersectionBetweenSpacecraftAndSun()
+    {
+        var ray = new Unity.Mathematics.double3(1.5e11, 0, 0); // [m]
+        var planet = new Unity.Mathematics.double3(7e6, 0, 0); // [m]
+        const double radius = 6.4e6; // [m]
+        Assert.IsTrue(HeliocentricSunlight.Obstructed(ray, planet, radius));
+        Assert.IsFalse(HeliocentricSunlight.Obstructed(ray, -planet, radius));
+        Assert.IsFalse(HeliocentricSunlight.Obstructed(ray, planet + ray, radius));
+        planet.y = radius + 1; // [m]
+        Assert.IsFalse(HeliocentricSunlight.Obstructed(ray, planet, radius));
+    }
+
     [TestCase(1f)]
     [TestCase(2000f)]
     public void NoDisplayMainCameraKeepsInstrumentDepthRangeDuringCulling(float scale)

@@ -30,6 +30,7 @@ public sealed class SpacecraftCameraShadows : MonoBehaviour
     private float previousNear;
     private float drawFar;
     private float previousDistance;
+    private readonly HeliocentricSunlight sunlight = new HeliocentricSunlight();
 
     // In a close view leave room for the projection wall plus 16 logarithmic layers of
     // trajectory. Wide views need extra room for uncompressed orbits and remote spacecraft.
@@ -103,6 +104,11 @@ public sealed class SpacecraftCameraShadows : MonoBehaviour
                 viewer.cullingMatrix = viewer.projectionMatrix * viewer.worldToCameraMatrix;
                 viewer.farClipPlane = shadowFar;
             }
+            if (Bodies.ViewIsLocal)
+            {
+                sunlight.Release();
+            }
+            else sunlight.BeginView(viewer);
         }
 
         if (!Bodies.ViewIsSpacecraftLocal)
@@ -133,6 +139,7 @@ public sealed class SpacecraftCameraShadows : MonoBehaviour
     private void OnDisable()
     {
         RestoreSettings();
+        sunlight.Release();
     }
 
     private void RestoreSettings()
@@ -149,6 +156,7 @@ public sealed class SpacecraftCameraShadows : MonoBehaviour
             }
             viewer = null;
         }
+        sunlight.EndView();
         QualitySettings.shadowDistance = previousDistance;
         activeOverride = null;
     }

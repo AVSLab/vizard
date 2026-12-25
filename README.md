@@ -70,6 +70,14 @@ celestial bodies and their rings. It excludes spacecraft, orbit lines, labels, l
 frustums, reaction wheel graphics and quad maps. Quad maps retain their previous visibility
 in the main and instrument cameras.
 
+Sunlight in heliocentric view
+---------------------------------
+Each visible spacecraft uses parallel rays from its own direction to the Sun. Vizard
+uses the physical BSK positions for the light direction, distance attenuation and
+eclipses, even when the display enlarges spacecraft or planets. The main camera
+applies this lighting to opaque and cutout Standard, OBJ and glTF PBR surfaces.
+Unlit, blended and other custom shaders keep their native rendering.
+
 Starting a live simulation
 ---------------------------------
 When launched with `-directComm` or `-opNavMode` (also `-opNav` or `-noDisplay`), Vizard keeps

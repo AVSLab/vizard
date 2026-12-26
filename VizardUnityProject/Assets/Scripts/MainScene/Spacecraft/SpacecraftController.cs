@@ -86,7 +86,7 @@ public class SpacecraftController : MonoBehaviour {
     private bool userSprite;
     internal int ManualSpriteSize { get; set; }
     private int scriptedSpriteSize;
-    private ObjectLabel spacecraftNameLabel;
+    internal DynamicLabel NameLabel { get; private set; }
     private Vector2 originalNameOffset;
     private SpriteRenderer spriteRenderer;
     private Sprite measuredSprite;
@@ -287,6 +287,22 @@ public class SpacecraftController : MonoBehaviour {
         if (!visibilityPending) return;
         visibilityPending = false;
         if (!isEffector) UpdateSpacecraftVisibility();
+        RefreshNameLabel();
+    }
+
+    private void RefreshNameLabel()
+    {
+        if (NameLabel == null) return;
+        var sample = MessageList.CurrentMessage.Spacecraft[spacecraftIndex];
+        bool groupOn = isEffector ? VizardGUISettings.ShowEffectorLabels : VizardGUISettings.ShowSpacecraftLabels;
+        if (NameLabel.Requested(sample.ShowLabel, groupOn))
+        {
+            string title = sample.DisplayLabel.Length == 0 ? spacecraftName : sample.DisplayLabel;
+            NameLabel.Offset = sample.StatusText.Length == 0 ? originalNameOffset :
+                originalNameOffset + Vector2.down * (LabelMaker.FontSize * SpriteSizing.DisplayScale * 0.55f);
+            NameLabel.Display(title, sample.StatusText, sample.StatusColor);
+        }
+        else NameLabel.Release();
     }
 
     private void UpdatePrimaryBodies()
@@ -645,15 +661,9 @@ public class SpacecraftController : MonoBehaviour {
         {
             labelType = "Effectors";
         }
-        var nameLabel = LabelMaker.CreateLabel(spacecraftName, "Label", transform.gameObject, screenOffset, labelType);
-
-        nameLabel.SetActive(labelType == "Spacecraft"
-            ? VizardGUISettings.ShowSpacecraftLabels
-            : VizardGUISettings.ShowEffectorLabels);
-
-        RegisterLabel(nameLabel);
-        spacecraftNameLabel = nameLabel.GetComponent<ObjectLabel>();
+        NameLabel = new DynamicLabel(spacecraftName, gameObject, labelType, screenOffset, this);
         originalNameOffset = screenOffset;
+        RefreshNameLabel();
         //Inertial Coordinate System
         char prefix = '\u0062';
         string xLabel = $"{prefix.ToString()}{LabelMaker.Circumflex.ToString()}<sub>1</sub>";
@@ -864,10 +874,9 @@ public class SpacecraftController : MonoBehaviour {
 
             for (int i = 0; i < gsCount; i++){
                 GameObject gsHUDUnit = Instantiate(Resources.Load("Prefabs/SpacecraftHUD/GenericSensorHUD")as GameObject, gsGroup.transform, true);
-                GameObject gsHUDUnitLabel = gsHUDUnit.GetComponent<GenericSensorHUDMethods>().InitializeGenericSensorHUDUnit(spacecraftIndex,  i, meshDimension, labelsOn);
-
-                if (gsHUDUnitLabel) RegisterLabel(gsHUDUnitLabel);
-                else Destroy(gsHUDUnit);
+                var sensor = gsHUDUnit.GetComponent<GenericSensorHUDMethods>();
+                if (sensor.InitializeGenericSensorHUDUnit(spacecraftIndex, i, meshDimension, labelsOn) == null)
+                    Destroy(gsHUDUnit);
             }
 
             VizardGUISettings.PanelViewMgr.AddHUDToggle(spacecraftName, "Generic Sensors", "HUD", gsGroup, false, true, parentSpacecraftName);
@@ -1147,6 +1156,8 @@ public class SpacecraftController : MonoBehaviour {
         return myModelSettings;
     }
 	
+    private void OnDisable() => NameLabel?.Release();
+
     private void OnDestroy()
     {
         appearance?.Release();
@@ -1243,10 +1254,8 @@ public class SpacecraftController : MonoBehaviour {
         float diameter = CurrentSpriteSize * SpriteSizing.PointsPerStep;
         float worldScale = SpriteSizing.WorldScale(camera, target.transform.position, spriteSpan, diameter * scale);
         target.transform.localScale = Vector3.one * (worldScale / parentScale);
-        if (spacecraftNameLabel)
-        {
-            spacecraftNameLabel.screenOffset = originalNameOffset + Vector2.down * (SpriteRadius * scale);
-        }
+        if (NameLabel != null)
+            originalNameOffset = new Vector2(15, -15 - SpriteRadius * scale);
     }
 
     private void UpdateSprite(bool scBeyondThreshold, float scaleToUse)
@@ -1276,9 +1285,9 @@ public class SpacecraftController : MonoBehaviour {
             RefreshSpriteStyle();
             ScaleSprite(cameraToUse, scaleToUse);
         }
-        else if (spriteWasOnLastFrame && spacecraftNameLabel)
+        else if (spriteWasOnLastFrame && NameLabel != null)
         {
-            spacecraftNameLabel.screenOffset = originalNameOffset;
+            originalNameOffset = new Vector2(15, -15);
         }
         spriteWasOnLastFrame = turnSpriteOnThisFrame;
     }

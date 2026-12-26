@@ -325,7 +325,8 @@ public static class MessageList
         if (station.RGPP.Count == 0) station.RGPP.Add(previous.RGPP);
         if (station.GHatP.Count == 0) station.GHatP.Add(previous.GHatP);
         if (station.Color.Count == 0) station.Color.Add(previous.Color);
-        if (station.Label.Length == 0) station.Label = previous.Label;
+        if (!station.HasLabel && previous.HasLabel) station.Label = previous.Label;
+        if (!station.HasShowLabel && previous.HasShowLabel) station.ShowLabel = previous.ShowLabel;
         if (station.MarkerScale <= 0) station.MarkerScale = previous.MarkerScale;
         station.FieldOfView = StationFieldOfView(station.FieldOfView, StationFieldOfView(previous.FieldOfView));
         return station;
@@ -1247,6 +1248,8 @@ public static class MessageList
                 var device = original.GenericSensors[j].Clone();
                 device.ActivityStatus = sample.ActivityStatus;
                 device.IsHidden = sample.IsHidden;
+                if (sample.HasLabel) device.Label = sample.Label;
+                device.ShowLabel = sample.ShowLabel;
                 craft.GenericSensors[j] = device;
             }
 
@@ -1416,6 +1419,24 @@ public static class MessageList
         }
     }
 
+    // A subset can start on a temporary sensor label. In the original run, later
+    // omissions still refer to the original setup, not the text at the cut.
+    private static void RestoreOmittedSensorLabels(VizMessage source, VizMessage setup, ref VizMessage output)
+    {
+        for (int i = 0; i < Math.Min(source.Spacecraft.Count, setup.Spacecraft.Count); i++)
+        {
+            var craft = source.Spacecraft[i];
+            var original = setup.Spacecraft[i];
+            if (craft.SpacecraftName != original.SpacecraftName) continue;
+            for (int j = 0; j < Math.Min(craft.GenericSensors.Count, original.GenericSensors.Count); j++)
+            {
+                if (craft.GenericSensors[j].HasLabel) continue;
+                if (output == source) output = source.Clone();
+                output.Spacecraft[i].GenericSensors[j].Label = original.GenericSensors[j].Label;
+            }
+        }
+    }
+
     internal static VizMessage MessageForRecording(int index, int start, VizMessage source = null)
     {
         lock (liveHistoryLock)
@@ -1460,6 +1481,8 @@ public static class MessageList
                 RestoreBodyMetadata(output, setup);
                 RestoreDeviceSetup(output, setup);
             }
+            if (!atBoundary && firstMessage != null && start > OverlayRunAt(index))
+                RestoreOmittedSensorLabels(source, restartSetups.At(index) ?? firstMessage, ref output);
             if (index == start && index > 0 && !IsRunStart(index))
             {
                 RestoreDialogs(index, source, ref output);

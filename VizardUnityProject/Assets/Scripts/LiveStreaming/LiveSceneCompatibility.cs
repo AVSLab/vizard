@@ -254,7 +254,7 @@ internal sealed class LiveSceneCompatibility
                     var b = actual.GenericSensors[j];
                     if (!a.Position.Equals(b.Position) || !a.NormalVector.Equals(b.NormalVector) ||
                         !a.FieldOfView.Equals(b.FieldOfView) || a.Size != b.Size ||
-                        a.Label != b.Label || !a.Color.Equals(b.Color))
+                        !a.Color.Equals(b.Color))
                         return $"Generic sensor {j} on spacecraft {i} changed its mount or configuration.";
                 }
                 for (int j = 0; j < expected.StorageDevices.Count; j++)

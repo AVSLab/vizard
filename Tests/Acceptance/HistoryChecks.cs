@@ -26,8 +26,7 @@ public sealed partial class AcceptanceProbe
         if (!restart)
         {
             Map(false, "Retained map");
-            Check(Read<GameObject>(stations.Single(), "myLabel").GetComponent<TMPro.TextMeshProUGUI>().text ==
-                  "Retained station", "retained station label");
+            Check(stations.Single().LabelText == "Retained station", "retained station label");
         }
     }
 

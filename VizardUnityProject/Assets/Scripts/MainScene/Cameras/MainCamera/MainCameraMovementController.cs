@@ -44,6 +44,10 @@ public class MainCameraMovementController : MonoBehaviour
 
     //Raycast to check for camera change target
     private RaycastHit[] overlappingHits;
+#if !VIZARD_OPENXR
+    private readonly LabelContextMenu labelMenu = new();
+    private void OnDisable() => labelMenu.Close();
+#endif
 
     private readonly int
         layerMask = (1 <<
@@ -69,6 +73,9 @@ public class MainCameraMovementController : MonoBehaviour
     void LateUpdate()
     {
         System.DateTime currentFrameTime = System.DateTime.Now;
+#if !VIZARD_OPENXR
+        labelMenu.Tick(this, waitUntilCamTransitionComplete);
+#endif
         //Prevent user input while transitioning to a different view scale
         if (!waitUntilCamTransitionComplete)
         {
@@ -189,8 +196,8 @@ public class MainCameraMovementController : MonoBehaviour
         return target ? target.gameObject : null;
     }
 
-    // Only scan the fleet on a desktop double-click. A distant spacecraft's projected
-    // model collider can be a fraction of a pixel even when its sprite is large.
+    // Desktop double-clicks and throttled label picking share this scan. A distant spacecraft's
+    // projected model collider can be a fraction of a pixel even when its sprite is large.
     internal GameObject FindDesktopTarget(Vector2 pointer)
     {
         var camera = MainCameraUtilities.MainCamera;

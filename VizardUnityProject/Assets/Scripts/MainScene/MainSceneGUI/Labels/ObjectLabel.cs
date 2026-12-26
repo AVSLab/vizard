@@ -22,6 +22,7 @@ using TMPro;
 /// <summary>
 /// Forces text label to track onscreen object's location 
 /// </summary>
+[DefaultExecutionOrder(100)] // Project after spacecraft and station updates.
 public class ObjectLabel : MonoBehaviour
 {
 	public Transform targetTransform;
@@ -56,9 +57,49 @@ public class ObjectLabel : MonoBehaviour
 		}
 	}
 
+	private Color32 statusColor;
+	private bool dynamicText;
+
+	internal void BindDynamic(Transform target, SpacecraftController owner, Vector2 offset)
+	{
+		targetTransform = target;
+		spacecraft = owner;
+		screenOffset = offset;
+		// Wait for this target's first projection before drawing a recycled view.
+		labelText.enabled = false;
+		if (dynamicText) return;
+		dynamicText = true;
+		labelText.richText = false;
+		labelText.parseCtrlCharacters = false;
+		labelText.raycastTarget = false;
+		labelText.OnPreRenderText += TintStatus;
+	}
+
+	internal void SetDynamicText(string title, string status, Color32 color)
+	{
+		statusColor = color;
+		labelText.text = string.IsNullOrEmpty(status) ? title : title + "\n" + status;
+		labelText.SetVerticesDirty(); // A color-only update leaves the string unchanged.
+	}
+
+	// Color the second line directly so telemetry is always literal text, never markup.
+	private void TintStatus(TMP_TextInfo info)
+	{
+		if (info.lineCount < 2) return;
+		for (int i = info.lineInfo[1].firstCharacterIndex; i < info.characterCount; i++)
+		{
+			var glyph = info.characterInfo[i];
+			if (!glyph.isVisible) continue;
+			var colors = info.meshInfo[glyph.materialReferenceIndex].colors32;
+			for (int j = 0; j < 4; j++) colors[glyph.vertexIndex + j] = statusColor;
+		}
+	}
+
 	private void Update()
 	{
 		if (!updatePosition) return;
+		// The location manager has already tested the marker's visibility.
+		if (dynamicText && !spacecraft && !labelText.enabled) labelText.enabled = true;
 
 #if VIZARD_OPENXR
 		if (spacecraft && !UpdateVisibility(true)) return;

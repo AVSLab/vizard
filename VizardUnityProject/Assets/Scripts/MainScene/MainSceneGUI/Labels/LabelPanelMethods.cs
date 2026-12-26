@@ -58,7 +58,7 @@ public class LabelPanelMethods : MonoBehaviour
 
 				newToggle.transform.SetParent(labelTogglePanel.transform);
 				newToggle.GetComponent<RectTransform>().localScale = Vector3.one;
-				newToggle.GetComponent<Toggle>().isOn = CheckGUISettings(child.gameObject.name);
+				newToggle.GetComponent<Toggle>().SetIsOnWithoutNotify(CheckGUISettings(child.gameObject.name));
 				RectTransformExtensions.SetRight(newToggle.GetComponent<RectTransform>(),0);
 				allToggles[count] = newToggle;
 				count+=1;

@@ -40,15 +40,10 @@ public class ToggleLabels : MonoBehaviour
 	}
 
 	private void ToggleAllLabelsInGroup(bool isOn){
-		foreach(Transform label in myLabelsHolder.transform){
-			GameObject controllingParent = label.gameObject.GetComponent<ObjectLabel>().targetTransform.gameObject;
-			if (checkParentActive){
-				controllingParent = controllingParent.transform.parent.gameObject;
-			}
-			if (controllingParent.activeInHierarchy){
-				label.gameObject.SetActive(isOn);
-			}
-		}
+		if (labelGroup == "GenericSensors") DynamicLabel.SensorGroupChanged = true;
+		bool dynamicGroup = labelGroup == "Spacecraft" || labelGroup == "Effectors" ||
+		                    labelGroup == "Locations" || labelGroup == "GenericSensors";
+		if (!dynamicGroup) SetLegacyLabels(isOn);
 		if (labelGroup=="Spacecraft"){
 			VizardGUISettings.ShowSpacecraftLabels = isOn;
 		}else if (labelGroup == "Effectors"){
@@ -93,4 +88,17 @@ public class ToggleLabels : MonoBehaviour
 		}
 	}
 
+
+	private void SetLegacyLabels(bool isOn)
+	{
+		foreach(Transform label in myLabelsHolder.transform){
+			GameObject controllingParent = label.gameObject.GetComponent<ObjectLabel>().targetTransform.gameObject;
+			if (checkParentActive){
+				controllingParent = controllingParent.transform.parent.gameObject;
+			}
+			if (controllingParent.activeInHierarchy){
+				label.gameObject.SetActive(isOn);
+			}
+		}
+	}
 }

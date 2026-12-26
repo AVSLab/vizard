@@ -105,6 +105,21 @@ or `32` in Basilisk. Omit it or use `-1` to keep the saved preference.
 The three rendering options are independent. Each supplied value applies
 at launch, and manual changes during playback take priority.
 
+Live object labels
+---------------------------------
+Right-click a spacecraft, sprite or ground marker to choose **Always show**,
+**Always hide**, **Follow group** or **Use script**. If a spacecraft has
+generic sensors, click the heading to cycle through them. Hover over a marker
+to read its name when its group is off. A label stays hidden when the object
+is occluded or the script explicitly hides the label.
+
+Basilisk can set `showLabel` on each spacecraft, location or generic sensor
+(1 shows, -1 hides, 0 follows the group). Set `sc.displayLabel` for a custom
+title and `sc.statusText` for live telemetry. Set either to `""` to clear it.
+Viewer choices override visibility until **Use script** is selected. Seek to
+45 seconds in `scenarioDynamicLabels.py` to see a fault, a battery reading
+and one station among 6,000 ground targets.
+
 Spacecraft sprites
 ---------------------------------
 In **File > Settings > Sprites**, move **Spacecraft size** to resize the whole

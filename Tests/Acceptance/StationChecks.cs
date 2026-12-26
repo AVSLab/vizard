@@ -13,7 +13,9 @@ public sealed partial class AcceptanceProbe
         var marker = All<DrawLocationMarker>().Single();
         var station = marker.GetComponentInChildren<FullLocationMethods>(true);
         station.UpdateLineRendererSettings(true);
-        var label = Read<GameObject>(marker, "myLabel").GetComponent<TMPro.TextMeshProUGUI>();
+        TMPro.TextMeshProUGUI CurrentLabel() => All<ObjectLabel>().SingleOrDefault(l =>
+            l.targetTransform && l.targetTransform.IsChildOf(marker.transform) && l.isActiveAndEnabled)
+            ?.GetComponent<TMPro.TextMeshProUGUI>();
         var receiver = All<SpacecraftController>().Single(x => x.name == "Chaser");
         receiver.antennaCollider.transform.localPosition = .25f * Vector3.back; // m, along body +X
         var other = All<SpacecraftController>().Single(x => x.name == "Target");
@@ -23,7 +25,7 @@ public sealed partial class AcceptanceProbe
         rig.position = -rig.forward * rig.position.magnitude;
         manager.SetOffset();
         yield return Wait();
-        Check(Bodies.ViewIsSpacecraftLocal && marker.isFullLocation && label.text == "Relay",
+        Check(Bodies.ViewIsSpacecraftLocal && marker.isFullLocation && CurrentLabel()?.text == "Relay",
               "full Earth station in spacecraft view");
         foreach (int n in new[] { 1, 2, 3, 4, 5, 9, 5, 6, 7, 8, 1 })
         {
@@ -83,7 +85,9 @@ public sealed partial class AcceptanceProbe
             string tag = (Bodies.ViewIsSpacecraftLocal ? "spacecraft" : "planet") + " station " + n;
             var lines = station.GetComponentsInChildren<LineRenderer>().Where(x => x.enabled).ToArray();
             // The marker is hidden by telemetry at 6 and by the near vehicle at 8.
-            Check(label.isActiveAndEnabled == (n != 6 && n != 8), tag + " label " + label.isActiveAndEnabled);
+            var label = CurrentLabel();
+            bool labeled = label && label.isActiveAndEnabled;
+            Check(labeled == (n != 6 && n != 8) && (!labeled || label.text == "Relay"), tag + " label " + labeled);
             bool visible = n != 2 && n != 3 && n != 6;
             int expected = n == 9 ? 2 : visible ? 1 : 0;
             Check(lines.Length == expected && station.antennasInRangeCoords.Count == lines.Length,

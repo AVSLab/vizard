@@ -30,7 +30,7 @@ public class GenericSensorHUDMethods : MonoBehaviour
 	public GameObject visibleScoop;
 	public GameObject visibleCone;
 	public GameObject edgeCircle;
-	public GameObject gsLabel;
+	internal DynamicLabel SensorLabel { get; private set; }
 	public bool labelSettingOnForThisSC;
 
 	private int spacecraftIndex;
@@ -53,7 +53,7 @@ public class GenericSensorHUDMethods : MonoBehaviour
 	private bool inSpriteMode;
 	private bool firstUpdate = true;
 
-	public GameObject InitializeGenericSensorHUDUnit(int scIndex, int sensIndex, float maxMeshDimension, bool showLabel)
+	internal DynamicLabel InitializeGenericSensorHUDUnit(int scIndex, int sensIndex, float maxMeshDimension, bool showLabel)
 	{
 		spacecraftIndex = scIndex;
 		sensorIndex = sensIndex;
@@ -96,25 +96,16 @@ public class GenericSensorHUDMethods : MonoBehaviour
 			Destroy(rectFrustum);
 		}
 		string scName = MessageList.FirstMessage.Spacecraft[scIndex].SpacecraftName;
-		string gsName = myMsg.Label;
-		if (gsName == "")
-		{
-			gsName = $"{scName} GS {sensorIndex}";
-		}
-
-		this.name = gsName + "HUD";
-
-		Vector2 gsScreenOffset = new Vector2(10,-10);
-		gsLabel=LabelMaker.CreateLabel(gsName, scName, this.gameObject, gsScreenOffset, "GenericSensors");
-		if ((!labelSettingOnForThisSC)||(myMsg.IsHidden)){
-			gsLabel.SetActive(false);
-		}
+		string fallback = $"{scName} GS {sensorIndex}";
+		name = (myMsg.Label.Length == 0 ? fallback : myMsg.Label) + "HUD";
+		SensorLabel = new DynamicLabel(fallback, gameObject, "GenericSensors", new Vector2(10, -10),
+			GetComponentInParent<SpacecraftController>());
 
 		lastModeColor= getModeColor(myMsg.ActivityStatus);
 		changeActivityColorAndActiveFaceVisibility(lastModeColor, false);
 		changeHUDVisibility(myMsg.IsHidden);
 
-		return gsLabel;
+		return SensorLabel;
 	}
 
 	private void SetFieldOfViewAndVisibleConeSize(float FOV, float size){
@@ -189,17 +180,9 @@ public class GenericSensorHUDMethods : MonoBehaviour
 		{
 			ApplyMeshDimUpdate(SpacecraftStateUtilities.GetMeshDimension(spacecraftIndex));
 		}
-		if (gsLabel !=null)
-		{
-			gsLabel.SetActive(VizardGUISettings.ShowGenericSensorLabels);
-		}
 	}
 
-	void OnDisable(){
-		if (gsLabel != null){
-			gsLabel.SetActive(false);
-		}
-	}
+	void OnDisable() => SensorLabel?.Release();
 
 	// Update is called once per frame
 	void FixedUpdate()
@@ -212,6 +195,18 @@ public class GenericSensorHUDMethods : MonoBehaviour
 			return;
 		}
 		var currentMsg = sensors[sensorIndex];
+		if (SensorLabel != null)
+		{
+			bool useGroup = DynamicLabel.SensorGroupChanged || SensorLabel.ViewerRule == DynamicLabel.Rule.Group;
+			bool groupOn = useGroup ? VizardGUISettings.ShowGenericSensorLabels : labelSettingOnForThisSC;
+			if (!inSpriteMode && !currentMsg.IsHidden && SensorLabel.Requested(currentMsg.ShowLabel, groupOn))
+			{
+				// A legacy sender may supply text only in the first sample of each run.
+				string text = currentMsg.HasLabel ? currentMsg.Label : SensorSetupLabel();
+				SensorLabel.Display(text.Length == 0 ? SensorLabel.Name : text);
+			}
+			else SensorLabel.Release();
+		}
 		if (!inSpriteMode){
 			if (currentMsg.IsHidden!= lastFrameHidden){
 				changeHUDVisibility(currentMsg.IsHidden);
@@ -245,6 +240,14 @@ public class GenericSensorHUDMethods : MonoBehaviour
 	}
 
 
+	private string SensorSetupLabel()
+	{
+		var setup = MessageList.OverlaySetup(MessageList.OverlayRunAt(MessageList.CurrentIndex));
+		if (spacecraftIndex >= setup.Spacecraft.Count) return "";
+		var sensors = setup.Spacecraft[spacecraftIndex].GenericSensors;
+		return sensorIndex < sensors.Count ? sensors[sensorIndex].Label : "";
+	}
+
 	private void changeActivityColorAndActiveFaceVisibility(Color colorToUse, bool isActiveMode){
 		if (useRectFrustum){
 			rectFrustum.GetComponent<DrawSensorFrustum>().SetActiveColor(colorToUse);
@@ -273,16 +276,7 @@ public class GenericSensorHUDMethods : MonoBehaviour
 		}else{
 			visibleCone.transform.parent.gameObject.SetActive(!isHidden);
 		}
-		if (gsLabel != null){
-			if ((!isHidden)&&(VizardGUISettings.ShowGenericSensorLabels))
-			{
-				gsLabel.SetActive(true);
-			}
-			else
-			{
-				gsLabel.SetActive(false);
-			}
-		}
+		if (isHidden) SensorLabel?.Release();
 	}
 	/// <summary>
 	/// This receives a BroadcastMessage from the parent Spacecraft when
@@ -291,7 +285,7 @@ public class GenericSensorHUDMethods : MonoBehaviour
 	/// <param name="spriteOn">True if attached spacecraft is in sprite mode</param>
 	public void ConfigureHUDForSpriteMode(bool spriteOn){
 		inSpriteMode = spriteOn;
-		changeHUDVisibility(inSpriteMode);
+		changeHUDVisibility(inSpriteMode || lastFrameHidden);
 	}
 
 }

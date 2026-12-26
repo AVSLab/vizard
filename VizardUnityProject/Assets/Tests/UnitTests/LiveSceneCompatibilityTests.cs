@@ -1502,6 +1502,69 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         return sample;
     }
 
+    [TestCase("Slewing")]
+    [TestCase("")]
+    public void SensorAndStatusTextAreTelemetryAcrossRecordingBoundaries(string text)
+    {
+        var setup = DeviceSetup();
+        var sample = setup.Clone();
+        var craft = sample.Spacecraft[0];
+        craft.DisplayLabel = "Observer";
+        craft.StatusText = "Battery 72%";
+        craft.ShowLabel = 1;
+        craft.GenericSensors[0].Label = text;
+        craft.GenericSensors[0].ShowLabel = -1;
+        sample.CurrentTime.FrameNumber++;
+        var compatibility = new LiveSceneCompatibility(setup);
+        Assert.IsNull(compatibility.GetMismatch(sample));
+        MessageList.AddLiveMessage(setup);
+        MessageList.AddLiveMessage(sample);
+        var restored = VizMessage.Parser.ParseFrom(MessageList.MessageForRecording(1, 1).ToByteArray()).Spacecraft[0];
+        Assert.AreEqual("Observer", restored.DisplayLabel);
+        Assert.AreEqual("Battery 72%", restored.StatusText);
+        Assert.AreEqual(1, restored.ShowLabel);
+        Assert.IsTrue(restored.GenericSensors[0].HasLabel);
+        Assert.AreEqual(text, restored.GenericSensors[0].Label);
+        Assert.AreEqual(-1, restored.GenericSensors[0].ShowLabel);
+        Assert.AreEqual("sensor", MessageList.FirstMessage.Spacecraft[0].GenericSensors[0].Label);
+        craft.GenericSensors[0].Position[0] += 1; // [m]
+        Assert.IsNotNull(compatibility.GetMismatch(sample));
+    }
+
+    [TestCase("sensor")]
+    [TestCase("")]
+    public void TrimmedRecordingRestoresOmittedSensorTextAfterTemporaryTitle(string initial)
+    {
+        var setup = DeviceSetup();
+        setup.Spacecraft[0].GenericSensors[0].Label = initial;
+        var temporary = DeviceTelemetry();
+        temporary.Spacecraft[0].GenericSensors[0].Label = "Busy";
+        var omitted = DeviceTelemetry();
+        MessageList.AddLiveMessage(setup);
+        MessageList.AddLiveMessage(temporary);
+        MessageList.AddLiveMessage(omitted);
+        Assert.AreEqual("Busy", MessageList.MessageForRecording(1, 1).Spacecraft[0].GenericSensors[0].Label);
+        var restored = MessageList.MessageForRecording(2, 1).Spacecraft[0].GenericSensors[0];
+        Assert.IsTrue(restored.HasLabel);
+        Assert.AreEqual(initial, restored.Label);
+        Assert.IsFalse(omitted.Spacecraft[0].GenericSensors[0].HasLabel);
+        Assert.IsFalse(MessageList.MessageForRecording(2, 0).Spacecraft[0].GenericSensors[0].HasLabel);
+    }
+
+    [Test]
+    public void StationLabelUpdatesDistinguishAbsenceFromClearAndInherit()
+    {
+        var station = new Types.Location { StationName = "A", Label = "Ready", ShowLabel = 1 };
+        var retained = MessageList.MergeLocation(station, new Types.Location { StationName = "A" });
+        Assert.AreEqual("Ready", retained.Label);
+        Assert.AreEqual(1, retained.ShowLabel);
+        var cleared = MessageList.MergeLocation(retained, new Types.Location { StationName = "A", Label = "", ShowLabel = 0 });
+        Assert.IsTrue(cleared.HasLabel && cleared.HasShowLabel);
+        Assert.AreEqual("", cleared.Label);
+        Assert.AreEqual(0, cleared.ShowLabel);
+        Assert.AreEqual("Ready", station.Label);
+    }
+
     private static void CheckDeviceSnapshot(Types.Spacecraft actual)
     {
         var expected = DeviceSetup().Spacecraft[0];

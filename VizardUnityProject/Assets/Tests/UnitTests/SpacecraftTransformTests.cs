@@ -59,6 +59,7 @@ public class SpacecraftTransformTests : PlaybackTestFixture
 
     private static void ResetScene()
     {
+        DynamicLabel.Reset();
         Cameras.ResetMainCameraUtilities();
         Craft.ResetSpacecraftStateUtilities();
         Bodies.ResetCelestialBodyStateUtilities();
@@ -387,6 +388,8 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         Place(blocker, Vector3.back * 25); // [Unity units]
         DisplayStep();
         Assert.IsFalse(text.enabled, "The new position blocks the label immediately.");
+        target.NameLabel.Display("Observer", "Updated telemetry");
+        Assert.IsFalse(text.enabled, "Telemetry changes must not undo occlusion.");
         Place(blocker, Vector3.up * 25); // [Unity units]
         DisplayStep();
         Assert.IsTrue(text.enabled, "The previous position no longer blocks the label.");
@@ -595,6 +598,176 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         Assert.IsTrue(text.enabled);
         var canvas = Settings.GUICanvas.GetComponent<RectTransform>();
         Assert.AreEqual(canvas.rect.position + new Vector2(100, 100), text.rectTransform.anchoredPosition);
+    }
+
+    [Test]
+    public void LabelTitleAndColorUpdateWithoutChangingIdentityOrLeakingOnReuse()
+    {
+        UseSphereColliders();
+        var text = AddLabel(target);
+        Settings.GUICanvas.AddComponent<Canvas>();
+        var sc = MessageList.CurrentMessage.Spacecraft[target.spacecraftIndex];
+        string key = sc.SpacecraftName;
+        sc.StatusText = "<b>RW friction</b>";
+        sc.DisplayLabel = "Observer";
+        sc.StatusColor = Google.Protobuf.ByteString.CopyFrom(255, 170, 0, 255);
+        DisplayStep();
+        Assert.AreEqual("Observer\n<b>RW friction</b>", text.text);
+        Assert.IsFalse(text.richText);
+        Assert.IsFalse(text.raycastTarget);
+        Assert.AreEqual(key, sc.SpacecraftName);
+        text.ForceMeshUpdate(true);
+        Assert.Greater(text.textInfo.characterCount, 9);
+        Assert.AreEqual(new Color32(255, 170, 0, 255), text.textInfo.meshInfo[0].colors32[32]);
+        sc.StatusColor = Google.Protobuf.ByteString.CopyFrom(0, 255, 0, 255);
+        DisplayStep();
+        text.ForceMeshUpdate(true);
+        Assert.Greater(text.textInfo.characterCount, 9);
+        Assert.AreEqual(new Color32(0, 255, 0, 255), text.textInfo.meshInfo[0].colors32[32]);
+        sc.ShowLabel = -1;
+        DisplayStep();
+        Assert.IsFalse(text.gameObject.activeSelf);
+        sc.DisplayLabel = sc.StatusText = "";
+        sc.ShowLabel = 1;
+        Settings.ShowSpacecraftLabels = false;
+        DisplayStep();
+        Assert.IsTrue(text.gameObject.activeSelf);
+        Assert.AreEqual(target.spacecraftName, text.text);
+        Assert.AreEqual(1, LabelMaker.labelHolders[0].transform.childCount);
+    }
+
+    [Test]
+    public void ContextMenuPinSurvivesScrubbingAndCanReturnToScript()
+    {
+        var text = AddLabel(target);
+        var label = target.NameLabel;
+        var menu = new LabelContextMenu();
+        Settings.ShowSpacecraftLabels = false;
+        void Choose(int index)
+        {
+            menu.Open(label, Vector2.zero);
+            var canvas = Settings.GUICanvas.transform;
+            var panel = canvas.GetChild(canvas.childCount - 1);
+            panel.GetChild(index).GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
+            DisplayStep();
+        }
+        Choose(2); // Always show.
+        Assert.IsTrue(text.gameObject.activeSelf);
+        var frame = MessageList.CurrentMessage.Clone();
+        frame.CurrentTime.FrameNumber = 2;
+        frame.Spacecraft[target.spacecraftIndex].ShowLabel = -1;
+        MessageList.AddLiveMessage(frame);
+        MessageList.SetNextIndex(1);
+        DisplayStep();
+        Assert.IsTrue(text.gameObject.activeSelf);
+        MessageList.SetNextIndex(0);
+        DisplayStep();
+        Assert.IsTrue(text.gameObject.activeSelf);
+        Choose(1); // Use script.
+        Assert.IsFalse(text.gameObject.activeSelf);
+    }
+
+    [TestCase(0, false, false)]
+    [TestCase(0, true, true)]
+    [TestCase(-1, true, false)]
+    [TestCase(1, false, true)]
+    public void ViewerChoicesOverrideScriptUntilReset(int script, bool group, bool visible)
+    {
+        Assert.AreEqual(visible, DynamicLabel.Visible(DynamicLabel.Rule.Script, script, group, false));
+        Assert.AreEqual(group, DynamicLabel.Visible(DynamicLabel.Rule.Group, script, group, false));
+        Assert.IsTrue(DynamicLabel.Visible(DynamicLabel.Rule.Show, script, group, false));
+        Assert.IsFalse(DynamicLabel.Visible(DynamicLabel.Rule.Hide, script, group, true));
+        Assert.AreEqual(script != -1, DynamicLabel.Visible(DynamicLabel.Rule.Script, script, group, true));
+    }
+
+    [Test]
+    public void SensorLabelUpdatesClearAndRespectDeviceVisibility()
+    {
+        SetUpOverlayCanvas();
+        Settings.UseShellLighting = true;
+        var sc = MessageList.CurrentMessage.Spacecraft[0];
+        var sensor = new VizMessage.Types.GenericSensor
+        {
+            Label = "Initial", ShowLabel = 1, Position = { 0, 0, 1 }, // [m]
+            NormalVector = { 0, 1, 0 }, FieldOfView = { 15 } // [deg]
+        };
+        sc.GenericSensors.Add(sensor);
+        var setup = MessageList.FirstMessage.Spacecraft[0];
+        if (setup.GenericSensors.Count == 0) setup.GenericSensors.Add(sensor.Clone());
+        var unit = Object.Instantiate(Resources.Load<GenericSensorHUDMethods>(
+            "Prefabs/SpacecraftHUD/GenericSensorHUD"), target.transform);
+        var label = unit.InitializeGenericSensorHUDUnit(0, 0, 1, false);
+        Assert.NotNull(label);
+        void Step() => unit.SendMessage("FixedUpdate");
+        Step();
+        var text = LabelMaker.EnsureGroup("GenericSensors").transform.GetChild(0).GetComponent<TMPro.TextMeshProUGUI>();
+        Assert.AreEqual("Initial", text.text);
+        sensor.Label = "Taking data";
+        Step();
+        Assert.AreEqual("Taking data", text.text);
+        sensor.IsHidden = true;
+        Step();
+        Assert.IsFalse(text.gameObject.activeSelf);
+        sensor.IsHidden = false;
+        sensor.Label = "";
+        Step();
+        Assert.AreEqual("chief GS 0", text.text);
+        unit.ConfigureHUDForSpriteMode(true);
+        Step();
+        Assert.IsFalse(text.gameObject.activeSelf);
+        unit.ConfigureHUDForSpriteMode(false);
+        sensor.ClearLabel();
+        Step();
+        Assert.AreEqual("Initial", text.text);
+        var restart = MessageList.FirstMessage.Clone();
+        restart.CurrentTime.FrameNumber = 0;
+        restart.Settings = new VizMessage.Types.VizSettingsPb();
+        restart.Spacecraft[0].GenericSensors[0].Label = "New run";
+        MessageList.AddLiveMessage(restart);
+        var sample = restart.Clone();
+        sample.Settings = null;
+        sample.CurrentTime.FrameNumber = 1;
+        sample.Spacecraft[0].GenericSensors[0].ClearLabel();
+        MessageList.AddLiveMessage(sample);
+        MessageList.SetNextIndex(2);
+        Step();
+        Assert.AreEqual("New run", text.text);
+        MessageList.SetNextIndex(0);
+        Step();
+        Assert.AreEqual("Initial", text.text);
+        sensor.ShowLabel = 0;
+        Step();
+        Assert.IsFalse(text.gameObject.activeSelf);
+        unit.labelSettingOnForThisSC = true;
+        Step();
+        Assert.IsTrue(text.gameObject.activeSelf);
+        label.ViewerRule = DynamicLabel.Rule.Group;
+        Step();
+        Assert.IsFalse(text.gameObject.activeSelf);
+    }
+
+    [Test]
+    public void HiddenLocationsDoNotAllocateTextAndReusedViewsRetarget()
+    {
+        SetUpOverlayCanvas();
+        var station = new DynamicLabel("A", target.gameObject, "Locations", Vector2.zero);
+        var next = new DynamicLabel("B", deputy.gameObject, "Locations", Vector2.zero);
+        var holder = LabelMaker.EnsureGroup("Locations").transform;
+        Assert.Zero(holder.childCount);
+        station.Display("First");
+        var instance = holder.GetChild(0);
+        station.Release();
+        Assert.IsFalse(instance.gameObject.activeSelf);
+        next.Display("Second");
+        Assert.AreEqual(1, holder.childCount);
+        Assert.AreSame(deputy.transform, instance.GetComponent<ObjectLabel>().targetTransform);
+        var text = instance.GetComponent<TMPro.TextMeshProUGUI>();
+        Assert.AreEqual("Second", text.text);
+        Assert.IsFalse(text.enabled, "Reusing a label must not flash it at its old position.");
+        StartLabel(instance);
+        instance.GetComponent<ObjectLabel>().SendMessage("Update");
+        Assert.IsTrue(text.enabled);
+        next.Release();
     }
 
     [Test]
@@ -2076,11 +2249,8 @@ public class SpacecraftTransformTests : PlaybackTestFixture
             station.Color.Add(new[] { 255, 255, 255, 255 });
         }
         var marker = manager.AddLocation(station, 0, false).GetComponent<DrawLocationMarker>();
-        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-        var label = ((GameObject)typeof(DrawLocationMarker).GetField("myLabel", flags).GetValue(marker))
-                        .GetComponent<TMPro.TextMeshProUGUI>();
         var color = marker.GetLocationColor();
-        var original = label.text;
+        var original = marker.LabelText;
         var sample = MessageList.CurrentMessage.Clone();
         sample.CurrentTime.FrameNumber = 2;
         sample.Locations.Add(
@@ -2088,10 +2258,10 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         MessageList.AddLiveMessage(sample);
         MessageList.SetNextIndex(1);
         marker.ProcessLocationMessage(sample.Locations[0], 1);
-        Assert.AreEqual("Changed", label.text);
+        Assert.AreEqual("Changed", marker.LabelText);
         MessageList.SetNextIndex(0);
         marker.SendMessage("FixedUpdate");
-        if (what != "color") Assert.AreEqual(original, label.text);
+        if (what != "color") Assert.AreEqual(original, marker.LabelText);
         if (what != "label") Assert.AreEqual(color, marker.GetLocationColor());
     }
 

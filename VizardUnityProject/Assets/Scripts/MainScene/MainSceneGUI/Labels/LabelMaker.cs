@@ -35,19 +35,7 @@ public class LabelMaker : MonoBehaviour
 
 
 	public static GameObject CreateLabel(string displayText, string parentObjectName, GameObject targetObject, Vector3 localOffset, string labelType, int alignment = 1){
-		GameObject parentHolder = null;
-
-		if (labelHolders.Count>0){
-			foreach(GameObject holder in labelHolders){
-				if (holder.name == labelType){
-					parentHolder = holder;
-					break;
-				}
-			}
-		}
-		if (parentHolder == null){
-			parentHolder = AddLabelGroup(labelType);
-		}
+		GameObject parentHolder = EnsureGroup(labelType);
 		// Create a new label
 		GameObject newLabel = Instantiate (Resources.Load ("Prefabs/GUIGenerics/FloatingLabel") as GameObject, parentHolder.transform, true);
 		newLabel.name = $"{parentObjectName} {labelType} {displayText}";
@@ -57,7 +45,10 @@ public class LabelMaker : MonoBehaviour
 		return newLabel;
 	}
 
-	private static GameObject AddLabelGroup(string labelGroup){
+	internal static GameObject EnsureGroup(string labelGroup){
+		foreach (GameObject holder in labelHolders)
+			if (holder && holder.name == labelGroup) return holder;
+
 		if (allLabelsHolder == null){
 			allLabelsHolder=GameObject.Find("ScenarioObjectLabels");
 		}
@@ -86,6 +77,7 @@ public class LabelMaker : MonoBehaviour
 
 	public static void ResetLabelMaker()
 	{
+		DynamicLabel.Reset();
 		allLabelsHolder = null;
 		labelHolders = new List<GameObject> ();
 		FontSize = 14;

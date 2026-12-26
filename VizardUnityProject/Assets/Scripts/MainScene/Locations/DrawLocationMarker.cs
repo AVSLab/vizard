@@ -19,7 +19,6 @@
 
 using System;
 using System.Collections.Generic;
-using TMPro;
 using UnityEngine;
 using VizProtobufferMessage;
 /// <summary>
@@ -30,7 +29,11 @@ using VizProtobufferMessage;
 /// </summary>
 public class DrawLocationMarker : MonoBehaviour
 {
-    private GameObject myLabel;
+    internal DynamicLabel MarkerLabel { get; private set; }
+    internal string LabelText { get; private set; }
+    private int showLabel;
+    internal LocationManager Manager { get; set; }
+    private bool checkLabel;
     private Color initialMarkerColor;
     private bool spriteMode;
     private bool hidden;
@@ -62,7 +65,7 @@ public class DrawLocationMarker : MonoBehaviour
     private int currentAppliedMsgIndex=-1;
     
     private Camera cameraToUse;
-    private readonly int layerMask = ((1 << 7) | (1 << 9) | (1 << 11) | (1 << 14)); //7=UnlitSC, 9=TrueBodySizeColliders, 11 = Spacecraft, 14 = Antenna (using this instead of LabelMarkers to get double work out of collider)
+    internal const int VisibilityLayers = ((1 << 7) | (1 << 9) | (1 << 11) | (1 << 14)); //7=UnlitSC, 9=TrueBodySizeColliders, 11 = Spacecraft, 14 = Antenna (using this instead of LabelMarkers to get double work out of collider)
     
     
 
@@ -90,8 +93,7 @@ public class DrawLocationMarker : MonoBehaviour
         bool parentFound = SetParentBody(myMsg.ParentBodyName);
         if (parentFound)
         {
-            myLabel = LabelMaker.CreateLabel(name, "Label", myMarker, new Vector2(10, 0), "Locations", 0);
-            myLabel.SetActive(VizardGUISettings.ShowLocationLabels);
+            MarkerLabel = new DynamicLabel(name, myMarker, "Locations", new Vector2(10, 0));
             SetLabelText(myMsg);
             if (isFullLocation)
             {
@@ -145,7 +147,7 @@ public class DrawLocationMarker : MonoBehaviour
     {
         bool visible = !beforeCreation && !hidden && !spriteMode;
         myMarker.SetActive(visible);
-        if (myLabel) myLabel.SetActive(visible && VizardGUISettings.ShowLocationLabels);
+        if (!visible) RequestLabel(false);
         if (fullLocationMethods) fullLocationMethods.gameObject.SetActive(visible);
     }
 
@@ -231,7 +233,8 @@ public class DrawLocationMarker : MonoBehaviour
     private void SetLabelText(VizMessage.Types.Location myMsg)
     {
         string text = string.IsNullOrEmpty(myMsg.Label) ? myMsg.StationName : myMsg.Label;
-        myLabel.GetComponent<TextMeshProUGUI>().text = text == "NOLABEL" ? "" : text;
+        LabelText = text == "NOLABEL" ? "" : text;
+        showLabel = myMsg.ShowLabel;
     }
 
     public void SetColor(Color newColor)
@@ -301,11 +304,26 @@ public class DrawLocationMarker : MonoBehaviour
     {
         Vector3 capsuleShape = new Vector3(1f, 1f, 1.2f) * desiredMarkerScale;
         float markerScale = VizardGUISettings.CalculateScaleForLocationMarker(transform);
-        myMarker.transform.localScale = capsuleShape * (markerScale / parentBody.transform.localScale.x);
-        if (VizardGUISettings.ShowLocationLabels)
-        {
-            myLabel.GetComponent<TextMeshProUGUI>().enabled = CheckLocationMarkerVisibleInCamera();
-        }
+        Vector3 scale = capsuleShape * (markerScale / parentBody.transform.localScale.x);
+        if (!myMarker.transform.localScale.Equals(scale)) myMarker.transform.localScale = scale;
+        RequestLabel(!hidden && !beforeCreation && !spriteMode && LabelText.Length != 0 &&
+                     MarkerLabel.Requested(showLabel, VizardGUISettings.ShowLocationLabels));
+    }
+
+    private void RequestLabel(bool requested)
+    {
+        if (checkLabel == requested) return;
+        checkLabel = requested;
+        if (Manager) Manager.TrackLabel(this, requested);
+        if (!requested) MarkerLabel?.Release();
+    }
+
+    private void OnDisable() => RequestLabel(false);
+
+    internal void RefreshLabel()
+    {
+        if (CheckLocationMarkerVisibleInCamera()) MarkerLabel.Display(LabelText);
+        else MarkerLabel.Release();
     }
 
     ///<remarks>This is called by a BroadcastMessage from parent body
@@ -322,11 +340,13 @@ public class DrawLocationMarker : MonoBehaviour
     {
         if (DataManager.FirstMessageDisplayed)
         {
+            Vector3 screen = cameraToUse.WorldToViewportPoint(transform.position);
+            if (screen.z <= 0 || screen.x < 0 || screen.x > 1 || screen.y < 0 || screen.y > 1) return false;
             Vector3 origin = cameraToUse.transform.position;
             Vector3 direction = transform.position - origin;
             float maxDistance = direction.magnitude * 1.2f;
 
-            if (Physics.Raycast(origin, direction, out var hit, maxDistance, layerMask))
+            if (Physics.Raycast(origin, direction, out var hit, maxDistance, VisibilityLayers))
             {
                 if (myMarker == hit.collider.gameObject)
                 {
@@ -360,7 +380,7 @@ public class DrawLocationMarker : MonoBehaviour
         // Unity can destroy the old station after a new run reused its name.
         var stations = CelestialBodyStateUtilities.LocationsDictionary;
         if (stations.TryGetValue(name, out var station) && station == this) stations.Remove(name);
-        Destroy(myLabel);
+        MarkerLabel?.Release();
     }
 
     public VizMessage.Types.Location GetCurrentLocationSettings()

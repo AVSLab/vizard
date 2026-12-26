@@ -34,6 +34,21 @@ public class LocationManager : MonoBehaviour
     private bool useFullLocations;
     private bool awaitingLineOptIn;
     private readonly StationLinkGeometry linkGeometry = new();
+    private readonly System.Collections.Generic.HashSet<DrawLocationMarker> requestedLabels = new();
+
+    internal void TrackLabel(DrawLocationMarker marker, bool requested)
+    {
+        if (requested) requestedLabels.Add(marker);
+        else requestedLabels.Remove(marker);
+    }
+
+    // Raycasts between marker writes can force Unity to synchronize the collider tree
+    // once per station. Query only requested labels after the physics step instead.
+    private void Update()
+    {
+        foreach (var marker in requestedLabels)
+            if (marker) marker.RefreshLabel();
+    }
     
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     private void Awake() => MessageList.OverlayHistoryCompressed += RemapAfterCompression;
@@ -187,6 +202,7 @@ public class LocationManager : MonoBehaviour
     public GameObject AddLocation(VizMessage.Types.Location newStation, int msgIndex, bool isFullLocation){
         GameObject newLocMarker = Instantiate (Resources.Load("Prefabs/LocationMarkerTemplate")as GameObject);
         DrawLocationMarker newLoc = newLocMarker.GetComponent<DrawLocationMarker>();
+        newLoc.Manager = this;
         bool buildSuccess = newLoc.InitializeLocationMarker(newStation, msgIndex, isFullLocation);
         if (buildSuccess)
         {

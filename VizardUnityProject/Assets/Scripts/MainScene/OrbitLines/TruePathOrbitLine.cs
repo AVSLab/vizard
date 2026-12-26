@@ -31,6 +31,10 @@ public class TruePathOrbitLine : MonoBehaviour
     [HideInInspector] public TruePathLinePlotter truePathLinePlotter;
     protected int SpacecraftIndex;
     protected GameObject SpacecraftObject;
+    private OrbitLineVisibility visibility;
+    internal bool Selected => visibility == null
+        ? VizardGUISettings.TruePathLinesVisible
+        : visibility.Visible(OrbitLineVisibility.Kind.Trajectory, MessageList.CurrentMessage.Spacecraft[SpacecraftIndex]);
     private int indexOfRelativeSpacecraft = -1;
     private int indexOfRelativeBody = -1;
 
@@ -65,6 +69,7 @@ public class TruePathOrbitLine : MonoBehaviour
     {
         SpacecraftObject = scObject;
         SpacecraftIndex = scIndex;
+        visibility = GetComponentInParent<OsculatingOrbitLine>()?.Visibility ?? new OrbitLineVisibility();
         indexOfRelativeBody = SpacecraftObject.GetComponent<SpacecraftController>().spacecraftParentBodyIndex;
         indexOfRelativeSpacecraft = VizardGUISettings.ChiefSpacecraftIndex;
         truePathLinePlotter.InitializeDrawTruePathLine(isUnitTest);
@@ -86,7 +91,10 @@ public class TruePathOrbitLine : MonoBehaviour
 
     private void UpdateHistoriesAndPointsToDraw()
     {
-        if (!VizardGUISettings.TruePathLinesVisible || MessageList.InBufferLoad) return;
+        if (MessageList.InBufferLoad) return;
+        bool selected = Selected;
+        truePathLinePlotter.SetVisible(selected);
+        if (!selected) return;
         if (!truePathLinePlotter.plotWithLineRenderers && !truePathLinePlotter.plotWithOpenGL) return;
 
         if (VizardGUISettings.TruePathLineMode == 4 &&

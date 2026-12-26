@@ -49,13 +49,21 @@ public static class VizardGUISettings
     }
 
     //Orbit Lines	
-    public static bool OsculatingOrbitLinesVisible = true;
+    public static bool OsculatingOrbitLinesVisible
+    {
+        get => OrbitLineVisibility.Orbit.Enabled;
+        set => OrbitLineVisibility.Orbit.Enabled = value;
+    }
 
     //Osculating orbit Options
     public static bool SpacecraftRelativeOsculatingOrbits;
 
     //True path trajectory Options
-    public static bool TruePathLinesVisible;
+    public static bool TruePathLinesVisible
+    {
+        get => OrbitLineVisibility.Trajectory.Enabled;
+        set => OrbitLineVisibility.Trajectory.Enabled = value;
+    }
 
     /*TruePathLineMode:
         1 for relative only to camera target current position(origin)
@@ -79,8 +87,16 @@ public static class VizardGUISettings
     public static int RelativeTruePathChangeCount;
 
     //GroundTracks
-    public static bool OsculatingGroundTrackOn = false;
-    public static bool TruePathGroundTrackOn = false;
+    public static bool OsculatingGroundTrackOn
+    {
+        get => OrbitLineVisibility.OrbitTrack.Enabled;
+        set => OrbitLineVisibility.OrbitTrack.Enabled = value;
+    }
+    public static bool TruePathGroundTrackOn
+    {
+        get => OrbitLineVisibility.TrajectoryTrack.Enabled;
+        set => OrbitLineVisibility.TrajectoryTrack.Enabled = value;
+    }
 
     //Skybox
     public static string CurrentSkybox;
@@ -632,7 +648,10 @@ public static class VizardGUISettings
         TrackCenterOfMass = false;
         MarkerVisibility = (false, true);
 
+        OrbitLineVisibility.Reset();
         OsculatingOrbitLinesVisible = true;
+        OsculatingGroundTrackOn = false;
+        TruePathGroundTrackOn = false;
 
         SpacecraftRelativeOsculatingOrbits = false;
         TruePathLinesVisible = false;

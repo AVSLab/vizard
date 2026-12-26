@@ -27,6 +27,15 @@ public class TruePathLinePlotter : MonoBehaviour
 {
     [HideInInspector]public bool isOrbitLine;
     private Transform truePathLineGroup;
+    private bool visible = true;
+
+    // Leave the controller awake to pick up later visibility changes, including after a seek.
+    internal void SetVisible(bool value)
+    {
+        if (visible == value) return;
+        visible = value;
+        if (truePathLineGroup) truePathLineGroup.gameObject.SetActive(visible && plotWithLineRenderers);
+    }
     private List<LineRenderer> truePathLinePieces = new List<LineRenderer>();
     
     public Color defaultTruePathColor = new Color(0f, (210f / 255f), 1f, 1f);
@@ -88,7 +97,7 @@ public class TruePathLinePlotter : MonoBehaviour
 
     public void OnRenderObject() 
     {
-        if (isOrbitLine) //Ground track lines dont use the OpenGL call
+        if (visible && isOrbitLine) //Ground track lines dont use the OpenGL call
         {
             //This is to draw the OpenGL true path lines
             if (VizardGUISettings.TruePathLinesVisible && plotWithOpenGL && !plotWithLineRenderers)
@@ -330,7 +339,7 @@ public class TruePathLinePlotter : MonoBehaviour
         plotWithOpenGL = showOpenGLLines;
         if (isOrbitLine)
         {
-            // The parent GameObject controls orbit visibility independently of the rendering mode.
+            // Rendering mode changes must preserve the per-spacecraft selection.
             plotWithLineRenderers = showLineRendererLines;
             foreach (var line in truePathLinePieces) line.ConfigureOrbit(plotWithOpenGL && plotWithLineRenderers);
         }
@@ -339,7 +348,7 @@ public class TruePathLinePlotter : MonoBehaviour
             plotWithLineRenderers = showLineRendererLines && VizardGUISettings.TruePathGroundTrackOn;
         }
 
-        transform.GetChild(0).gameObject.SetActive(plotWithLineRenderers);
+        transform.GetChild(0).gameObject.SetActive(visible && plotWithLineRenderers);
     }
     
 }

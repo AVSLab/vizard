@@ -51,6 +51,7 @@ public class UserGUISettings : MonoBehaviour
 		{
 			Debug.Log($"Message settings is null.");
 		}
+		OrbitLineVisibility.BeginScenario(MessageList.FirstMessage);
 	}
 
 	public void ResetUserSettings()

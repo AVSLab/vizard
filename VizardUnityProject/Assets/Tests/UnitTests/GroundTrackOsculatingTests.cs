@@ -159,6 +159,30 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
     }
 
     [Test]
+    public void HiddenOrbitComputesElementsOnlyWhenItsTrackNeedsThem()
+    {
+        AddFrame();
+        AddFrame();
+        var craft = MessageList.CurrentMessage.Spacecraft[0];
+        VizardGUISettings.OsculatingOrbitLinesVisible = true;
+        craft.ShowOsculatingOrbitLine = -1;
+        craft.ShowOsculatingGroundTrack = -1;
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        Draw();
+        Assert.Zero(orbit.ElementRevision);
+        Assert.IsFalse(orbit.osculatingOrbitLinePlotter.enabled);
+        Assert.IsFalse(line.enabled || track.markerSphere.activeSelf);
+        craft.ShowOsculatingGroundTrack = 1;
+        Draw();
+        CheckTrack();
+        Assert.AreEqual(1, orbit.ElementRevision);
+        Assert.IsFalse(orbit.osculatingOrbitLinePlotter.enabled);
+        craft.ShowOsculatingGroundTrack = -1;
+        Draw();
+        Assert.IsFalse(line.enabled || track.markerSphere.activeSelf);
+    }
+
+    [Test]
     public void SingleLiveFrameInitializesWithGroundTracksOff()
     {
         VizardGUISettings.OsculatingGroundTrackOn = false;

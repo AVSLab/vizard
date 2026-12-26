@@ -881,6 +881,33 @@ public class TestTruePathTrajectory : PlaybackTestFixture
     }
 
     [Test]
+    public void HiddenTrajectorySkipsHistoryAndRecoversInTheHiddenChiefFrame()
+    {
+        StartLiveTrajectory();
+        var orbit = CreateLiveOrbit();
+        var path = orbit.truePathOrbitLine;
+        var renderer = path.GetComponentInChildren<LineRenderer>(true);
+        var sample = MessageList.CurrentMessage;
+        sample.Spacecraft[0].ShowTrueTrajectoryLine = -1;
+        sample.Spacecraft[1].ShowTrueTrajectoryLine = -1;
+        SelectChiefFrame();
+        path.CallTruePathUpdate();
+        Assert.Zero(path.truePathLinePlotter.PointCount);
+        Assert.IsFalse(renderer.gameObject.activeInHierarchy);
+        orbit.osculatingOrbitLinePlotter.UpdateLinePlotters(true, false, true);
+        orbit.osculatingOrbitLinePlotter.UpdateLinePlotters(true, true, true);
+        Assert.IsFalse(renderer.gameObject.activeInHierarchy);
+        sample.Spacecraft[0].ShowTrueTrajectoryLine = 1;
+        path.CallTruePathUpdate();
+        Assert.IsTrue(renderer.gameObject.activeInHierarchy);
+        Assert.AreEqual(2, renderer.positionCount);
+        Assert.AreEqual(2, SpacecraftStateUtilities.ChiefPositions.GetLength(0));
+        sample.Spacecraft[0].ShowTrueTrajectoryLine = -1;
+        path.CallTruePathUpdate();
+        Assert.IsFalse(renderer.gameObject.activeInHierarchy);
+    }
+
+    [Test]
     public void ChangingChiefClearsAndRestoresTheRenderedLine()
     {
         StartLiveTrajectory();

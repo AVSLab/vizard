@@ -75,35 +75,41 @@ public class ViewMenuMethods : MonoBehaviour
 
 	private void Update()
 	{
+		// Scripted selections may enable a line category while the menu is open.
+		if (orbitLinesToggle && !SpacecraftStateUtilities.SpacecraftMsgOnly) SyncLineToggles();
 		if (!centerOfMassToggle) return;
 		TrackingPointMenu.SyncMarker(centerOfMassToggle, MainCameraUtilities.TryGetCenterOfMass(out _));
+	}
+
+	private void SyncLineToggles()
+	{
+		orbitLinesToggle.SetIsOnWithoutNotify(VizardGUISettings.OsculatingOrbitLinesVisible);
+		truePathLinesToggle.SetIsOnWithoutNotify(VizardGUISettings.TruePathLinesVisible);
+		oscGroundTracksToggle.SetIsOnWithoutNotify(VizardGUISettings.OsculatingGroundTrackOn);
+		truePathGroundTracksToggle.SetIsOnWithoutNotify(VizardGUISettings.TruePathGroundTrackOn);
 	}
 
 	void OnEnable()
 	{
 		CheckForPlanets();
 		CheckForEffectors();
-		orbitLinesToggle.isOn = VizardGUISettings.OsculatingOrbitLinesVisible;
-		oscRelativeOrbitsToggle.isOn = VizardGUISettings.SpacecraftRelativeOsculatingOrbits;
+		if (!SpacecraftStateUtilities.SpacecraftMsgOnly) SyncLineToggles();
+		// Frame selection callbacks enable their line category. Opening View must preserve a hidden selection.
+		oscRelativeOrbitsToggle.SetIsOnWithoutNotify(VizardGUISettings.SpacecraftRelativeOsculatingOrbits);
+		scRelHillFrameToggle.SetIsOnWithoutNotify(VizardGUISettings.SpacecraftRelativeOrbitMode == 1);
+		scRelVelocityFrameToggle.SetIsOnWithoutNotify(VizardGUISettings.SpacecraftRelativeOrbitMode == 2);
+		scRelInertialFrameToggle.SetIsOnWithoutNotify(VizardGUISettings.SpacecraftRelativeOrbitMode == 3);
 
-		truePathLinesToggle.isOn = (VizardGUISettings.TruePathLinesVisible);
-		scRelHillFrameToggle.isOn = VizardGUISettings.SpacecraftRelativeOrbitMode==1;
-		scRelVelocityFrameToggle.isOn = VizardGUISettings.SpacecraftRelativeOrbitMode==2;
-		scRelInertialFrameToggle.isOn = VizardGUISettings.SpacecraftRelativeOrbitMode == 3;
-
-		trueSpacecraftRelativeOrbitsToggle.isOn = VizardGUISettings.TruePathLineMode == 2;
-		trueBodyRelativeOrbitsToggle.isOn = VizardGUISettings.TruePathLineMode == 3;
-		trueRotatingFramesToggle.isOn = VizardGUISettings.TruePathLineMode == 4;
-		trueFixedFramesToggle.isOn = VizardGUISettings.TruePathLineMode == 5;
+		trueSpacecraftRelativeOrbitsToggle.SetIsOnWithoutNotify(VizardGUISettings.TruePathLineMode == 2);
+		trueBodyRelativeOrbitsToggle.SetIsOnWithoutNotify(VizardGUISettings.TruePathLineMode == 3);
+		trueRotatingFramesToggle.SetIsOnWithoutNotify(VizardGUISettings.TruePathLineMode == 4);
+		trueFixedFramesToggle.SetIsOnWithoutNotify(VizardGUISettings.TruePathLineMode == 5);
 
 		cameraTargetCSToggle.isOn = VizardGUISettings.CameraTargetCSOn;
 		allSpacecraftCSToggle.isOn = VizardGUISettings.AllSpacecraftCSOn;
 		allPlanetsCSToggle.isOn = VizardGUISettings.AllPlanetCSOn;
 		showHillFrameToggle.isOn = VizardGUISettings.ShowHillFrame;
 		showVelFrameToggle.isOn = VizardGUISettings.ShowVelocityFrame;
-
-		oscGroundTracksToggle.isOn = VizardGUISettings.OsculatingGroundTrackOn;
-		truePathGroundTracksToggle.isOn = VizardGUISettings.TruePathGroundTrackOn;
 
 		SetRelativeOrbitOptionsInteractable();
 		
@@ -505,20 +511,11 @@ void Start ()
 	private void ToggleOsculatingGroundTracks(bool isOn)
 	{
 		VizardGUISettings.OsculatingGroundTrackOn = isOn;
-		foreach (GameObject line in SpacecraftStateUtilities.SpacecraftOrbitLinesList)
-		{
-			line.GetComponentInChildren<GroundTrackOsculating>().ToggleOsculatingGroundTrackLine(isOn);
-		}
-		
 	}
 
 	private void ToggleTruePathGroundTracks(bool isOn)
 	{
 		VizardGUISettings.TruePathGroundTrackOn = isOn;
-		foreach (GameObject line in SpacecraftStateUtilities.SpacecraftOrbitLinesList)
-		{
-			line.GetComponentInChildren<GroundTrackTruePath>().ToggleTruePathGroundTrackLine(isOn);
-		}
 	}
 
 	private void SetRelativeOrbitOptionsInteractable()

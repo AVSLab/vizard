@@ -20,6 +20,8 @@
 using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using VizProtobufferMessage;
 using Bodies = CelestialBodyStateUtilities;
 using Cameras = MainCameraUtilities;
@@ -813,6 +815,254 @@ public class SpacecraftTransformTests : PlaybackTestFixture
     }
 
     [Test]
+    public void DesktopPickingUsesTheWindowMousePosition()
+    {
+        var previous = Mouse.current;
+        var mouse = InputSystem.AddDevice<Mouse>();
+        try
+        {
+            var expected = new Vector2(918, 473); // [px] Position inside the player window.
+            InputSystem.QueueStateEvent(mouse, new MouseState { position = expected });
+            InputSystem.Update();
+            Assert.AreSame(mouse, Mouse.current);
+            Assert.AreEqual(expected, MainCameraMovementController.DesktopPointer);
+        }
+        finally
+        {
+            InputSystem.RemoveDevice(mouse);
+            previous?.MakeCurrent();
+        }
+    }
+
+    [Test]
+    public void ControlClickOnlyOpensOnceAndBlocksCameraDragUntilRelease()
+    {
+        var picker = Cameras.MainCamera.gameObject.AddComponent<Picker>();
+        Assert.IsTrue(picker.RouteDesktopPress(primary: true, primaryDown: true, secondaryDown: false, control: true));
+        Assert.IsFalse(picker.CameraPressAllowed);
+        Assert.IsFalse(picker.RouteDesktopPress(primary: true, primaryDown: false, secondaryDown: false, control: false));
+        Assert.IsFalse(picker.CameraPressAllowed, "Releasing Control first must not start a camera drag.");
+        Assert.IsFalse(picker.RouteDesktopPress(false, false, false, false));
+        Assert.IsTrue(picker.CameraPressAllowed);
+        Assert.IsTrue(picker.RouteDesktopPress(false, false, true, false), "A regular right-click still works.");
+        Assert.IsFalse(picker.RouteDesktopPress(true, true, false, false));
+        Assert.IsTrue(picker.CameraPressAllowed);
+    }
+
+    [Test]
+    public void SmallSpritePreviewNamesTheMenuTargetWithoutShowingHiddenLabelText()
+    {
+        var labelText = AddLabel(deputy);
+        var canvas = Settings.GUICanvas.GetComponent<RectTransform>();
+        canvas.sizeDelta = new Vector2(900, 600); // [px]
+        var sample = MessageList.CurrentMessage.Spacecraft[1];
+        sample.ShowLabel = -1;
+        sample.DisplayLabel = "Hidden caption";
+        sample.StatusText = "Hidden status";
+        var camera = Cameras.MainCamera;
+        camera.pixelRect = new Rect(0, 0, 1200, 900); // [px]
+        camera.farClipPlane = 10000; // [Unity units]
+        var picker = camera.gameObject.AddComponent<Picker>();
+        Craft.ParentSpacecraftList.Add(deputy.gameObject);
+        Settings.ShowSpritesForSpacecraft = true;
+        deputy.ManualSpriteSize = 1;
+        deputy.OverrideSprite(Settings.GetSprite("CIRCLE"), Color.gray, null);
+        var position = new Vector3(5000000, 0, 20000000); // [Unity units]
+        Place(deputy, position);
+        Place(panel, position + Vector3.up * 3); // [Unity units]
+        DisplayStep();
+        Vector2 center = camera.WorldToScreenPoint(deputy.transform.position);
+        Vector2 pointer = center + Vector2.right * (5 * SpriteSizing.DisplayScale); // [px] Outside the small dot.
+        var label = LabelContextMenu.Pick(picker, pointer);
+        Assert.AreSame(deputy.NameLabel, label);
+        Assert.AreSame(deputy.gameObject, picker.FindDesktopTarget(pointer));
+        Assert.IsNull(picker.FindDesktopTarget(center + Vector2.right * (6.1f * SpriteSizing.DisplayScale)));
+        var menu = new LabelContextMenu();
+        menu.Preview(label, pointer);
+        var hint = canvas.Find("Sprite hover");
+        var name = hint.GetComponentInChildren<TMPro.TextMeshProUGUI>();
+        Assert.AreEqual(deputy.spacecraftName, name.text);
+        Assert.IsFalse(hint.GetComponent<UnityEngine.UI.Image>().raycastTarget || name.raycastTarget);
+        Assert.IsFalse(labelText.gameObject.activeSelf);
+        Assert.IsFalse(label.Hovered);
+        menu.Preview(null, Vector2.zero);
+        Assert.IsFalse(hint.gameObject.activeSelf);
+        menu.Preview(label, pointer);
+        Assert.IsTrue(hint.gameObject.activeSelf, "Reuse the same tooltip.");
+        menu.Open(LabelContextMenu.Pick(picker, pointer), pointer);
+        Assert.IsFalse(hint.gameObject.activeSelf);
+        var heading = canvas.GetChild(canvas.childCount - 1).GetChild(0);
+        StringAssert.Contains(name.text, heading.GetComponentInChildren<TMPro.TextMeshProUGUI>().text);
+        menu.Dispose();
+
+        // An unobstructed pointer just beyond a planet's limb cannot select a hidden sprite.
+        var middle = camera.ScreenToWorldPoint(new Vector3(center.x, center.y, 80)); // [Unity units]
+        var side = camera.ScreenToWorldPoint(new Vector3(pointer.x, pointer.y, 80)); // [Unity units]
+        var body = CreateBlocker(middle);
+        body.GetComponentInChildren<SphereCollider>().radius = Vector3.Distance(side, middle) * 0.5f;
+        DisplayStep();
+        Assert.IsNull(picker.FindDesktopTarget(pointer));
+    }
+
+    [Test]
+    public void ContextMenuKeepsTextOpaqueOverTranslucentRows()
+    {
+        AddLabel(target);
+        var menu = new LabelContextMenu();
+        menu.Open(target.NameLabel, Vector2.zero);
+        var canvas = Settings.GUICanvas.transform;
+        var panel = canvas.GetChild(canvas.childCount - 1);
+        float backdrop = panel.GetComponent<UnityEngine.UI.Image>().color.a;
+        foreach (Transform row in panel)
+        {
+            var colors = row.GetComponent<UnityEngine.UI.Button>().colors;
+            float opacity = backdrop + (1 - backdrop) * colors.normalColor.a;
+            Assert.That(opacity, Is.InRange(0.75f, 0.9f));
+            Assert.Greater(colors.highlightedColor.a, colors.normalColor.a);
+            Assert.AreEqual(1f, row.GetComponentInChildren<TMPro.TextMeshProUGUI>().color.a);
+        }
+        menu.Dispose();
+    }
+
+    [Test]
+    public void OrbitMenuKeepsFourIndependentChoicesAndRestoresScript()
+    {
+        AddLabel(target);
+        var template = Resources.Load<GameObject>("Prefabs/OrbitLineTemplate");
+        target.orbitLine = Object.Instantiate(template, root.transform);
+        var selection = target.orbitLine.GetComponent<OsculatingOrbitLine>().Visibility;
+        var menu = new LabelContextMenu();
+        void Choose(int section, int option)
+        {
+            menu.Open(target.NameLabel, Vector2.zero);
+            var canvas = Settings.GUICanvas.transform;
+            var panel = canvas.GetChild(canvas.childCount - 1);
+            panel.GetChild(section).GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
+            panel.GetChild(option).GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
+        }
+        Choose(1, 2); // Label, Always show.
+        Assert.AreEqual(DynamicLabel.Rule.Show, target.NameLabel.ViewerRule);
+        for (int i = 0; i < 4; i++)
+        {
+            Choose(i + 2, 3); // Hide this line.
+            Assert.AreEqual(OrbitLineVisibility.Rule.Hide, selection[(OrbitLineVisibility.Kind)i]);
+        }
+        Choose(2, 1);
+        Choose(3, 2);
+        Choose(4, 4);
+        Assert.AreEqual(OrbitLineVisibility.Rule.Script, selection[OrbitLineVisibility.Kind.Orbit]);
+        Assert.AreEqual(OrbitLineVisibility.Rule.Show, selection[OrbitLineVisibility.Kind.Trajectory]);
+        Assert.AreEqual(OrbitLineVisibility.Rule.Fleet, selection[OrbitLineVisibility.Kind.OrbitTrack]);
+        Assert.AreEqual(OrbitLineVisibility.Rule.Hide, selection[OrbitLineVisibility.Kind.TrajectoryTrack]);
+        Assert.AreEqual(DynamicLabel.Rule.Show, target.NameLabel.ViewerRule);
+    }
+
+    [Test]
+    public void ViewerCanSelectOneTrajectoryOrTurnOnTheWholeFleetInAnOlderRecording()
+    {
+        var frame = MessageList.CurrentMessage;
+        var target = frame.Spacecraft[0];
+        var other = frame.Spacecraft[1];
+        const OrbitLineVisibility.Kind kind = OrbitLineVisibility.Kind.Trajectory;
+        Settings.TruePathLinesVisible = false;
+        OrbitLineVisibility.BeginScenario(frame);
+        var imager = new OrbitLineVisibility();
+        var peer = new OrbitLineVisibility();
+        Assert.IsFalse(imager.Visible(kind, target));
+        Assert.IsFalse(OrbitLineVisibility.ShowRequiresView(kind));
+        imager[kind] = OrbitLineVisibility.Rule.Show;
+        Assert.IsTrue(imager.Visible(kind, target));
+        Assert.IsFalse(peer.Visible(kind, other));
+        Settings.TruePathLinesVisible = false;
+        Assert.IsTrue(OrbitLineVisibility.ShowRequiresView(kind));
+        var next = frame.Clone();
+        next.CurrentTime.FrameNumber++;
+        MessageList.AddLiveMessage(next);
+        MessageList.SetNextIndex(1, sliderMoved: true);
+        Assert.AreEqual(1, MessageList.CurrentIndex);
+        Assert.IsFalse(imager.Visible(kind, MessageList.CurrentMessage.Spacecraft[0]));
+        Settings.TruePathLinesVisible = true;
+        Assert.IsTrue(imager.Visible(kind, MessageList.CurrentMessage.Spacecraft[0]));
+        Assert.IsFalse(peer.Visible(kind, MessageList.CurrentMessage.Spacecraft[1]));
+        MessageList.SetNextIndex(0, sliderMoved: true);
+        Assert.AreEqual(0, MessageList.CurrentIndex);
+        Assert.IsTrue(imager.Visible(kind, MessageList.CurrentMessage.Spacecraft[0]));
+        peer[kind] = OrbitLineVisibility.Rule.Show;
+        peer[kind] = OrbitLineVisibility.Rule.Show;
+        imager[kind] = OrbitLineVisibility.Rule.Script;
+        Assert.IsFalse(imager.Visible(kind, target));
+        Assert.IsTrue(peer.Visible(kind, other));
+        peer[kind] = OrbitLineVisibility.Rule.Script;
+        Assert.IsFalse(Settings.TruePathLinesVisible);
+
+        Settings.TruePathLinesVisible = true;
+        Assert.IsTrue(imager.Visible(kind, target));
+        Assert.IsTrue(peer.Visible(kind, other));
+    }
+
+    [Test]
+    public void LateScriptSelectionRespectsAViewerWhoAlreadyHidTheCategory()
+    {
+        var frame = MessageList.CurrentMessage;
+        var imager = new OrbitLineVisibility();
+        var peer = new OrbitLineVisibility();
+        const OrbitLineVisibility.Kind kind = OrbitLineVisibility.Kind.TrajectoryTrack;
+        Settings.TruePathGroundTrackOn = false;
+        OrbitLineVisibility.BeginScenario(frame);
+        imager[kind] = OrbitLineVisibility.Rule.Show;
+        Settings.TruePathGroundTrackOn = false;
+        frame.Spacecraft[1].ShowTrueTrajectoryGroundTrack = 1;
+        Assert.IsFalse(peer.Visible(kind, frame.Spacecraft[1]));
+        imager[kind] = OrbitLineVisibility.Rule.Script;
+        Settings.TruePathGroundTrackOn = true;
+        Assert.IsTrue(peer.Visible(kind, frame.Spacecraft[1]));
+        Assert.IsFalse(imager.Visible(kind, frame.Spacecraft[0]));
+    }
+
+    [Test]
+    public void SelectiveLinesRespectMasterSwitchesAndLateScriptChanges()
+    {
+        Settings.OsculatingOrbitLinesVisible = false;
+        Settings.TruePathLinesVisible = false;
+        Settings.OsculatingGroundTrackOn = true;
+        Settings.TruePathGroundTrackOn = false;
+        var frame = MessageList.CurrentMessage;
+        var imager = frame.Spacecraft[0];
+        var other = frame.Spacecraft[1];
+        imager.ShowOsculatingOrbitLine = 1;
+        imager.ShowOsculatingGroundTrack = -1;
+        imager.ShowTrueTrajectoryGroundTrack = 1;
+        OrbitLineVisibility.BeginScenario(frame);
+        var selection = new OrbitLineVisibility();
+        const OrbitLineVisibility.Kind orbit = OrbitLineVisibility.Kind.Orbit;
+        Assert.IsTrue(Settings.OsculatingOrbitLinesVisible);
+        Assert.IsTrue(selection.Visible(orbit, imager));
+        Assert.IsFalse(selection.Visible(orbit, other));
+        Assert.IsFalse(OrbitLineVisibility.Orbit.ShowInherited);
+        Assert.IsFalse(selection.Visible(OrbitLineVisibility.Kind.OrbitTrack, imager));
+        Assert.IsTrue(selection.Visible(OrbitLineVisibility.Kind.OrbitTrack, other));
+        Assert.IsTrue(selection.Visible(OrbitLineVisibility.Kind.TrajectoryTrack, imager));
+        Assert.IsFalse(selection.Visible(OrbitLineVisibility.Kind.TrajectoryTrack, other));
+        Assert.IsFalse(Settings.TruePathLinesVisible);
+        other.ShowTrueTrajectoryLine = 1;
+        Assert.IsTrue(selection.Visible(OrbitLineVisibility.Kind.Trajectory, other));
+        Assert.IsFalse(selection.Visible(OrbitLineVisibility.Kind.Trajectory, imager));
+        Settings.OsculatingOrbitLinesVisible = false;
+        Assert.IsFalse(selection.Visible(orbit, imager));
+        Settings.OsculatingOrbitLinesVisible = true;
+        Assert.IsTrue(selection.Visible(orbit, imager));
+        Assert.IsFalse(selection.Visible(orbit, other));
+        selection[orbit] = OrbitLineVisibility.Rule.Fleet;
+        Assert.IsFalse(selection.Visible(orbit, imager));
+        selection[orbit] = OrbitLineVisibility.Rule.Show;
+        Assert.IsTrue(selection.Visible(orbit, other));
+        selection[orbit] = OrbitLineVisibility.Rule.Script;
+        Assert.IsFalse(selection.Visible(orbit, other));
+        OrbitLineVisibility.BeginScenario(frame);
+        Assert.IsTrue(selection.Visible(orbit, other), "A fresh fleet can inherit an enabled switch.");
+    }
+
+    [Test]
     public void ContextMenuPinSurvivesScrubbingAndCanReturnToScript()
     {
         var text = AddLabel(target);
@@ -1052,8 +1302,7 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         Assert.IsFalse(deputy.spacecraftSprite.activeInHierarchy);
     }
 
-    [Test]
-    public void OverlappingSpritesPreferClosestCenterThenFrontMarker()
+    private Picker SetUpOverlappingSprites()
     {
         var camera = Cameras.MainCamera;
         camera.pixelRect = new Rect(0, 0, 1200, 900); // [px]
@@ -1073,6 +1322,36 @@ public class SpacecraftTransformTests : PlaybackTestFixture
             position[1] = position[2] = 0;
         }
         DisplayStep();
+        return picker;
+    }
+
+    [Test]
+    public void DirectHitWinsBeforeNearestSmallSpriteRegardlessOfFleetOrder()
+    {
+        var picker = SetUpOverlappingSprites();
+        var camera = Cameras.MainCamera;
+        Vector2 center = camera.pixelRect.center;
+        float scale = SpriteSizing.DisplayScale;
+        float depth = camera.WorldToScreenPoint(deputy.transform.position).z;
+        var offset = camera.ScreenToWorldPoint(new Vector3(center.x + 8 * scale, center.y, depth)); // [Unity units]
+        MessageList.CurrentMessage.Spacecraft[1].Position[1] = offset.x * Bodies.LocalPlanetViewScale; // [m]
+        deputy.ManualSpriteSize = 1;
+        DisplayStep();
+        Vector2 pointer = center + Vector2.right * (5 * scale); // [px]
+        Assert.AreSame(target.gameObject, picker.FindDesktopTarget(pointer));
+        Craft.ParentSpacecraftList.Reverse();
+        Assert.AreSame(target.gameObject, picker.FindDesktopTarget(pointer));
+        target.ManualSpriteSize = 1;
+        DisplayStep();
+        Assert.AreSame(deputy.gameObject, picker.FindDesktopTarget(pointer));
+        Assert.AreSame(target.gameObject, picker.FindDesktopTarget(center + Vector2.right * (3 * scale)));
+    }
+
+    [Test]
+    public void OverlappingSpritesPreferClosestCenterThenFrontMarker()
+    {
+        var picker = SetUpOverlappingSprites();
+        var camera = Cameras.MainCamera;
         var center = camera.pixelRect.center;
         Assert.AreSame(deputy.gameObject, picker.FindDesktopTarget(center));
         MessageList.CurrentMessage.Spacecraft[1].Position[1] = Bodies.LocalPlanetViewScale; // [m]

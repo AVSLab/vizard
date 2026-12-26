@@ -105,9 +105,32 @@ or `32` in Basilisk. Omit it or use `-1` to keep the saved preference.
 The three rendering options are independent. Each supplied value applies
 at launch, and manual changes during playback take priority.
 
+Spacecraft orbit lines and ground tracks
+----------------------------------------
+Hover over a sprite to preview the spacecraft name. Right-click the spacecraft
+or its sprite, or Control-click on macOS. Select **Osculating orbit**,
+**True trajectory**, **Osculating ground track** or **True ground track**.
+Select **Show**, **Hide**, **Follow fleet** or **Use script**. Each **View**
+switch hides and restores its category without losing individual selections.
+Viewer choices persist across seeks. **Use script** restores the current sample.
+
+Hovering, opening the menu and double-clicking to focus all use a minimum
+sprite selection diameter of 12 display points. Direct hits take priority.
+In a gap, the closest visible sprite within reach wins. The temporary name
+leaves the recorded labels, status text and sprite sizes unchanged.
+
+In Basilisk, set `showOsculatingOrbitLine`, `showTrueTrajectoryLine`,
+`showOsculatingGroundTrack` and `showTrueTrajectoryGroundTrack` on each
+`viz.scData[i]`. Use 1 to include a line, -1 to exclude it or 0 to follow
+the fleet. If a category starts off, its first explicit inclusion enables
+just the selected spacecraft. The fleet settings still choose the reference
+frames. In `scenarioOrbitLineVisibility.py`, seek past 15 minutes to watch
+two imaging spacecraft exchange displays among 100 resident space objects.
+
 Live object labels
 ---------------------------------
-Right-click a spacecraft, sprite or ground marker to choose **Always show**,
+Right-click a spacecraft, sprite or ground marker. Open **Label** if the menu
+also lists orbit lines. Choose **Always show**,
 **Always hide**, **Follow group** or **Use script**. If a spacecraft has
 generic sensors, click the heading to cycle through them. Hover over a marker
 to read its name when its group is off. A label stays hidden when the object

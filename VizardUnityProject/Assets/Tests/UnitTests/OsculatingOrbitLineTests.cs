@@ -1120,6 +1120,24 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
     }
 
     [Test]
+    public void OrbitSelectionHidesBothArcsAndFollowsTheCurrentSample()
+    {
+        AddFrame();
+        Draw(View.Planet);
+        AddFrame(anomaly: 0.5); // [rad]
+        MessageList.CurrentMessage.Spacecraft[0].ShowOsculatingOrbitLine = -1;
+        updateOrbit();
+        Assert.IsFalse(past.enabled || future.enabled);
+        MessageList.SetNextIndex(0);
+        Draw(View.Planet);
+        MessageList.SetNextIndex(1);
+        updateOrbit();
+        Assert.IsFalse(past.enabled || future.enabled);
+        MessageList.CurrentMessage.Spacecraft[0].ShowOsculatingOrbitLine = 1;
+        Draw(View.Planet);
+    }
+
+    [Test]
     public void HiddenOrbitCatchesUpAfterGroundTrackAdvances()
     {
         bool previous = Settings.OsculatingGroundTrackOn;

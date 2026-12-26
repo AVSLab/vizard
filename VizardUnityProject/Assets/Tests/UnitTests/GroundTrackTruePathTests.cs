@@ -522,6 +522,28 @@ public class GroundTrackTruePathTests : PlaybackTestFixture
     }
 
     [Test]
+    public void GroupSkipsScriptHiddenPeerUntilASeekRestoresIt()
+    {
+        var tracks = CreateFleet(3);
+        AddFleetFrame(3);
+        AddFleetFrame(3).Spacecraft[1].ShowTrueTrajectoryGroundTrack = -1;
+        MessageList.SetNextIndex(1);
+        DrawTrack(tracks[0])();
+        var peer = tracks[1];
+        var segment = FirstSegment(peer);
+        Assert.Zero(segment.positionCount);
+        DrawTrack(peer)();
+        Assert.IsFalse(segment.gameObject.activeInHierarchy || peer.markerSphere.activeSelf);
+        Assert.Zero(segment.positionCount);
+        Assert.AreEqual(2, FirstSegment(tracks[2]).positionCount);
+        MessageList.SetNextIndex(0);
+        DrawTrack(peer)();
+        Assert.IsTrue(segment.gameObject.activeInHierarchy && peer.markerSphere.activeSelf);
+        Assert.AreEqual(2, segment.positionCount);
+        Assert.AreEqual(segment.GetPosition(0), peer.markerSphere.transform.localPosition);
+    }
+
+    [Test]
     public void GroundTrackGroupRebuildsOnceRegardlessOfCallbackOrder()
     {
         var tracks = CreateFleet(18);

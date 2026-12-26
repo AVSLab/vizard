@@ -33,6 +33,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 	public double parentBodyMu=1000000;
 	public bool isSpacecraft;
 	public bool updatePrimaryBody = false;
+	internal readonly OrbitLineVisibility Visibility = new();
 	
 	private int segmentsPer360;
 	private float pastOrbitDegreeRangeRadians=-Mathf.PI;
@@ -178,14 +179,22 @@ public class OsculatingOrbitLine : MonoBehaviour
 
 	internal void LateUpdate()
 	{
-		bool showOrbits = VizardGUISettings.OsculatingOrbitLinesVisible &&
-		                  (osculatingOrbitLinePlotter.plotWithLineRenderer || osculatingOrbitLinePlotter.plotWithOpenGL);
-		if (showOrbits || VizardGUISettings.OsculatingGroundTrackOn)
+		bool showOrbits = OrbitLineVisibility.Orbit.ShowInherited;
+		bool showTrack = false;
+		if (isSpacecraft)
+		{
+			var craft = MessageList.CurrentMessage.Spacecraft[bodyIndex];
+			showOrbits = Visibility.Visible(OrbitLineVisibility.Kind.Orbit, craft);
+			showTrack = Visibility.Visible(OrbitLineVisibility.Kind.OrbitTrack, craft);
+			groundTrackOsculating.SetVisible(showTrack);
+		}
+		showOrbits &= osculatingOrbitLinePlotter.plotWithLineRenderer || osculatingOrbitLinePlotter.plotWithOpenGL;
+		if (showOrbits || showTrack)
 		{
 			CalculateOrbitalElements();
 			// Playback can advance during FixedUpdate. The parent and orbital elements
 			// are now both current, even when the orbit line itself is hidden.
-			if (isSpacecraft && VizardGUISettings.OsculatingGroundTrackOn)
+			if (showTrack)
 			{
 				groundTrackOsculating.RefreshFromOrbit();
 			}
@@ -541,7 +550,7 @@ public class OsculatingOrbitLine : MonoBehaviour
 	
 	public void ToggleTruePathLineGameObject(bool toggleOn)
 	{
-		truePathOrbitLine.gameObject.SetActive(toggleOn);
+		truePathOrbitLine.truePathLinePlotter.SetVisible(toggleOn && truePathOrbitLine.Selected);
 	}
 	
 }

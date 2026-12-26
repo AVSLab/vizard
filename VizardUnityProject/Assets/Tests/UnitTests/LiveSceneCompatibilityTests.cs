@@ -1552,6 +1552,43 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
     }
 
     [Test]
+    public void TrimmedRecordingKeepsCurrentLineSelectionsAndReturnsToFleetDefaults()
+    {
+        var setup = Frame(1);
+        setup.Spacecraft[0].ShowOsculatingOrbitLine = 1;
+        var compatibility = new LiveSceneCompatibility(setup);
+        var sample = Frame(1);
+        sample.CurrentTime.FrameNumber = 2;
+        sample.Settings = null;
+        var craft = sample.Spacecraft[0];
+        craft.ShowOsculatingOrbitLine = -1;
+        craft.ShowTrueTrajectoryLine = 1;
+        craft.ShowOsculatingGroundTrack = 1;
+        craft.ShowTrueTrajectoryGroundTrack = -1;
+        var inherit = Frame(1);
+        inherit.CurrentTime.FrameNumber = 3;
+        inherit.Settings = null;
+        Assert.IsNull(compatibility.GetMismatch(sample));
+        Assert.IsNull(compatibility.GetMismatch(inherit));
+        MessageList.AddLiveMessage(setup);
+        MessageList.AddLiveMessage(sample);
+        MessageList.AddLiveMessage(inherit);
+
+        Types.Spacecraft Read(int index) =>
+            VizMessage.Parser.ParseFrom(MessageList.MessageForRecording(index, 1).ToByteArray()).Spacecraft[0];
+        var selected = Read(1);
+        Assert.AreEqual(-1, selected.ShowOsculatingOrbitLine);
+        Assert.AreEqual(1, selected.ShowTrueTrajectoryLine);
+        Assert.AreEqual(1, selected.ShowOsculatingGroundTrack);
+        Assert.AreEqual(-1, selected.ShowTrueTrajectoryGroundTrack);
+        var reset = Read(2);
+        Assert.Zero(reset.ShowOsculatingOrbitLine);
+        Assert.Zero(reset.ShowTrueTrajectoryLine);
+        Assert.Zero(reset.ShowOsculatingGroundTrack);
+        Assert.Zero(reset.ShowTrueTrajectoryGroundTrack);
+    }
+
+    [Test]
     public void StationLabelUpdatesDistinguishAbsenceFromClearAndInherit()
     {
         var station = new Types.Location { StationName = "A", Label = "Ready", ShowLabel = 1 };

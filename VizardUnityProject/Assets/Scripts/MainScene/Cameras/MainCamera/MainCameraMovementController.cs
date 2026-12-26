@@ -46,7 +46,20 @@ public class MainCameraMovementController : MonoBehaviour
     private RaycastHit[] overlappingHits;
 #if !VIZARD_OPENXR
     private readonly LabelContextMenu labelMenu = new();
-    private void OnDisable() => labelMenu.Close();
+    private bool contextPress;
+    private void OnDisable() => labelMenu.Dispose();
+
+    // Consume the entire Control-click even when Control is released before the mouse button.
+    internal bool RouteDesktopPress(bool primary, bool primaryDown, bool secondaryDown, bool control)
+    {
+        if (!primary) contextPress = false;
+        if (!secondaryDown && !(primaryDown && control)) return false;
+        contextPress = primary;
+        lastClickTime = float.NegativeInfinity;
+        return true;
+    }
+
+    internal bool CameraPressAllowed => !contextPress;
 #endif
 
     private readonly int
@@ -73,14 +86,22 @@ public class MainCameraMovementController : MonoBehaviour
     void LateUpdate()
     {
         System.DateTime currentFrameTime = System.DateTime.Now;
+        bool primary = Input.GetMouseButton(0);
 #if !VIZARD_OPENXR
-        labelMenu.Tick(this, waitUntilCamTransitionComplete);
+        bool control = false;
+#if UNITY_STANDALONE_OSX || UNITY_EDITOR_OSX
+        control = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl) ||
+                  UnityEngine.InputSystem.Keyboard.current?.ctrlKey.isPressed == true;
+#endif
+        bool open = RouteDesktopPress(primary, Input.GetMouseButtonDown(0), Input.GetMouseButtonDown(1), control);
+        labelMenu.Tick(this, waitUntilCamTransitionComplete, open);
+        primary &= CameraPressAllowed;
 #endif
         //Prevent user input while transitioning to a different view scale
         if (!waitUntilCamTransitionComplete)
         {
             // Check for mouse (touchpad) down and cursor is NOT over GUI element
-            if (Input.GetMouseButton(0) && (!EventSystem.current.IsPointerOverGameObject()))
+            if (primary && !EventSystem.current.IsPointerOverGameObject())
             {
                 // If mouse down last frame, enable Drag Panning if time out is met
                 if (LastFrameLeftMouseButtonDown)
@@ -97,7 +118,7 @@ public class MainCameraMovementController : MonoBehaviour
                     if (DoubleClick())
                     {
                         //See if the previous click was close enough to count as double click
-                        CheckForChangeTarget(Input.mousePosition);
+                        CheckForChangeTarget(DesktopPointer);
                     }
                 }
 
@@ -196,6 +217,11 @@ public class MainCameraMovementController : MonoBehaviour
         return target ? target.gameObject : null;
     }
 
+    // Use the same window-relative pointer as the UI. On macOS the legacy
+    // cursor position can be outside the window that received the click.
+    internal static Vector2 DesktopPointer =>
+        UnityEngine.InputSystem.Mouse.current?.position.ReadValue() ?? (Vector2)Input.mousePosition;
+
     // Desktop double-clicks and throttled label picking share this scan. A distant spacecraft's
     // projected model collider can be a fraction of a pixel even when its sprite is large.
     internal GameObject FindDesktopTarget(Vector2 pointer)
@@ -205,6 +231,7 @@ public class MainCameraMovementController : MonoBehaviour
         Ray ray = camera.ScreenPointToRay(pointer);
         var fleet = SpacecraftStateUtilities.ParentSpacecraftList;
         GameObject closest = null;
+        bool directHit = false;
         float bestDistance = float.PositiveInfinity, bestDepth = float.PositiveInfinity;
         float? obstructionDepth = null;
         if (fleet != null)
@@ -212,14 +239,19 @@ public class MainCameraMovementController : MonoBehaviour
             foreach (var obj in fleet)
             {
                 if (!obj || !obj.TryGetComponent<SpacecraftController>(out var craft) ||
-                    !craft.HitSprite(camera, pointer, out float distance, out float depth)) continue;
+                    !craft.HitSprite(camera, pointer, out float distance, out float depth, out bool direct)) continue;
+                // A visible marker under the pointer always wins over a nearby small marker.
+                if (directHit && !direct) continue;
+                if (direct == directHit &&
+                    (distance > bestDistance || (distance == bestDistance && depth >= bestDepth))) continue;
                 // A planet can cover just part of the marker. Test the clicked pixel once
                 // and compare in camera depth, including for overlapping sprites.
                 obstructionDepth ??= Physics.Raycast(ray, out var hit, Mathf.Infinity, SpacecraftController.VisibilityLayers)
                     ? camera.WorldToScreenPoint(hit.point).z : float.PositiveInfinity;
-                if (depth > obstructionDepth.Value) continue;
-                if (distance > bestDistance || (distance == bestDistance && depth >= bestDepth)) continue;
+                // Outside the artwork, the pointer can be clear while the sprite is behind a planet.
+                if (depth > obstructionDepth.Value || (!direct && !craft.LabelsVisible())) continue;
                 closest = obj;
+                directHit = direct;
                 bestDistance = distance;
                 bestDepth = depth;
             }

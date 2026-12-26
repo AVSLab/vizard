@@ -9,6 +9,7 @@ public class GroundTrackTruePath : MonoBehaviour
     public GameObject markerSphere;
     private TruePathLinePlotter truePathLinePlotter;
     private SpacecraftController sc;
+    private OrbitLineVisibility visibility;
     private int scIndex;
     private int bodyIndex = -1;
     private string lastParentBodySetting;
@@ -33,21 +34,29 @@ public class GroundTrackTruePath : MonoBehaviour
     public void InitializeTruePathGroundTrack(int mySCIndex)
     {
         scIndex = mySCIndex;
+        visibility = GetComponentInParent<OsculatingOrbitLine>().Visibility;
         sc = SpacecraftStateUtilities.GetSpacecraftObject(scIndex).GetComponent<SpacecraftController>();
         truePathLinePlotter.InitializeDrawTruePathLine();
     }
 
     private void FixedUpdate()
     {
-        if (!VizardGUISettings.TruePathGroundTrackOn || !truePathLinePlotter.plotWithLineRenderers ||
-            MessageList.InBufferLoad || MessageList.DesiredNextIndex != -1) return;
+        if (MessageList.InBufferLoad || MessageList.DesiredNextIndex != -1) return;
+        var message = MessageList.CurrentMessage;
+        bool selected = Selected(message);
+        truePathLinePlotter.SetVisible(selected);
+        if (markerSphere.activeSelf != selected)
+        {
+            markerSphere.SetActive(selected);
+            if (selected) UpdateMarkerAppearance();
+        }
+        if (!selected) return;
 
         int first = MessageList.FirstMessageIndexOfPlottedMessages;
         int current = MessageList.CurrentIndex;
         int last = MessageList.LastMessageIndexOfPlottedMessages;
         if (current < first || current > last) return;
 
-        var message = MessageList.CurrentMessage;
         UpdateParentBody(message.Spacecraft[scIndex].GroundTrackBodyName);
 
         // Camera motion can move or rescale the projected body while playback is paused.
@@ -80,6 +89,9 @@ public class GroundTrackTruePath : MonoBehaviour
         markerSphere.transform.localPosition = frame.BodyFixedPoint(frame.Spacecraft[scIndex]);
         markerIndex = current;
     }
+
+    private bool Selected(VizMessage message) => truePathLinePlotter.plotWithLineRenderers &&
+        visibility.Visible(OrbitLineVisibility.Kind.TrajectoryTrack, message.Spacecraft[scIndex]);
 
     private void UpdateParentBody(string setting)
     {
@@ -128,7 +140,7 @@ public class GroundTrackTruePath : MonoBehaviour
                 continue;
             var peer = orbit.groundTrackLineTruePath;
             if (!peer || !peer.isActiveAndEnabled || peer.sc != controller || peer.scIndex != index ||
-                !peer.truePathLinePlotter.plotWithLineRenderers) continue;
+                !peer.Selected(message)) continue;
 
             // A controller can change parent after its track ran. Leave completed tracks and
             // isolated parent changes to their own callback so the line and marker move together.

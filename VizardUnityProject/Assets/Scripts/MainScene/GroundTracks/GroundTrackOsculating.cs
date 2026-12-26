@@ -79,7 +79,8 @@ public class GroundTrackOsculating : MonoBehaviour
 	    oscOrbitLine = ooL;
 	    
 	    SetParentBody();
-	    ToggleOsculatingGroundTrackLine(VizardGUISettings.OsculatingGroundTrackOn);
+	    ToggleOsculatingGroundTrackLine(ooL.Visibility.Visible(OrbitLineVisibility.Kind.OrbitTrack,
+	        MessageList.CurrentMessage.Spacecraft[scIndex]));
     }
 
     void FixedUpdate()
@@ -497,6 +498,11 @@ public class GroundTrackOsculating : MonoBehaviour
 		    forceGroundTrackUpdate = true;
     }
     
+
+	internal void SetVisible(bool visible)
+	{
+		if (groundTrackLine.enabled != visible) ToggleOsculatingGroundTrackLine(visible);
+	}
 
 	public void ToggleOsculatingGroundTrackLine(bool isOn)
 	{

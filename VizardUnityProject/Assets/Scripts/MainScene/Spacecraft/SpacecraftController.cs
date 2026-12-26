@@ -1214,9 +1214,10 @@ public class SpacecraftController : MonoBehaviour {
     // Desktop picking and label placement use the same outer edge, including the shader stroke.
     private float SpriteRadius => CurrentSpriteSize * SpriteSizing.PointsPerStep * 0.5f + (appearance?.Outline ?? 0f);
 
-    internal bool HitSprite(Camera camera, Vector2 pointer, out float distanceSquared, out float depth)
+    internal bool HitSprite(Camera camera, Vector2 pointer, out float distanceSquared, out float depth, out bool direct)
     {
         distanceSquared = depth = 0;
+        direct = false;
         if (!spriteWasOnLastFrame || !spacecraftSprite || !spacecraftSprite.activeInHierarchy ||
             (camera.cullingMask & (1 << spacecraftSprite.layer)) == 0) return false;
         var marker = SpriteRenderer;
@@ -1228,11 +1229,18 @@ public class SpacecraftController : MonoBehaviour {
         if (depth < camera.nearClipPlane || depth > camera.farClipPlane) return false;
         Vector2 delta = pointer - (Vector2)center;
         distanceSquared = delta.sqrMagnitude;
-        float radius = SpriteRadius * SpriteSizing.DisplayScale;
-        if (Mathf.Abs(delta.x) > radius || Mathf.Abs(delta.y) > radius) return false;
-        // Styled primitives share a quad. Keep circular markers distinct at overlapping corners.
-        bool circle = appearance?.IsCircle ?? marker.sprite.name == "circle_primitive";
-        return !circle || distanceSquared <= radius * radius;
+        const float minimumDiameter = 12f; // [display points]
+        float scale = SpriteSizing.DisplayScale;
+        float radius = SpriteRadius * scale;
+        if (Mathf.Abs(delta.x) <= radius && Mathf.Abs(delta.y) <= radius)
+        {
+            // Styled primitives share a quad. Preserve the actual shape for direct hits.
+            bool circle = appearance?.IsCircle ?? marker.sprite.name == "circle_primitive";
+            direct = !circle || distanceSquared <= radius * radius;
+            if (direct) return true;
+        }
+        float minimumRadius = 0.5f * minimumDiameter * scale;
+        return distanceSquared <= minimumRadius * minimumRadius && camera.pixelRect.Contains(center);
     }
 
     internal void ScaleSprite(Camera camera, float parentScale)

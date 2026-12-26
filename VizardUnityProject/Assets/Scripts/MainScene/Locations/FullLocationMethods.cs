@@ -66,6 +66,11 @@ public class FullLocationMethods : MonoBehaviour
     private int activeLineCount;
     private Material stationLineMaterial;
     private Color lineColor;
+    private string stationName;
+    private readonly List<Color?> linkColors = new();
+    private readonly List<Color?> appliedColors = new();
+    private MaterialPropertyBlock linkProperties;
+    private static readonly int ColorId = Shader.PropertyToID("_Color");
 
     static void CreateLineMaterial()
     {
@@ -110,6 +115,7 @@ public class FullLocationMethods : MonoBehaviour
     private void ClearLinks()
     {
         antennasInRangeCoords.Clear();
+        linkColors.Clear();
         SetActiveLineCount(0);
     }
 
@@ -147,6 +153,7 @@ public class FullLocationMethods : MonoBehaviour
 
     public void InitializeFullLocation(VizMessage.Types.Location myMsg, float parentBodyRadius, Color stationColor, bool targetAntennasOnly = false)
     {
+        stationName = myMsg.StationName;
         entireSpacecraftIsTarget = !targetAntennasOnly;
         parentLocation = transform.parent.GetComponent<DrawLocationMarker>();
         SetColor(stationColor);
@@ -173,8 +180,8 @@ public class FullLocationMethods : MonoBehaviour
         if (lineColor.Equals(newColor)) return;
         lineColor = newColor;
         if (stationLineMaterial) stationLineMaterial.color = lineColor;
-        foreach (var line in lineRenderers)
-            line.startColor = line.endColor = lineColor;
+        for (int i = 0; i < lineRenderers.Count; i++)
+            if (!appliedColors[i].HasValue) lineRenderers[i].startColor = lineRenderers[i].endColor = lineColor;
     }
 
     private void SetFieldOfViewAndVisibleConeSize(float fieldOfView, float range, float parentBodyRadius)
@@ -337,13 +344,48 @@ public class FullLocationMethods : MonoBehaviour
         }
     }
 
+    // A null color preserves the legacy station material. Activity is scoped to
+    // this frame and this exact station, even when multiple cones overlap.
+    internal bool TryLinkColor(SpacecraftController craft, out Color? color)
+    {
+        color = null;
+        bool inherit = parentLocation.LinkGeometry?.ShowInherited ?? true;
+        if (!craft) return inherit;
+        var spacecraft = MessageList.CurrentMessage.Spacecraft;
+        if ((uint)craft.spacecraftIndex >= (uint)spacecraft.Count) return false;
+        var vehicle = spacecraft[craft.spacecraftIndex];
+        int mode = vehicle.ShowLocationCommLines;
+        if (mode < 0 || mode > 2 || (mode == 0 && !inherit)) return false;
+
+        for (int i = 0; i < vehicle.LocationLinks.Count; i++)
+        {
+            var link = vehicle.LocationLinks[i];
+            if (link.StationName != stationName || link.State < 1 || link.State > 3) continue;
+            var rgba = link.Color;
+            // Like the existing station lines, keep the line opaque.
+            color = rgba.Length == 4 ? (Color)new Color32(rgba[0], rgba[1], rgba[2], 255)
+                : link.State == 1 ? Color.green : link.State == 2 ? Color.cyan : Color.yellow;
+            return true;
+        }
+        if (mode == 2) return false;
+        if (mode == 1) color = new Color(lineColor.r * .45f, lineColor.g * .45f, lineColor.b * .45f);
+        return true;
+    }
+
+    internal void AddLink(Vector3 position, Color? color)
+    {
+        antennasInRangeCoords.Add(position);
+        linkColors.Add(color);
+    }
+
     private void DrawLinesToAntennaInRange()
     {
         antennasInRangeCoords.Clear();
+        linkColors.Clear();
         // Different display scales can change the order of the vehicles or
         // remove a sprite's hull collider. Test those links in physical space.
         var geometry = parentLocation.LinkGeometry;
-        if (geometry != null && geometry.AppendLinks(parentLocation, FOV, stationRange, antennasInRangeCoords))
+        if (geometry != null && geometry.AppendLinks(parentLocation, FOV, stationRange, this))
         {
             UpdateLineRenderers();
             return;
@@ -356,6 +398,7 @@ public class FullLocationMethods : MonoBehaviour
             {
                 if (geometry != null && geometry.IsProjectedReceiver(antBody)) continue;
                 antBody.TryGetComponent<SpacecraftController>(out var craft);
+                if (!TryLinkColor(craft, out var color)) continue;
                 var endpoint = craft ? craft.antennaCollider.transform : antBody.transform;
                 if (stationRange >= 0)
                 {
@@ -381,7 +424,7 @@ public class FullLocationMethods : MonoBehaviour
                     if (OrbitVectorMath.Magnitude(separation) > stationRange) continue;
                 }
                 if (CheckAntennaLineOfSight(antBody, endpoint.position))
-                    antennasInRangeCoords.Add(endpoint.position);
+                    AddLink(endpoint.position, color);
             }
             else
             {
@@ -408,16 +451,33 @@ public class FullLocationMethods : MonoBehaviour
                     stationLineMaterial = new Material(newLineRenderer.sharedMaterial) { color = lineColor };
                 newLineRenderer.sharedMaterial = stationLineMaterial;
                 lineRenderers.Add(newLineRenderer);
+                appliedColors.Add(null);
             }
 
             SetActiveLineCount(antennasInRangeCoords.Count);
             Vector3 myPosition = transform.position;
             for (int i = 0; i < activeLineCount; i++)
             {
+                ApplyLinkColor(i, i < linkColors.Count ? linkColors[i] : null);
                 lineRenderers[i].SetPosition(0, myPosition);
                 lineRenderers[i].SetPosition(1, antennasInRangeCoords[i]);
             }
         }
+    }
+
+    private void ApplyLinkColor(int index, Color? color)
+    {
+        if (appliedColors[index] == color) return;
+        appliedColors[index] = color;
+        var line = lineRenderers[index];
+        line.startColor = line.endColor = color ?? lineColor;
+        if (color.HasValue)
+        {
+            linkProperties ??= new MaterialPropertyBlock();
+            linkProperties.SetColor(ColorId, color.Value);
+            line.SetPropertyBlock(linkProperties);
+        }
+        else line.SetPropertyBlock(null);
     }
 
     public double[] GetRawAntennaPosition() => parentLocation.GetRawAntennaPosition();
@@ -435,10 +495,19 @@ public class FullLocationMethods : MonoBehaviour
             lineMaterial.SetPass(0);
 
             // Draw lines
+            var legacyColor = visibleCone.GetComponent<MeshRenderer>().material.color;
+            var previous = legacyColor;
             GL.Begin(GL.LINES);
-            GL.Color(visibleCone.GetComponent<MeshRenderer>().material.color);
-            foreach (Vector3 endPt in antennasInRangeCoords)
+            GL.Color(legacyColor);
+            for (int i = 0; i < antennasInRangeCoords.Count; i++)
             {
+                var color = i < linkColors.Count ? linkColors[i] ?? legacyColor : legacyColor;
+                if (color != previous)
+                {
+                    GL.Color(color);
+                    previous = color;
+                }
+                var endPt = antennasInRangeCoords[i];
                 // One vertex at transform position
                 Vector3 transform1 = transform.position;
                 GL.Vertex3(transform1.x, transform1.y, transform1.z);

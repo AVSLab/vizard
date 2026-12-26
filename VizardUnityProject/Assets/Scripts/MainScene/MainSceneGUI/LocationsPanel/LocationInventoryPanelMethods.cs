@@ -41,11 +41,17 @@ public class LocationInventoryPanelMethods : MonoBehaviour
 		removeLocationButton.onClick.AddListener(CleanAllAntennaLists);
     }
 
-    // Update is called once per frame
+    // A spacecraft can first opt in while the panel is open.
+    private void Update()
+    {
+        if (showLocationLinesToggle.isOn != VizardGUISettings.ShowStationCommunicationLines)
+            showLocationLinesToggle.SetIsOnWithoutNotify(VizardGUISettings.ShowStationCommunicationLines);
+    }
+
     void OnEnable()
     {
 		showLocationConesToggle.isOn = VizardGUISettings.ShowStationCone;
-		showLocationLinesToggle.isOn = VizardGUISettings.ShowStationCommunicationLines;
+		showLocationLinesToggle.SetIsOnWithoutNotify(VizardGUISettings.ShowStationCommunicationLines);
 		foreach (DrawLocationMarker loc in CelestialBodyStateUtilities.LocationsDictionary.Values)
 		{
 			if (loc && loc.GetInventoryButton() == null){

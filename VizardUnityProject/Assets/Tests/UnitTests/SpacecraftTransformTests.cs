@@ -2101,6 +2101,203 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         });
     }
 
+    [TestCase(-1, 1, false)]
+    [TestCase(0, 0, true)]
+    [TestCase(1, 0, true)]
+    [TestCase(2, 0, false)]
+    [TestCase(2, 1, true)]
+    [TestCase(2, 2, true)]
+    [TestCase(2, 3, true)]
+    [TestCase(2, 15, false)]
+    [TestCase(8, 1, false)]
+    public void StationLinesRespectVehicleModeAndActivity(int mode, int state, bool visible)
+    {
+        WithStation((site, full) =>
+        {
+            var line = ConnectStation(site, full);
+            var vehicle = MessageList.CurrentMessage.Spacecraft[1];
+            vehicle.ShowLocationCommLines = mode;
+            vehicle.LocationLinks.Add(new VizMessage.Types.LocationLink { StationName = "Site", State = state });
+            full.SendMessage("FixedUpdate");
+            Assert.AreEqual(visible, line.enabled);
+            if (!visible) return;
+            Color expected = state == 1 ? Color.green : state == 2 ? Color.cyan : state == 3 ? Color.yellow :
+                mode == 1 ? new Color(.45f, 0, 0) : Color.red;
+            Assert.Less(Vector4.Distance(expected, line.startColor), .005f);
+            if (mode == 0) return;
+            var block = new MaterialPropertyBlock();
+            line.GetPropertyBlock(block);
+            Assert.Less(Vector4.Distance(expected, block.GetColor("_Color")), .005f);
+        });
+    }
+
+    [Test]
+    public void StationActivityDoesNotBypassRangeOrRequireLineRenderers()
+    {
+        WithStation((site, full) =>
+        {
+            var line = ConnectStation(site, full);
+            var craft = MessageList.CurrentMessage.Spacecraft[1];
+            craft.ShowLocationCommLines = 2;
+            craft.LocationLinks.Add(new VizMessage.Types.LocationLink { StationName = "Site", State = 1 });
+            full.UpdateLineRendererSettings(false);
+            full.SendMessage("FixedUpdate");
+            Assert.IsFalse(line.enabled);
+            Assert.AreEqual(1, full.antennasInRangeCoords.Count);
+            craft.Position[0] = TargetX + 25; // [m] Five meters from a station with a four-meter range.
+            full.SendMessage("FixedUpdate");
+            Assert.IsEmpty(full.antennasInRangeCoords);
+            craft.Position[0] = TargetX + 22; // [m]
+            full.UpdateLineRendererSettings(true);
+            full.SendMessage("FixedUpdate");
+            Assert.AreEqual(Color.green, line.startColor);
+            Assert.IsTrue(line.enabled);
+        });
+    }
+
+    [Test]
+    public void GlobalStationOptOutWithoutOverridesCanStillBeEnabledFromThePanel()
+    {
+        WithStation((site, full) =>
+        {
+            var line = ConnectStation(site, full);
+            MessageList.FirstMessage.Settings = new VizMessage.Types.VizSettingsPb { ShowLocationCommLines = -1 };
+            root.GetComponent<LocationManager>().SendMessage("Start");
+            full.SendMessage("FixedUpdate");
+            Assert.IsFalse(line.enabled);
+            Settings.ShowStationCommunicationLines = true;
+            full.SendMessage("FixedUpdate");
+            Assert.IsTrue(line.enabled);
+            CheckLinkColor(line, Color.red);
+        });
+    }
+
+    [Test]
+    public void ActiveLinksRespectOverlappingStationsAndReplayWithoutStaleColors()
+    {
+        WithStation((site, full) =>
+        {
+            var line = ConnectStation(site, full);
+            var definition = site.GetCurrentLocationSettings().Clone();
+            definition.StationName = "Other";
+            var other = root.GetComponent<LocationManager>().AddLocation(definition, 0, true);
+            foreach (var collider in other.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+            var second = other.GetComponentInChildren<FullLocationMethods>(true);
+            var otherLine = ConnectStation(other.GetComponent<DrawLocationMarker>(), second);
+            var current = MessageList.CurrentMessage;
+            current.Spacecraft[1].ShowLocationCommLines = 2;
+            current.Spacecraft[1].LocationLinks.Add(new VizMessage.Types.LocationLink
+            {
+                StationName = "Site", State = 1,
+                Color = Google.Protobuf.ByteString.CopyFrom(255, 0, 255, 255)
+            });
+            var next = current.Clone();
+            next.Spacecraft[1].LocationLinks[0].StationName = "Other";
+            MessageList.AddLiveMessage(next);
+            foreach (int i in new[] { 0, 1, 0 })
+            {
+                MessageList.CurrentIndex = i;
+                full.SendMessage("FixedUpdate");
+                second.SendMessage("FixedUpdate");
+                Assert.AreEqual(i == 0, line.enabled);
+                Assert.AreEqual(i == 1, otherLine.enabled);
+                Assert.AreEqual(Color.magenta, (i == 0 ? line : otherLine).startColor);
+            }
+            var craft = MessageList.CurrentMessage.Spacecraft[1];
+            craft.ShowLocationCommLines = 0;
+            craft.LocationLinks.Clear();
+            full.SendMessage("FixedUpdate");
+            CheckLinkColor(line, Color.red);
+            Assert.IsFalse(line.HasPropertyBlock());
+        });
+    }
+
+    [Test]
+    public void OpenStationPanelReflectsScriptedOptInWithoutSendingUserInput()
+    {
+        var panelObject = new GameObject("Locations");
+        panelObject.transform.SetParent(root.transform);
+        panelObject.SetActive(false);
+        var menu = panelObject.AddComponent<LocationInventoryPanelMethods>();
+        var toggle = new GameObject("Lines", typeof(RectTransform)).AddComponent<UnityEngine.UI.Toggle>();
+        toggle.transform.SetParent(panelObject.transform);
+        menu.showLocationLinesToggle = toggle;
+        var update = (System.Action)System.Delegate.CreateDelegate(typeof(System.Action), menu, "Update");
+        int notifications = 0;
+        toggle.onValueChanged.AddListener(_ => notifications++);
+        foreach (bool visible in new[] { false, true })
+        {
+            Settings.ShowStationCommunicationLines = visible;
+            update();
+            Assert.AreEqual(visible, toggle.isOn);
+        }
+        Assert.AreEqual(0, notifications);
+    }
+
+    [TestCase(1)]
+    [TestCase(2)]
+    public void StationOptInCanBeginAfterTheFirstFrame(int mode)
+    {
+        WithStation((site, full) =>
+        {
+            var line = ConnectStation(site, full);
+            var manager = root.GetComponent<LocationManager>();
+            MessageList.FirstMessage.Settings = new VizMessage.Types.VizSettingsPb { ShowLocationCommLines = -1 };
+            manager.SendMessage("Start");
+            manager.ApplyThroughCurrentFrame();
+            full.SendMessage("FixedUpdate");
+            Assert.IsFalse(line.enabled);
+
+            var next = MessageList.CurrentMessage.Clone();
+            next.CurrentTime.FrameNumber = 2;
+            next.Spacecraft[1].ShowLocationCommLines = mode;
+            next.Spacecraft[1].LocationLinks.Add(new VizMessage.Types.LocationLink { StationName = "Site", State = 2 });
+            MessageList.AddLiveMessage(next);
+            foreach (int index in new[] { 1, 0, 1 })
+            {
+                MessageList.CurrentIndex = index;
+                manager.ApplyThroughCurrentFrame();
+                full.SendMessage("FixedUpdate");
+                Assert.AreEqual(index == 1, line.enabled);
+                if (line.enabled) Assert.AreEqual(Color.cyan, line.startColor);
+            }
+
+            // Seeking forward again must not override an explicit GUI opt-out.
+            Settings.ShowStationCommunicationLines = false;
+            foreach (int index in new[] { 0, 1 })
+            {
+                MessageList.CurrentIndex = index;
+                manager.ApplyThroughCurrentFrame();
+                full.SendMessage("FixedUpdate");
+                Assert.IsFalse(line.enabled);
+            }
+        });
+    }
+
+    [Test]
+    public void StationMasterToggleRestoresOnlyOptedInVehicles()
+    {
+        WithStation((site, full) =>
+        {
+            var line = ConnectStation(site, full);
+            var setup = MessageList.FirstMessage;
+            setup.Settings = new VizMessage.Types.VizSettingsPb { ShowLocationCommLines = -1 };
+            setup.Spacecraft[1].ShowLocationCommLines = 1;
+            MessageList.CurrentMessage.Spacecraft[1].ShowLocationCommLines = 1;
+            root.GetComponent<LocationManager>().SendMessage("Start");
+            Assert.IsTrue(Settings.ShowStationCommunicationLines);
+            foreach (bool enabled in new[] { true, false, true })
+            {
+                Settings.ShowStationCommunicationLines = enabled;
+                full.SendMessage("FixedUpdate");
+                Assert.AreEqual(enabled, line.enabled);
+            }
+            MessageList.CurrentMessage.Spacecraft[1].ShowLocationCommLines = 0;
+            full.SendMessage("FixedUpdate");
+            Assert.IsFalse(line.enabled);
+        });
+    }
+
     [TestCase("connected")]
     [TestCase("disconnected")]
     [TestCase("alternate renderer")]
@@ -2318,6 +2515,19 @@ public class SpacecraftTransformTests : PlaybackTestFixture
             full.SendMessage("DrawLinesToAntennaInRange");
             var expected = new List<Vector3> { deputy.antennaCollider.transform.position };
             if (lateral != 0) expected.Add(target.antennaCollider.transform.position);
+            CollectionAssert.AreEquivalent(expected, full.antennasInRangeCoords);
+
+            // An excluded spacecraft still blocks a more distant active link.
+            MessageList.CurrentMessage.Spacecraft[0].ShowLocationCommLines = 2;
+            MessageList.CurrentMessage.Spacecraft[0].LocationLinks.Add(
+                new VizMessage.Types.LocationLink { StationName = "Site", State = 1 });
+            var state = MessageList.CurrentMessage.Spacecraft[1];
+            state.ShowLocationCommLines = -1;
+            full.SendMessage("DrawLinesToAntennaInRange");
+            Assert.AreEqual(lateral == 0 ? 0 : 1, full.antennasInRangeCoords.Count);
+            state.ShowLocationCommLines = 2;
+            state.LocationLinks.Add(new VizMessage.Types.LocationLink { StationName = "Site", State = 1 });
+            full.SendMessage("DrawLinesToAntennaInRange");
             CollectionAssert.AreEquivalent(expected, full.antennasInRangeCoords);
         });
     }

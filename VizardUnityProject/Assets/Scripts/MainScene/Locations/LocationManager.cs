@@ -32,6 +32,7 @@ public class LocationManager : MonoBehaviour
     private int lastProcessedIndex = -1;
     private bool firstUpdate = true;
     private bool useFullLocations;
+    private bool awaitingLineOptIn;
     private readonly StationLinkGeometry linkGeometry = new();
     
     // Start is called once before the first execution of Update after the MonoBehaviour is created
@@ -50,9 +51,26 @@ public class LocationManager : MonoBehaviour
     {
         if (MessageList.FirstMessage.Settings!=null)
         {
-            VizardGUISettings.ShowStationCommunicationLines = MessageList.FirstMessage.Settings.ShowLocationCommLines != -1;
+            awaitingLineOptIn = MessageList.FirstMessage.Settings.ShowLocationCommLines == -1;
+            VizardGUISettings.ShowStationCommunicationLines = !awaitingLineOptIn;
+            if (awaitingLineOptIn) CheckLineOptIn(MessageList.FirstMessage);
             VizardGUISettings.ShowStationCone = MessageList.FirstMessage.Settings.ShowLocationCones != -1;
             VizardGUISettings.UseSimpleMarkersForLocations = ((MessageList.FirstMessage.Locations.Count > 100)||(MessageList.FirstMessage.Settings.UseSimpleLocationMarkers==1))&&(MessageList.FirstMessage.Settings.UseSimpleLocationMarkers!=-1);
+        }
+    }
+
+    // The first opt-in may be several frames into playback. Once selective
+    // display starts, only the user's master toggle may change it.
+    private void CheckLineOptIn(VizMessage frame)
+    {
+        for (int i = 0; i < frame.Spacecraft.Count; i++)
+        {
+            int mode = frame.Spacecraft[i].ShowLocationCommLines;
+            if (mode != 1 && mode != 2) continue;
+            linkGeometry.ShowInherited = false;
+            awaitingLineOptIn = false;
+            VizardGUISettings.ShowStationCommunicationLines = true;
+            break;
         }
     }
 
@@ -77,7 +95,11 @@ public class LocationManager : MonoBehaviour
             firstUpdate = false;
         }
 
+        // Turning on a globally disabled legacy file takes precedence over
+        // future scripted changes, including when the viewer is paused.
+        if (VizardGUISettings.ShowStationCommunicationLines) awaitingLineOptIn = false;
         if (lastProcessedIndex == MessageList.CurrentIndex) return;
+        if (awaitingLineOptIn && useFullLocations) CheckLineOptIn(MessageList.CurrentMessage);
         MessageList.ReplayOverlays(lastProcessedIndex + 1, MessageList.CurrentIndex,
             processSample ??= ProcessLocations);
         lastProcessedIndex = MessageList.CurrentIndex;

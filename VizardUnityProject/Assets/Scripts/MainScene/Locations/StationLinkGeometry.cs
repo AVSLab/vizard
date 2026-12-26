@@ -32,6 +32,7 @@ internal sealed class StationLinkGeometry
         internal GameObject owner;
         internal double3 position;
         internal Vector3 displayed;
+        internal SpacecraftController craft;
     }
 
     private struct Obstacle
@@ -77,6 +78,8 @@ internal sealed class StationLinkGeometry
     private double updatedAt = double.NaN;
     private int messageIndex;
     private bool spacecraftView;
+
+    internal bool ShowInherited { get; set; } = true;
 
     internal bool IsProjectedReceiver(GameObject obj) => projected.Contains(obj);
 
@@ -132,7 +135,7 @@ internal sealed class StationLinkGeometry
             AddReceiver(new Receiver
             {
                 owner = obj, position = position + (float3)(rotation * antenna.transform.localPosition),
-                displayed = antenna.transform.position
+                displayed = antenna.transform.position, craft = craft
             });
         }
 
@@ -230,7 +233,7 @@ internal sealed class StationLinkGeometry
     // Only nearby pairs in spacecraft view can use the original collider path.
     // Planet and heliocentric views exaggerate spacecraft sizes independently
     // from distances and may show sprites instead of the physical hulls.
-    internal bool AppendLinks(DrawLocationMarker site, float fov, float range, List<Vector3> result)
+    internal bool AppendLinks(DrawLocationMarker site, float fov, float range, FullLocationMethods result)
     {
         Refresh();
         bool allReceivers = !spacecraftView || projected.Contains(site.parentBody);
@@ -244,6 +247,7 @@ internal sealed class StationLinkGeometry
         foreach (var receiver in candidates)
         {
             if (receiver.owner == site.gameObject || receiver.owner == site.parentBody) continue;
+            if (!result.TryLinkColor(receiver.craft, out var color)) continue;
             var offset = receiver.position - start;
             double distance = math.length(offset);
             if (distance <= 0 || (range > 0 && distance > range)) continue;
@@ -256,7 +260,7 @@ internal sealed class StationLinkGeometry
                 indexed = true;
             }
             if (!Blocked(start, direction, distance, site.parentBody, receiver.owner, indexed))
-                result.Add(receiver.displayed);
+                result.AddLink(receiver.displayed, color);
         }
         return allReceivers;
     }

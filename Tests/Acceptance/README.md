@@ -186,7 +186,10 @@ local paths and scenario data.
   planet views. Render each section with and without Bennu to count occluded
   pixels. The center of the disk must hide the far arc and show the near arc.
   A separate 6U circular orbit checks 201 points along the first two degrees
-  against an analytic projection with a half-pixel tolerance.
+  against an analytic projection with a half-pixel tolerance. With playback paused,
+  the camera then pans at a range of 1,800 m. The point where the past and
+  future arcs meet must stay within half a pixel of the spacecraft center
+  throughout the pan.
 - **Image comparisons.** The probe waits for the Earth HD material before taking
   its explicit captures. These assess settled rendering. Rapid cold seeks remain
   a separate test. Compare mean absolute RGB differences on a 0–255 scale and

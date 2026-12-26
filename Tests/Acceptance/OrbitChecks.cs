@@ -5,19 +5,21 @@ using System;
 using System.Linq;
 using System.Collections;
 using UnityEngine;
+using CameraState = MainCameraUtilities;
 
 public sealed partial class AcceptanceProbe
 {
     IEnumerator SmallOrbit()
     {
-        var rig = All<MainCameraMovementController>().First().cameraRigTransform;
+        var manager = All<MainCameraViewManager>().First();
+        var rig = manager.cameraRigTransform;
         rig.forward = new Vector3(.96f, .15f, .18f);
         rig.position = -rig.forward * rig.position.magnitude;
-        All<MainCameraViewManager>().First().SetOffset();
+        manager.SetOffset();
         yield return Wait(.4f);
         float scale = (float)CelestialBodyStateUtilities.SpacecraftLocalViewScale;
         Check(CelestialBodyStateUtilities.ViewIsSpacecraftLocal && scale > 1, "small spacecraft scale " + scale);
-        var camera = MainCameraUtilities.MainCamera;
+        var camera = CameraState.MainCamera;
         var renderer = All<OsculatingOrbitLine>().Single(x => x.isSpacecraft).osculatingOrbitLinePlotter
             .oscOrbitFutureLineRenderer;
         Check(renderer.enabled && renderer.gameObject.activeInHierarchy && renderer.positionCount > 91,
@@ -48,13 +50,39 @@ public sealed partial class AcceptanceProbe
         }
         Check(worst < .5f, $"6U first two degrees deviate by {worst} pixels");
         Shot("small-orbit");
+
+        // The rig stops at the projection wall. Sample the real keyboard pan
+        // at the end of each frame, before the next frame can correct any lag.
+        CameraState.TrueCameraDistanceToTargetMeters = 1800; // [m]
+        rig.position = -rig.forward * (float)CameraState.DistanceToProjectionWallUnityUnits;
+        manager.SetOffset();
+        yield return Wait();
+
+        var start = rig.position;
+        var endOfFrame = new WaitForEndOfFrame();
+        float drift = 0; // [pixels]
+        CameraState.KeyHorizPan = 10;
+        for (int frame = 0; frame < 8; ++frame)
+        {
+            yield return null;
+            yield return endOfFrame;
+            Vector3 split = camera.WorldToScreenPoint(renderer.GetPosition(0));
+            if (!renderer.enabled || renderer.positionCount < 2 || split.z <= 0)
+                throw new InvalidOperationException("Missing forward arc during pan");
+            drift = Mathf.Max(drift, Vector2.Distance(split, camera.pixelRect.center));
+        }
+        CameraState.KeyHorizPan = 0;
+        float movement = Vector3.Distance(start, rig.position); // [Unity units]
+        Check(MessageList.PlaybackPaused && CelestialBodyStateUtilities.ViewIsSpacecraftLocal && movement > 1f,
+              $"paused spacecraft camera moved {movement} units during pan");
+        Check(drift < .5f, $"projected orbit drifted by {drift} pixels during pan");
     }
 
     // At Bennu sample 748 the near and far lines overlap in screen space. Isolate
     // sections of the real renderer without changing their projected positions.
     void CheckBennu(bool osculating)
     {
-        var camera = MainCameraUtilities.MainCamera;
+        var camera = CameraState.MainCamera;
         var planet = All<PlanetController>().Single(p => p.bodyDictionaryKey == "bennu");
         var orbit = All<OsculatingOrbitLine>().Single(o => o.isSpacecraft && o.bodyIndex == 0);
         var line = osculating ? orbit.osculatingOrbitLinePlotter.oscOrbitFutureLineRenderer :

@@ -134,7 +134,7 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
     private void Draw(bool trackFirst = false)
     {
         if (trackFirst) track.SendMessage("FixedUpdate", SendMessageOptions.RequireReceiver);
-        orbit.SendMessage("Update", SendMessageOptions.RequireReceiver);
+        orbit.LateUpdate();
         if (!trackFirst) track.SendMessage("FixedUpdate", SendMessageOptions.RequireReceiver);
     }
 
@@ -232,7 +232,7 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
 
         // The first change spans two intervals. No sample buffer should grow on this update.
         AddFrame(2 * SampleInterval * meanMotion / 4);
-        AllocationAssert.NoManagedAllocations((Action)Delegate.CreateDelegate(typeof(Action), orbit, "Update"));
+        AllocationAssert.NoManagedAllocations(orbit.LateUpdate);
         CheckTrack();
         CheckQuarterOrbit(3 * Math.PI / 8);
     }
@@ -652,7 +652,7 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         // The playback controller can seek after the track's FixedUpdate but before rendering.
         track.SendMessage("FixedUpdate", SendMessageOptions.RequireReceiver);
         MessageList.SetNextIndex(0);
-        orbit.SendMessage("Update", SendMessageOptions.RequireReceiver);
+        orbit.LateUpdate();
         CheckTrack();
         CheckQuarterOrbit(Math.PI / 2);
     }
@@ -670,7 +670,7 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
             AddFrame();
             track.SendMessage("FixedUpdate", SendMessageOptions.RequireReceiver);
         }
-        orbit.SendMessage("Update", SendMessageOptions.RequireReceiver);
+        orbit.LateUpdate();
         CheckTrack();
         CheckQuarterOrbit(Math.PI / 2);
     }
@@ -688,7 +688,7 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
 
         VizardGUISettings.OsculatingGroundTrackOn = true;
         track.ToggleOsculatingGroundTrackLine(true);
-        orbit.SendMessage("Update", SendMessageOptions.RequireReceiver);
+        orbit.LateUpdate();
         CheckTrack();
         Assert.AreEqual(earth.transform.position, track.transform.position);
         Assert.AreEqual(earth.transform.localScale, track.transform.localScale);
@@ -769,7 +769,7 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
 
         AddFrame(2 * spinStep);
         MessageList.CurrentMessage.Spacecraft[0].GroundTrackLineColor.Add(new[] { 255, 0, 0, 255 });
-        AllocationAssert.NoManagedAllocations((Action)Delegate.CreateDelegate(typeof(Action), orbit, "Update"));
+        AllocationAssert.NoManagedAllocations(orbit.LateUpdate);
         CheckTrack();
         Assert.AreNotEqual(previous, track.markerSphere.transform.localPosition);
         Assert.AreEqual(Color.red, line.startColor);

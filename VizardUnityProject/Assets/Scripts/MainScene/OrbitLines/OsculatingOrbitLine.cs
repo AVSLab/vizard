@@ -23,6 +23,9 @@ using Unity.Profiling;
 /// <summary>
 /// Calculates the instantaneous osculating orbit line for a scenario object
 /// </summary>
+// The camera controllers pan and zoom in LateUpdate at the default order. Beyond
+// the projection wall even a single frame of camera motion can displace the arc.
+[DefaultExecutionOrder(10)]
 public class OsculatingOrbitLine : MonoBehaviour
 {
 	public int bodyIndex;
@@ -173,7 +176,8 @@ public class OsculatingOrbitLine : MonoBehaviour
 		UpdateOrbitLineSegmentCountAndOrbitRange();
 	}
 
-	void Update () {
+	internal void LateUpdate()
+	{
 		bool showOrbits = VizardGUISettings.OsculatingOrbitLinesVisible &&
 		                  (osculatingOrbitLinePlotter.plotWithLineRenderer || osculatingOrbitLinePlotter.plotWithOpenGL);
 		if (showOrbits || VizardGUISettings.OsculatingGroundTrackOn)

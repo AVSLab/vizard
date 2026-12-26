@@ -235,7 +235,7 @@ def small_orbit(app, suite, basilisk, folder):
         recording = Path(temp) / "smallOrbit.bin"
         recordings.small_orbit(basilisk / "examples/_VizFiles/scenarioBasicOrbit_UnityViz.bin",
                                recording, recordings.schema(basilisk))
-        return run_scene(app, recording, folder, 4)
+        return run_scene(app, recording, folder, 7)
 
 
 def camera_schedule(app, suite, basilisk, folder):

@@ -109,7 +109,7 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         orbit = Object.Instantiate(template, earth.transform).GetComponent<OsculatingOrbitLine>();
         orbit.isSpacecraft = true;
         orbit.UpdateOrbitLineSegmentCountAndOrbitRange();
-        updateOrbit = (Action)Delegate.CreateDelegate(typeof(Action), orbit, "Update");
+        updateOrbit = orbit.LateUpdate;
         past = orbit.osculatingOrbitLinePlotter.oscOrbitPastLineRenderer;
         future = orbit.osculatingOrbitLinePlotter.oscOrbitFutureLineRenderer;
     }
@@ -174,7 +174,7 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         Cameras.CameraTargetName = Cameras.CameraTarget.name;
         if (planet != null) planet.UpdateCelestialBody();
 
-        orbit.SendMessage("Update", SendMessageOptions.RequireReceiver);
+        updateOrbit();
         Assert.IsTrue(past.enabled && past.gameObject.activeInHierarchy);
         Assert.IsTrue(future.enabled && future.gameObject.activeInHierarchy);
         Assert.Greater(past.positionCount, 1);
@@ -238,6 +238,38 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
             cameraRigTransform = transform;
             Cameras.TrueCameraDistanceToTargetMeters = 0;
             CalculateCameraPositionForSpacecraftLocal(rangeMeters, transform.forward);
+        }
+    }
+
+    [TestCase(1.0, 900f)]
+    [TestCase(1.0, 1800f)]
+    [TestCase(2.5, 5000f)]
+    public void PanKeepsBothArcsOnTargetWhilePaused(double scale, float rangeMeters)
+    {
+        AddFrame();
+        LookAlongOrbit(1);
+        Bodies.SpacecraftLocalViewScale = scale;
+        Cameras.DistanceToProjectionWallUnityUnits = 1000 * scale; // [Unity units]
+        camera.gameObject.AddComponent<ZoomController>().PlaceCamera(rangeMeters);
+        var planet = CreatePlanet();
+        Draw(View.Spacecraft, planet);
+        double depth = rangeMeters * scale; // [Unity units]
+        if (depth > Cameras.DistanceToProjectionWallUnityUnits)
+            depth *= planet.GetRatioProjectionToTrueDistanceFromCam();
+        CheckSpacecraftAnchor(depth);
+
+        // Both callbacks run in LateUpdate. Unity does not guarantee the order of ties.
+        int Order(Type type) => (Attribute.GetCustomAttribute(type, typeof(DefaultExecutionOrder))
+            as DefaultExecutionOrder)?.order ?? 0;
+        Assert.Greater(Order(typeof(OsculatingOrbitLine)), Order(typeof(MainCameraMovementController)));
+
+        // Pan, reverse, then stop without advancing the simulation.
+        foreach (float degrees in new[] { 1f, -0.5f, 0f })
+        {
+            camera.transform.RotateAround(Vector3.zero, camera.transform.up, degrees);
+            updateOrbit();
+            Assert.AreEqual(past.GetPosition(past.positionCount - 1), future.GetPosition(0));
+            CheckSpacecraftAnchor(depth);
         }
     }
 
@@ -758,7 +790,7 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
     {
         SetUpFormation(eccentricity);
         var other = SecondDeputy();
-        var updateOther = (Action)Delegate.CreateDelegate(typeof(Action), other, "Update");
+        Action updateOther = other.LateUpdate;
         Settings.SpacecraftRelativeOrbitMode = mode;
         // Change the chief velocity in place without changing the message or frame number.
         MessageList.CurrentMessage.Spacecraft[1].Velocity[1] *= 1.01;
@@ -1203,7 +1235,7 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
         var craft = MessageList.CurrentMessage.Spacecraft[0];
         craft.Velocity[0] = 1; // [m/s]
         craft.Velocity[1] = 0;
-        orbit.SendMessage("Update");
+        updateOrbit();
         Assert.IsFalse(future.enabled || past.enabled);
         AddFrame();
         Draw(View.Planet);

@@ -340,10 +340,9 @@ public class FullLocationMethods : MonoBehaviour
     private void DrawLinesToAntennaInRange()
     {
         antennasInRangeCoords.Clear();
-        // Projection can reverse the order of the station and the vehicles.
-        // A displayed cone may omit an antenna entirely, even before raycasting.
-        var geometry = CelestialBodyStateUtilities.ViewIsLocal && CelestialBodyStateUtilities.ViewIsSpacecraftLocal
-            ? parentLocation.LinkGeometry : null;
+        // Different display scales can change the order of the vehicles or
+        // remove a sprite's hull collider. Test those links in physical space.
+        var geometry = parentLocation.LinkGeometry;
         if (geometry != null && geometry.AppendLinks(parentLocation, FOV, stationRange, antennasInRangeCoords))
         {
             UpdateLineRenderers();

@@ -2002,6 +2002,124 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         });
     }
 
+    // The station, blocker and receiver sit at 0, 200 and 400 km above the
+    // surface. The blocker is a 4 m cube. Moving it sideways 5 m clears the ray.
+    private void ConfigureStationAlignment(DrawLocationMarker site, double lateral, int offset)
+    {
+        planet.planetRadius = 6600000; // [m]
+        planet.gameObject.SetActive(true);
+        planet.UpdateCelestialBody();
+        panel.gameObject.SetActive(false);
+        var state = MessageList.CurrentMessage.Spacecraft[1];
+        state.Position[0] = TargetX - 200000; // [m]
+        state.Position[1] = lateral; // [m]
+        state.Position[2] = 0;
+        state.Rotation[0] = state.Rotation[2] = 0;
+        state.Rotation[1] = offset == 0 ? 0 : 1; // half-turn about Y
+        if (!deputy.spacecraftModel.TryGetComponent<ModelBounds>(out var bounds))
+            bounds = deputy.spacecraftModel.AddComponent<ModelBounds>();
+        bounds.unitModelExtents = Vector3.one * 2; // [m]
+        foreach (var craft in new[] { target, deputy })
+        {
+            craft.gameObject.SetActive(true);
+            craft.UpdateSpacecraftPose();
+            var antenna = craft.antennaCollider;
+            antenna.transform.localPosition = craft == deputy ? Vector3.back * offset : Vector3.zero;
+            var collider = antenna.GetComponent<SphereCollider>();
+            collider.enabled = true;
+            collider.radius = .25f; // [m]
+        }
+        site.ProcessLocationMessage(new VizMessage.Types.Location
+        {
+            StationName = "Site", ParentBodyName = planet.name, RGPP = { planet.planetRadius, 0, 0 }, // [m]
+            GHatP = { 1, 0, 0 }, FieldOfView = 90, Range = offset == 0 ? 500000 : 199990 // [deg], [m]
+        }, 1);
+    }
+
+    [TestCase(true, true, 0, 0)]
+    [TestCase(true, false, 0, 0)]
+    [TestCase(true, false, 5, 0)]
+    [TestCase(true, true, 5, 0)]
+    [TestCase(false, true, 0, 0)]
+    [TestCase(false, false, 0, 0)]
+    [TestCase(false, false, 5, 0)]
+    [TestCase(false, true, 5, 0)]
+    [TestCase(true, true, 0, 30)]
+    [TestCase(false, false, 0, 30)]
+    public void StationAccessIgnoresDisplayScaleAndSpriteColliders(bool planetView, bool sprites,
+                                                                  double lateral, int offset)
+    {
+        WithStation((site, full) =>
+        {
+            Bodies.ViewIsLocal = planetView;
+            Bodies.ViewIsSpacecraftLocal = false;
+            Cameras.CameraTarget = planet.gameObject;
+            Cameras.CameraTargetIsSpacecraftOrEffector = false;
+            Settings.ShowSpritesForSpacecraft = sprites;
+            Craft.DefaultLocalViewSpacecraftScale = 5;
+            Craft.DefaultHelioViewSpacecraftScale = 20;
+            ConfigureStationAlignment(site, lateral, offset);
+            Assert.AreEqual(sprites, deputy.GetSpriteOnLastFrame());
+            // The displayed trigger misses the nearer vehicle and reports the
+            // farther one. Neither condition decides physical access.
+            full.AntennaEnteredStationRange(target.gameObject);
+            Physics.SyncTransforms();
+            full.SendMessage("DrawLinesToAntennaInRange");
+            var expected = new List<Vector3> { deputy.antennaCollider.transform.position };
+            if (lateral != 0) expected.Add(target.antennaCollider.transform.position);
+            CollectionAssert.AreEquivalent(expected, full.antennasInRangeCoords);
+        });
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void DenseStationLinksHandleBlockersInsideAndAcrossDirectionCells(bool boundary)
+    {
+        WithStation((site, full) =>
+        {
+            Bodies.ViewIsLocal = true;
+            Bodies.ViewIsSpacecraftLocal = false;
+            Cameras.CameraTarget = planet.gameObject;
+            Cameras.CameraTargetIsSpacecraftOrEffector = false;
+            ConfigureStationAlignment(site, 5, 0);
+            var states = MessageList.CurrentMessage.Spacecraft;
+            Vector3 AddReceiver(double height, double lateral)
+            {
+                var obj = new GameObject("Receiver");
+                obj.transform.SetParent(root.transform);
+                var craft = obj.AddComponent<SpacecraftController>();
+                craft.spacecraftIndex = states.Count;
+                craft.spacecraftModel = obj;
+                obj.AddComponent<ModelBounds>().unitModelExtents = Vector3.one * 2; // [m]
+                craft.antennaCollider = new GameObject("Antenna", typeof(SphereCollider));
+                craft.antennaCollider.transform.SetParent(obj.transform, false);
+                obj.transform.position = new Vector3((float)lateral, 0, (float)-height); // [display units]
+                states.Add(new VizMessage.Types.Spacecraft
+                {
+                    Position = { TargetX - 400000 + height, lateral, 0 }, Rotation = { 0, 0, 0 } // [m], [-]
+                });
+                Craft.SpacecraftList.Add(obj);
+                return obj.transform.position;
+            }
+
+            // Enough independent visible receivers to exercise the accelerated path.
+            for (int i = 0; i < 40; ++i) AddReceiver(100000, -20000 - 500 * i); // [m]
+            // For the boundary case, place the blocker just below the first
+            // rounding boundary and the blocked ray just above it.
+            double x = boundary ? 0.5 / 32 : 0.125; // direction cosine
+            double y = 200000 * x / System.Math.Sqrt(1 - x * x); // [m]
+            var near = AddReceiver(200000, y - 0.5); // [m]
+            var blocked = AddReceiver(400000, 2 * y + 1); // [m]
+            var clear = AddReceiver(400000, 2 * y + 10); // [m]
+
+            full.SendMessage("DrawLinesToAntennaInRange");
+            Assert.Contains(near, full.antennasInRangeCoords);
+            Assert.IsFalse(full.antennasInRangeCoords.Contains(blocked));
+            Assert.Contains(clear, full.antennasInRangeCoords);
+            Assert.AreEqual(44, full.antennasInRangeCoords.Count);
+        });
+    }
+
     [TestCase(0, false, 0, TestName = "ProjectedStationFindsTheNearerVehicleOutsideTheDisplayedCone")]
     [TestCase(0, true, 0, TestName = "ProjectedStationRechecksAnIncorrectTriggerCandidate")]
     [TestCase(5, false, 0, TestName = "ProjectedStationSeesBothVehiclesWhenTheBlockerMovesClear")]
@@ -2012,34 +2130,7 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         {
             // Keep the real camera and projection code. At this range the display
             // places a 200 km receiver beyond the surface of the scaled planet.
-            planet.planetRadius = 6600000; // [m]
-            planet.gameObject.SetActive(true);
-            planet.UpdateCelestialBody();
-            panel.gameObject.SetActive(false);
-            var state = MessageList.CurrentMessage.Spacecraft[1];
-            state.Position[0] = TargetX - 200000; // [m]
-            state.Position[1] = lateral; // [m]
-            state.Position[2] = 0;
-            state.Rotation[0] = state.Rotation[2] = 0;
-            state.Rotation[1] = offset == 0 ? 0 : 1; // half-turn about Y
-            if (!deputy.spacecraftModel.TryGetComponent<ModelBounds>(out var bounds))
-                bounds = deputy.spacecraftModel.AddComponent<ModelBounds>();
-            bounds.unitModelExtents = Vector3.one * 2; // [m]
-            foreach (var craft in new[] { target, deputy })
-            {
-                craft.gameObject.SetActive(true);
-                craft.UpdateSpacecraftPose();
-                var antenna = craft.antennaCollider;
-                antenna.transform.localPosition = craft == deputy ? Vector3.back * offset : Vector3.zero;
-                var collider = antenna.GetComponent<SphereCollider>();
-                collider.enabled = true;
-                collider.radius = .25f; // [m]
-            }
-            site.ProcessLocationMessage(new VizMessage.Types.Location
-            {
-                StationName = "Site", ParentBodyName = planet.name, RGPP = { planet.planetRadius, 0, 0 }, // [m]
-                GHatP = { 1, 0, 0 }, FieldOfView = 90, Range = offset == 0 ? 500000 : 199990 // [deg], [m]
-            }, 1);
+            ConfigureStationAlignment(site, lateral, offset);
             Assert.Greater(deputy.transform.position.z, site.transform.position.z);
             Assert.Greater(site.transform.position.z, target.transform.position.z);
             full.AntennaEnteredStationRange(target.gameObject);

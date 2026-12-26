@@ -196,7 +196,7 @@ def station_links(app, suite, basilisk, folder):
     with tempfile.TemporaryDirectory() as temp:
         recording = Path(temp) / "links.bin"
         recordings.write_frames(recording, samples())
-        return run_scene(app, recording, folder, 80)
+        return run_scene(app, recording, folder, 120)
 
 
 def sparse_tracks(app, suite, basilisk, folder):

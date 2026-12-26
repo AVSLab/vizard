@@ -22,9 +22,8 @@ using UnityEngine;
 using Bodies = CelestialBodyStateUtilities;
 
 /// <summary>
-/// Resolve links with projected endpoints in inertial meters. A station moves
-/// with its parent, but each spacecraft is projected at its own distance.
-/// Only use the displayed positions when submitting the line vertices.
+/// Resolve links in inertial meters whenever the display changes physical
+/// distances or model sizes. Only line vertices use the displayed positions.
 /// </summary>
 internal sealed class StationLinkGeometry
 {
@@ -77,6 +76,7 @@ internal sealed class StationLinkGeometry
     private readonly HashSet<GameObject> projected = new();
     private double updatedAt = double.NaN;
     private int messageIndex;
+    private bool spacecraftView;
 
     internal bool IsProjectedReceiver(GameObject obj) => projected.Contains(obj);
 
@@ -99,7 +99,10 @@ internal sealed class StationLinkGeometry
     // One snapshot per physics step for all communication stations in this scene.
     private void Refresh()
     {
-        if (updatedAt == Time.fixedTimeAsDouble && messageIndex == MessageList.CurrentIndex) return;
+        bool local = Bodies.ViewIsLocal && Bodies.ViewIsSpacecraftLocal;
+        if (updatedAt == Time.fixedTimeAsDouble && messageIndex == MessageList.CurrentIndex &&
+            spacecraftView == local) return;
+        spacecraftView = local;
         updatedAt = Time.fixedTimeAsDouble;
         messageIndex = MessageList.CurrentIndex;
         receivers.Clear();
@@ -110,7 +113,8 @@ internal sealed class StationLinkGeometry
         foreach (var obj in SpacecraftStateUtilities.SpacecraftList)
         {
             if (!obj || !obj.activeInHierarchy || !obj.TryGetComponent<SpacecraftController>(out var craft)) continue;
-            if (math.abs(craft.GetRatioProjectionToTrueDistanceFromCam() - 1) > 1e-6) projected.Add(obj);
+            if (local && math.abs(craft.GetRatioProjectionToTrueDistanceFromCam() - 1) > 1e-6)
+                projected.Add(obj);
             var position = Position(craft.spacecraftIndex, true);
             var rotation = SpacecraftStateUtilities.GetSpacecraftOrientationUnityCS(craft.spacecraftIndex);
             if (craft.spacecraftModel && craft.spacecraftModel.TryGetComponent<ModelBounds>(out var bounds))
@@ -148,11 +152,12 @@ internal sealed class StationLinkGeometry
                 radius = sun.sunRadius;
             }
             else continue;
-            if (math.abs(OrbitLineProjection.ParentProjectionRatio(index, obj) - 1) > 1e-6) projected.Add(obj);
+            if (local && math.abs(OrbitLineProjection.ParentProjectionRatio(index, obj) - 1) > 1e-6)
+                projected.Add(obj);
             obstacles.Add(new Obstacle { center = Position(index, false), radiusSquared = radius * radius });
         }
 
-        if (projected.Count == 0) return;
+        if (local && projected.Count == 0) return;
         foreach (var site in Bodies.LocationsDictionary.Values)
         {
             if (!site || !site.AntennaVisible) continue;
@@ -164,17 +169,78 @@ internal sealed class StationLinkGeometry
         }
     }
 
-    // For an unprojected transmitter, handle only projected receivers. The
-    // existing trigger and collider tests still handle all other pairs.
+    // Group small, distant spacecraft by direction from this station. A ray
+    // needs to test only its own cell and the obstacles that span cells.
+    // Reuse the lists across stations. Each obstacle belongs to just one list.
+    private const int DirectionScale = 32;
+    private const int MinIndexedObstacles = 32;
+    private const int DirectRayCount = 8;
+    private readonly Dictionary<int3, int> heads = new();
+    private readonly List<int> next = new();
+    private int commonHead;
+
+    private void IndexObstacles(double3 start)
+    {
+        heads.Clear();
+        next.Clear();
+        commonHead = -1;
+        for (int i = 0; i < obstacles.Count; ++i)
+        {
+            var obstacle = obstacles[i];
+            var delta = obstacle.center - start;
+            double distance = math.length(delta);
+            if (!ReferenceEquals(obstacle.owner, null) && distance > 0)
+            {
+                var scaled = delta * (DirectionScale / distance);
+                var cell = (int3)math.round(scaled);
+                // For sphere radius r and center distance d, any intersecting
+                // ray differs from the center direction by at most 2r/d.
+                double margin = 2 * DirectionScale * math.sqrt(obstacle.radiusSquared) / distance;
+                if (math.cmax(math.abs(scaled - cell)) + margin < 0.5)
+                {
+                    next.Add(heads.TryGetValue(cell, out int head) ? head : -1);
+                    heads[cell] = i;
+                    continue;
+                }
+            }
+            // Planets and bodies near a cell boundary always get an exact test.
+            next.Add(commonHead);
+            commonHead = i;
+        }
+    }
+
+    private bool Blocked(double3 start, double3 direction, double length, GameObject source,
+                         GameObject target, bool indexed)
+    {
+        if (!indexed)
+        {
+            foreach (var obstacle in obstacles)
+                if (obstacle.Blocks(start, direction, length, source, target)) return true;
+            return false;
+        }
+        for (int i = commonHead; i >= 0; i = next[i])
+            if (obstacles[i].Blocks(start, direction, length, source, target)) return true;
+        var cell = (int3)math.round(direction * DirectionScale);
+        if (heads.TryGetValue(cell, out int head))
+            for (int i = head; i >= 0; i = next[i])
+                if (obstacles[i].Blocks(start, direction, length, source, target)) return true;
+        return false;
+    }
+
+    // Only nearby pairs in spacecraft view can use the original collider path.
+    // Planet and heliocentric views exaggerate spacecraft sizes independently
+    // from distances and may show sprites instead of the physical hulls.
     internal bool AppendLinks(DrawLocationMarker site, float fov, float range, List<Vector3> result)
     {
         Refresh();
-        bool sourceProjected = projected.Contains(site.parentBody);
-        var candidates = sourceProjected ? receivers : projectedReceivers;
-        if (candidates.Count == 0) return sourceProjected;
+        bool allReceivers = !spacecraftView || projected.Contains(site.parentBody);
+        var candidates = allReceivers ? receivers : projectedReceivers;
+        if (candidates.Count == 0) return allReceivers;
         var start = StationPosition(site);
         double3 axis = math.normalize((double3)(float3)site.transform.forward);
         double limit = math.cos(math.radians(0.5 * fov));
+        int rays = 0;
+        bool indexed = false;
         foreach (var receiver in candidates)
         {
             if (receiver.owner == site.gameObject || receiver.owner == site.parentBody) continue;
@@ -183,15 +249,15 @@ internal sealed class StationLinkGeometry
             if (distance <= 0 || (range > 0 && distance > range)) continue;
             var direction = offset / distance;
             if (math.dot(axis, direction) < limit) continue;
-            bool blocked = false;
-            foreach (var obstacle in obstacles)
+            // Avoid building an index for small fleets or narrow station cones.
+            if (++rays > DirectRayCount && !indexed && obstacles.Count >= MinIndexedObstacles)
             {
-                if (!obstacle.Blocks(start, direction, distance, site.parentBody, receiver.owner)) continue;
-                blocked = true;
-                break;
+                IndexObstacles(start);
+                indexed = true;
             }
-            if (!blocked) result.Add(receiver.displayed);
+            if (!Blocked(start, direction, distance, site.parentBody, receiver.owner, indexed))
+                result.Add(receiver.displayed);
         }
-        return sourceProjected;
+        return allReceivers;
     }
 }

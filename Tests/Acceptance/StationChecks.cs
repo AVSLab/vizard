@@ -64,6 +64,20 @@ public sealed partial class AcceptanceProbe
             Inspect(n);
         }
 
+        // Replay both physical alignments with the hull hidden, then with
+        // a visible model much larger than the 5 m clearance offset.
+        foreach (bool sprites in new[] { true, false })
+        {
+            VizardGUISettings.ShowSpritesForSpacecraft = sprites;
+            SpacecraftStateUtilities.DefaultLocalViewSpacecraftScale = .1f;
+            foreach (int n in new[] { 5, 9, 5 })
+            {
+                yield return Seek(n);
+                Check(other.GetSpriteOnLastFrame() == sprites, $"station {n} sprite mode {sprites}");
+                Inspect(n);
+            }
+        }
+
         void Inspect(int n)
         {
             string tag = (Bodies.ViewIsSpacecraftLocal ? "spacecraft" : "planet") + " station " + n;

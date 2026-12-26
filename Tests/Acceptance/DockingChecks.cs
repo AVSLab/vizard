@@ -20,10 +20,8 @@ public sealed partial class AcceptanceProbe
         var rig = movement.cameraRigTransform;
         var cam = CameraState.MainCamera;
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
-        var pick = typeof(MainCameraMovementController).GetMethod("FindCameraTarget", flags);
         var zoom = typeof(MainCameraMovementController).GetMethod("HalveMainCameraDistanceToTarget", flags);
         int mask = Read<int>(movement, "layerMask");
-        GameObject Pick(Ray ray) => (GameObject)pick.Invoke(movement, new object[] { ray, mask });
 
         // At contact hub_1 and the inertial origin coincide. Reproduce the
         // overlapping pick volumes independently of the user's axis size.
@@ -32,7 +30,8 @@ public sealed partial class AcceptanceProbe
         rig.position = -rig.forward * 16; // m
         manager.SetOffset();
         yield return Wait();
-        var contact = cam.ScreenPointToRay(cam.WorldToScreenPoint(hubs[0].transform.position));
+        var contactPoint = cam.WorldToScreenPoint(hubs[0].transform.position);
+        var contact = cam.ScreenPointToRay(contactPoint);
         var origin = Bodies.CelestialBodiesList.Single(x => x.CompareTag("OriginTarget"));
         var axes = new GameObject("Axes pick volume") { layer = 1 };
         axes.transform.SetParent(origin.transform);
@@ -41,7 +40,7 @@ public sealed partial class AcceptanceProbe
         Physics.SyncTransforms();
         Check(Physics.Raycast(contact, out var first, cam.farClipPlane, mask) &&
               first.collider.transform.parent.CompareTag("OriginTarget"), "origin ahead of hub " + first.collider);
-        Check(Pick(contact) == hubs[0], "pick through inertial origin");
+        Check(movement.FindDesktopTarget(contactPoint) == hubs[0], "pick through inertial origin");
         Destroy(axes);
         foreach (int n in new[] { 1, 20, 60 })
         {
@@ -64,8 +63,7 @@ public sealed partial class AcceptanceProbe
                       Mathf.Abs(distance - expected) < .001f && Mathf.Abs(rig.position.magnitude / scale - 4) < .01f,
                       tag + " separation " + distance + " scale " + scale + " rig " + rig.position);
                 var point = cam.WorldToScreenPoint(hub.transform.position);
-                var ray = cam.ScreenPointToRay(point);
-                var selected = Pick(ray);
+                var selected = movement.FindDesktopTarget(point);
                 Check(selected == hub, tag + " picked " + selected);
                 var model = hub.GetComponent<SpacecraftController>().spacecraftModel;
                 var meshes = model.GetComponentsInChildren<MeshRenderer>().Where(x => x.enabled).ToArray();

@@ -24,7 +24,7 @@ namespace VizProtobufferMessage {
     static VizMessageReflection() {
       byte[] descriptorData = global::System.Convert.FromBase64String(
           string.Concat(
-            "ChB2aXpNZXNzYWdlLnByb3RvEhV2aXpQcm90b2J1ZmZlck1lc3NhZ2UikkUK",
+            "ChB2aXpNZXNzYWdlLnByb3RvEhV2aXpQcm90b2J1ZmZlck1lc3NhZ2UiokUK",
             "ClZpek1lc3NhZ2USQAoLY3VycmVudFRpbWUYASABKAsyKy52aXpQcm90b2J1",
             "ZmZlck1lc3NhZ2UuVml6TWVzc2FnZS5UaW1lU3RhbXASSAoPY2VsZXN0aWFs",
             "Qm9kaWVzGAIgAygLMi8udml6UHJvdG9idWZmZXJNZXNzYWdlLlZpek1lc3Nh",
@@ -215,35 +215,35 @@ namespace VizProtobufferMessage {
             "bk5hbWUYASABKAkSFgoOcGFyZW50Qm9keU5hbWUYAiABKAkSDgoGcl9HUF9Q",
             "GAMgAygBEg4KBmdIYXRfUBgEIAMoARITCgtmaWVsZE9mVmlldxgFIAEoARIN",
             "CgVjb2xvchgGIAMoBRINCgVyYW5nZRgHIAEoARITCgttYXJrZXJTY2FsZRgI",
-            "IAEoARIQCghpc0hpZGRlbhgJIAEoCBINCgVsYWJlbBgKIAEoCRp+CglFbGxp",
-            "cHNvaWQSDAoEaXNPbhgBIAEoBRIUCgx1c2VCb2R5RnJhbWUYAiABKAUSEAoI",
-            "cG9zaXRpb24YAyADKAESFQoNc2VtaU1ham9yQXhlcxgEIAMoARINCgVjb2xv",
-            "chgFIAMoBRIVCg1zaG93R3JpZExpbmVzGAYgASgFGm8KB1F1YWRNYXASCgoC",
-            "SUQYASABKAUSFgoOcGFyZW50Qm9keU5hbWUYAiABKAkSEAoIdmVydGljZXMY",
-            "AyADKAESDQoFY29sb3IYBiADKAUSEAoIaXNIaWRkZW4YBCABKAgSDQoFbGFi",
-            "ZWwYBSABKAlKBAgGEAdSDWltYWdlUmVxdWVzdHMihwIKCFZpeklucHV0EhMK",
-            "C2ZyYW1lTnVtYmVyGAEgASgDEkAKCWtleUlucHV0cxgCIAEoCzItLnZpelBy",
-            "b3RvYnVmZmVyTWVzc2FnZS5WaXpJbnB1dC5LZXlib2FyZElucHV0EjUKB3Jl",
-            "cGxpZXMYAyADKAsyJC52aXpQcm90b2J1ZmZlck1lc3NhZ2UuVml6RXZlbnRS",
-            "ZXBseRJOChVicm9hZGNhc3RTeW5jU2V0dGluZ3MYBCABKAsyLy52aXpQcm90",
-            "b2J1ZmZlck1lc3NhZ2UuVml6QnJvYWRjYXN0U3luY1NldHRpbmdzGh0KDUtl",
-            "eWJvYXJkSW5wdXQSDAoEa2V5cxgBIAEoCSJVCg1WaXpFdmVudFJlcGx5EhYK",
-            "DmV2ZW50SGFuZGxlcklEGAEgASgJEg0KBXJlcGx5GAIgASgJEh0KFWV2ZW50",
-            "SGFuZGxlckRlc3Ryb3llZBgDIAEoCCKEAgoOVml6RXZlbnREaWFsb2cSFgoO",
-            "ZXZlbnRIYW5kbGVySUQYASABKAkSFQoNZGlzcGxheVN0cmluZxgCIAEoCRIT",
-            "Cgt1c2VyT3B0aW9ucxgDIAMoCRIgChhmb3JjZUV2ZW50RGlhbG9nTWF4aW1p",
-            "emUYBCABKAgSGQoRZHVyYXRpb25PZkRpc3BsYXkYBSABKAESJAocdXNlU2lt",
-            "RWxhcHNlZFRpbWVGb3JEdXJhdGlvbhgGIAEoCBIcChR1c2VDb25maXJtYXRp",
-            "b25QYW5lbBgHIAEoBRIXCg9oaWRlT25TZWxlY3Rpb24YCCABKAUSFAoMZGlh",
-            "bG9nRm9ybWF0GAkgASgJIugCChhWaXpCcm9hZGNhc3RTeW5jU2V0dGluZ3MS",
-            "HAoUZm9yY2VUcmFpbmVyU2V0dGluZ3MYASABKAgSFAoMb3JiaXRMaW5lc09u",
-            "GAIgASgFEh0KFXRydWVUcmFqZWN0b3J5TGluZXNPbhgDIAEoBRIWCg5zcGFj",
-            "ZWNyYWZ0Q1NvbhgEIAEoBRISCgpwbGFuZXRDU29uGAUgASgFEhUKDXNob3dI",
-            "aWxsRnJhbWUYBiABKAUSOgoMZGlhbG9nRXZlbnRzGAcgAygLMiQudml6UHJv",
-            "dG9idWZmZXJNZXNzYWdlLlZpekV2ZW50UmVwbHkSQgoTY3VycmVudEV2ZW50",
-            "RGlhbG9ncxgIIAMoCzIlLnZpelByb3RvYnVmZmVyTWVzc2FnZS5WaXpFdmVu",
-            "dERpYWxvZxIZChFzaG93VmVsb2NpdHlGcmFtZRgJIAEoBRIbChN0cnVlUGF0",
-            "aEJvZHlTZXR0aW5nGAogAygFYgZwcm90bzM="));
+            "IAEoARIQCghpc0hpZGRlbhgJIAEoCBINCgVsYWJlbBgKIAEoCRqNAQoJRWxs",
+            "aXBzb2lkEgwKBGlzT24YASABKAUSFAoMdXNlQm9keUZyYW1lGAIgASgFEhAK",
+            "CHBvc2l0aW9uGAMgAygBEhUKDXNlbWlNYWpvckF4ZXMYBCADKAESDQoFY29s",
+            "b3IYBSADKAUSFQoNc2hvd0dyaWRMaW5lcxgGIAEoBRINCgV1bmxpdBgHIAEo",
+            "CBpvCgdRdWFkTWFwEgoKAklEGAEgASgFEhYKDnBhcmVudEJvZHlOYW1lGAIg",
+            "ASgJEhAKCHZlcnRpY2VzGAMgAygBEg0KBWNvbG9yGAYgAygFEhAKCGlzSGlk",
+            "ZGVuGAQgASgIEg0KBWxhYmVsGAUgASgJSgQIBhAHUg1pbWFnZVJlcXVlc3Rz",
+            "IocCCghWaXpJbnB1dBITCgtmcmFtZU51bWJlchgBIAEoAxJACglrZXlJbnB1",
+            "dHMYAiABKAsyLS52aXpQcm90b2J1ZmZlck1lc3NhZ2UuVml6SW5wdXQuS2V5",
+            "Ym9hcmRJbnB1dBI1CgdyZXBsaWVzGAMgAygLMiQudml6UHJvdG9idWZmZXJN",
+            "ZXNzYWdlLlZpekV2ZW50UmVwbHkSTgoVYnJvYWRjYXN0U3luY1NldHRpbmdz",
+            "GAQgASgLMi8udml6UHJvdG9idWZmZXJNZXNzYWdlLlZpekJyb2FkY2FzdFN5",
+            "bmNTZXR0aW5ncxodCg1LZXlib2FyZElucHV0EgwKBGtleXMYASABKAkiVQoN",
+            "Vml6RXZlbnRSZXBseRIWCg5ldmVudEhhbmRsZXJJRBgBIAEoCRINCgVyZXBs",
+            "eRgCIAEoCRIdChVldmVudEhhbmRsZXJEZXN0cm95ZWQYAyABKAgihAIKDlZp",
+            "ekV2ZW50RGlhbG9nEhYKDmV2ZW50SGFuZGxlcklEGAEgASgJEhUKDWRpc3Bs",
+            "YXlTdHJpbmcYAiABKAkSEwoLdXNlck9wdGlvbnMYAyADKAkSIAoYZm9yY2VF",
+            "dmVudERpYWxvZ01heGltaXplGAQgASgIEhkKEWR1cmF0aW9uT2ZEaXNwbGF5",
+            "GAUgASgBEiQKHHVzZVNpbUVsYXBzZWRUaW1lRm9yRHVyYXRpb24YBiABKAgS",
+            "HAoUdXNlQ29uZmlybWF0aW9uUGFuZWwYByABKAUSFwoPaGlkZU9uU2VsZWN0",
+            "aW9uGAggASgFEhQKDGRpYWxvZ0Zvcm1hdBgJIAEoCSLoAgoYVml6QnJvYWRj",
+            "YXN0U3luY1NldHRpbmdzEhwKFGZvcmNlVHJhaW5lclNldHRpbmdzGAEgASgI",
+            "EhQKDG9yYml0TGluZXNPbhgCIAEoBRIdChV0cnVlVHJhamVjdG9yeUxpbmVz",
+            "T24YAyABKAUSFgoOc3BhY2VjcmFmdENTb24YBCABKAUSEgoKcGxhbmV0Q1Nv",
+            "bhgFIAEoBRIVCg1zaG93SGlsbEZyYW1lGAYgASgFEjoKDGRpYWxvZ0V2ZW50",
+            "cxgHIAMoCzIkLnZpelByb3RvYnVmZmVyTWVzc2FnZS5WaXpFdmVudFJlcGx5",
+            "EkIKE2N1cnJlbnRFdmVudERpYWxvZ3MYCCADKAsyJS52aXpQcm90b2J1ZmZl",
+            "ck1lc3NhZ2UuVml6RXZlbnREaWFsb2cSGQoRc2hvd1ZlbG9jaXR5RnJhbWUY",
+            "CSABKAUSGwoTdHJ1ZVBhdGhCb2R5U2V0dGluZxgKIAMoBWIGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -272,7 +272,7 @@ namespace VizProtobufferMessage {
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.VizSettingsPb), global::VizProtobufferMessage.VizMessage.Types.VizSettingsPb.Parser, new[]{ "Ambient", "OrbitLinesOn", "SpacecraftCSon", "PlanetCSon", "PointLines", "KeepOutInCones", "StandardCameraSettings", "ViewCameraViewHUD", "InstrumentSettings", "ActuatorSettings", "Skybox", "CustomModels", "ViewCameraBoresightHUD", "ViewCameraFrustumHUD", "ShowCSLabels", "ShowCelestialBodyLabels", "ShowSpacecraftLabels", "ShowCameraLabels", "CustomGUIReferenceHeight", "DefaultSpacecraftSprite", "ShowSpacecraftAsSprites", "ShowCelestialBodiesAsSprites", "Show24HrClock", "ShowDataRateDisplay", "KeyboardAngularRate", "KeyboardZoomRate", "DefaultThrusterColor", "DefaultThrusterPlumeLifeScalar", "OrbitLineSegments", "RelativeOrbitRange", "ShowHillFrame", "ShowVelocityFrame", "RelativeOrbitFrame", "MainCameraTarget", "SpacecraftShadowBrightness", "SpacecraftSizeMultiplier", "ShowLocationCommLines", "ShowLocationCones", "ShowLocationLabels", "TrueTrajectoryLinesOn", "AtmospheresOff", "ScViewToPlanetViewBoundaryMultiplier", "PlanetViewToHelioViewBoundaryMultiplier", "SunIntensity", "AttenuateSunLightWithDistance", "ShowLightLabels", "CelestialBodyHelioViewSizeMultiplier", "ShowMissionTime", "SpacecraftHelioViewSizeMultiplier", "ForceStartAtSpacecraftLocalView", "UseSimpleLocationMarkers", "KeyboardLiveInput", "MessageBufferSize", "TruePathRelativeBody", "TruePathRotatingFrame", "TruePathFixedFrame", "ShowQuadMapLabels", "SpacecraftOrbitLineWidth", "CelestialBodyOrbitLineWidth", "LinesAndFramesLineWidth", "UseLineRenderersForTargetLinesAndFrames", "ShowOsculatingGroundTrackLines", "OsculatingOrbitLineRange", "OsculatingGroundTrackRange", "ShowTruePathGroundTrackLines", "HeliocentricShadowLimit", "SpacecraftReflectionQuality", "PlanetshineMultiplier", "DefaultSpriteStyle", "SpacecraftSpriteSize" }, new[]{ "HeliocentricShadowLimit", "SpacecraftReflectionQuality", "PlanetshineMultiplier", "SpacecraftSpriteSize" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.MultiShape), global::VizProtobufferMessage.VizMessage.Types.MultiShape.Parser, new[]{ "IsOn", "Position", "Radius", "CurrentValue", "MaxValue", "PositiveColor", "NegativeColor", "NeutralOpacity", "Shape", "Dimensions", "Rotation" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.Location), global::VizProtobufferMessage.VizMessage.Types.Location.Parser, new[]{ "StationName", "ParentBodyName", "RGPP", "GHatP", "FieldOfView", "Color", "Range", "MarkerScale", "IsHidden", "Label" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.Ellipsoid), global::VizProtobufferMessage.VizMessage.Types.Ellipsoid.Parser, new[]{ "IsOn", "UseBodyFrame", "Position", "SemiMajorAxes", "Color", "ShowGridLines" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.Ellipsoid), global::VizProtobufferMessage.VizMessage.Types.Ellipsoid.Parser, new[]{ "IsOn", "UseBodyFrame", "Position", "SemiMajorAxes", "Color", "ShowGridLines", "Unlit" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.QuadMap), global::VizProtobufferMessage.VizMessage.Types.QuadMap.Parser, new[]{ "ID", "ParentBodyName", "Vertices", "Color", "IsHidden", "Label" }, null, null, null, null)}),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizInput), global::VizProtobufferMessage.VizInput.Parser, new[]{ "FrameNumber", "KeyInputs", "Replies", "BroadcastSyncSettings" }, null, null, null, new pbr::GeneratedClrTypeInfo[] { new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizInput.Types.KeyboardInput), global::VizProtobufferMessage.VizInput.Types.KeyboardInput.Parser, new[]{ "Keys" }, null, null, null, null)}),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizEventReply), global::VizProtobufferMessage.VizEventReply.Parser, new[]{ "EventHandlerID", "Reply", "EventHandlerDestroyed" }, null, null, null, null),
@@ -15660,6 +15660,7 @@ namespace VizProtobufferMessage {
           semiMajorAxes_ = other.semiMajorAxes_.Clone();
           color_ = other.color_.Clone();
           showGridLines_ = other.showGridLines_;
+          unlit_ = other.unlit_;
           _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
         }
 
@@ -15768,6 +15769,23 @@ namespace VizProtobufferMessage {
           }
         }
 
+        /// <summary>Field number for the "unlit" field.</summary>
+        public const int UnlitFieldNumber = 7;
+        private bool unlit_;
+        /**
+         * <summary>
+         *  Flat color independent of illumination. False preserves the lit appearance.
+         * </summary>
+         */
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public bool Unlit {
+          get { return unlit_; }
+          set {
+            unlit_ = value;
+          }
+        }
+
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public override bool Equals(object other) {
@@ -15789,6 +15807,7 @@ namespace VizProtobufferMessage {
           if(!semiMajorAxes_.Equals(other.semiMajorAxes_)) return false;
           if(!color_.Equals(other.color_)) return false;
           if (ShowGridLines != other.ShowGridLines) return false;
+          if (Unlit != other.Unlit) return false;
           return Equals(_unknownFields, other._unknownFields);
         }
 
@@ -15802,6 +15821,7 @@ namespace VizProtobufferMessage {
           hash ^= semiMajorAxes_.GetHashCode();
           hash ^= color_.GetHashCode();
           if (ShowGridLines != 0) hash ^= ShowGridLines.GetHashCode();
+          if (Unlit != false) hash ^= Unlit.GetHashCode();
           if (_unknownFields != null) {
             hash ^= _unknownFields.GetHashCode();
           }
@@ -15835,6 +15855,10 @@ namespace VizProtobufferMessage {
             output.WriteRawTag(48);
             output.WriteInt32(ShowGridLines);
           }
+          if (Unlit != false) {
+            output.WriteRawTag(56);
+            output.WriteBool(Unlit);
+          }
           if (_unknownFields != null) {
             _unknownFields.WriteTo(output);
           }
@@ -15860,6 +15884,10 @@ namespace VizProtobufferMessage {
             output.WriteRawTag(48);
             output.WriteInt32(ShowGridLines);
           }
+          if (Unlit != false) {
+            output.WriteRawTag(56);
+            output.WriteBool(Unlit);
+          }
           if (_unknownFields != null) {
             _unknownFields.WriteTo(ref output);
           }
@@ -15881,6 +15909,9 @@ namespace VizProtobufferMessage {
           size += color_.CalculateSize(_repeated_color_codec);
           if (ShowGridLines != 0) {
             size += 1 + pb::CodedOutputStream.ComputeInt32Size(ShowGridLines);
+          }
+          if (Unlit != false) {
+            size += 1 + 1;
           }
           if (_unknownFields != null) {
             size += _unknownFields.CalculateSize();
@@ -15905,6 +15936,9 @@ namespace VizProtobufferMessage {
           color_.Add(other.color_);
           if (other.ShowGridLines != 0) {
             ShowGridLines = other.ShowGridLines;
+          }
+          if (other.Unlit != false) {
+            Unlit = other.Unlit;
           }
           _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
         }
@@ -15952,6 +15986,10 @@ namespace VizProtobufferMessage {
                 ShowGridLines = input.ReadInt32();
                 break;
               }
+              case 56: {
+                Unlit = input.ReadBool();
+                break;
+              }
             }
           }
         #endif
@@ -15996,6 +16034,10 @@ namespace VizProtobufferMessage {
               }
               case 48: {
                 ShowGridLines = input.ReadInt32();
+                break;
+              }
+              case 56: {
+                Unlit = input.ReadBool();
                 break;
               }
             }

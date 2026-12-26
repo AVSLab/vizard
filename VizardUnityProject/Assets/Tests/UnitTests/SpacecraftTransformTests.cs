@@ -1234,6 +1234,153 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         }
     }
 
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void UnlitEllipsoidBlendsOnceAndShowsGridInDarkness(bool inside, bool orthographic)
+    {
+        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+            Assert.Ignore("Ellipsoid rendering requires a graphics device.");
+
+        var hud = CreateGridTestHud(0);
+        var shape = MessageList.CurrentMessage.Spacecraft[0].Ellipsoids[0];
+        shape.Unlit = true;
+        shape.Color.Add(89); // 35% opacity
+        hud.transform.SetParent(root.transform, false);
+        hud.transform.localPosition = Vector3.zero;
+        const int layer = 31;
+        hud.myEllipsoid.layer = hud.myEllipsoidInner.layer = layer;
+        var camera = new GameObject("Ellipsoid test").AddComponent<Camera>();
+        const int size = 128; // [px]
+        var previous = RenderTexture.active;
+        var targetTexture = RenderTexture.GetTemporary(size, size, 24, RenderTextureFormat.ARGB32,
+            RenderTextureReadWrite.Linear);
+        var capture = new Texture2D(size, size, TextureFormat.RGBA32, false, true);
+        try
+        {
+            camera.enabled = false;
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = Color.black;
+            camera.cullingMask = 1 << layer;
+            camera.transform.position = hud.transform.position + Vector3.back * (inside ? 0 : 5); // [m]
+            camera.orthographic = orthographic;
+            camera.orthographicSize = 2.5f; // [m]
+            camera.nearClipPlane = .01f; // [m]
+            camera.targetTexture = targetTexture;
+            int PeakRed(int grid, int alpha)
+            {
+                shape.ShowGridLines = grid;
+                shape.Color[3] = alpha;
+                hud.SendMessage("Update");
+                camera.Render();
+                RenderTexture.active = targetTexture;
+                capture.ReadPixels(new Rect(0, 0, size, size), 0, 0, false);
+                var pixels = capture.GetPixels32();
+                // Check the whole central patch so a single bright pixel cannot mask missing fill.
+                int minimum = 255, peak = 0;
+                for (int y = size / 4; y < 3 * size / 4; ++y)
+                    for (int x = size / 4; x < 3 * size / 4; ++x)
+                    {
+                        int red = pixels[y * size + x].r;
+                        minimum = Mathf.Min(minimum, red);
+                        peak = Mathf.Max(peak, red);
+                    }
+                Assert.That(minimum, Is.EqualTo(alpha).Within(2), "Unlit fill opacity");
+                return peak;
+            }
+
+            Assert.That(PeakRed(0, 89), Is.EqualTo(89).Within(2));
+            Assert.Greater(PeakRed(1, 89), 120);
+            Assert.AreEqual(0, PeakRed(1, 0));
+            Assert.That(PeakRed(0, 255), Is.EqualTo(255).Within(2));
+        }
+        finally
+        {
+            RenderTexture.active = previous;
+            camera.targetTexture = null;
+            RenderTexture.ReleaseTemporary(targetTexture);
+            Object.DestroyImmediate(capture);
+            Object.DestroyImmediate(camera.gameObject);
+        }
+    }
+
+    [TestCase(0)]
+    [TestCase(1)]
+    public void EllipsoidLightingAndOpacityFollowFramesAndRewind(int grid)
+    {
+        var hud = CreateGridTestHud(grid);
+        var outer = hud.myEllipsoid.GetComponent<Renderer>();
+        var inner = hud.myEllipsoidInner.GetComponent<Renderer>();
+        var lit = outer.sharedMaterial;
+        var next = MessageList.CurrentMessage.Clone();
+        var shape = next.Spacecraft[0].Ellipsoids[0];
+        shape.Unlit = true;
+        shape.Color.Clear();
+        shape.Color.Add(new[] { 213, 0, 50, 89 });
+        MessageList.AddLiveMessage(next);
+        var block = new MaterialPropertyBlock();
+        var unlit = Resources.Load<Material>("Materials/Spacecraft_HUD/EllipsoidMatUnlit");
+        Assert.IsNotNull(unlit);
+        Assert.AreEqual("Vizard/HUD/Unlit Ellipsoid", unlit.shader.name);
+        Assert.AreEqual(1, unlit.passCount);
+        foreach (int frame in new[] { 1, 0, 1, 0 })
+        {
+            MessageList.CurrentIndex = frame;
+            hud.SendMessage("Update");
+            Assert.AreEqual(frame == 0, inner.enabled);
+            Assert.AreSame(frame == 1 ? unlit : lit, outer.sharedMaterial);
+            outer.GetPropertyBlock(block);
+            if (frame == 1)
+            {
+                Assert.AreEqual(grid, block.GetFloat("_ShowGrid"));
+                Assert.AreEqual(new Color(213f / 255, 0, 50f / 255, 89f / 255), block.GetColor("_Color"));
+            }
+            else CheckEllipsoidSurfaces(hud, grid == 1, new Color(1, 0, 0, .6f));
+        }
+    }
+
+    [Test]
+    public void UnlitEllipsoidsShareOneMaterialWithIndependentGridAndTint()
+    {
+        var first = CreateGridTestHud(0);
+        var shapes = MessageList.CurrentMessage.Spacecraft[0].Ellipsoids;
+        shapes[0].Unlit = true;
+        first.SendMessage("Update");
+        var second = Object.Instantiate(Resources.Load<EllipsoidHUDMethods>(
+            "Prefabs/SpacecraftHUD/EllipsoidHUD"), target.transform);
+        shapes.Add(new VizMessage.Types.Ellipsoid
+        {
+            IsOn = 1, Unlit = true, ShowGridLines = 1, UseBodyFrame = 1,
+            SemiMajorAxes = { 2, 3, 4 }, Position = { 5, 6, 7 }, Color = { 0, 255, 0, 0 }
+        });
+        second.InitializeEllipsoid(1, target.gameObject, 0, 1, true);
+        Assert.IsFalse(second.myEllipsoidInner.GetComponent<Renderer>().enabled);
+        second.SendMessage("Update");
+        var a = first.myEllipsoid.GetComponent<Renderer>();
+        var b = second.myEllipsoid.GetComponent<Renderer>();
+        Assert.AreSame(a.sharedMaterial, b.sharedMaterial);
+        Assert.AreEqual(new Vector3(6, 7, -5), b.transform.localPosition);
+        Assert.AreEqual(new Vector3(6, 8, 4), b.transform.localScale);
+        var block = new MaterialPropertyBlock();
+        a.GetPropertyBlock(block);
+        Assert.AreEqual(0, block.GetFloat("_ShowGrid"));
+        Assert.AreEqual(new Color(1, 0, 0, .6f), block.GetColor("_Color"));
+        b.GetPropertyBlock(block);
+        Assert.AreEqual(1, block.GetFloat("_ShowGrid"));
+        Assert.AreEqual(new Color(0, 1, 0, 0), block.GetColor("_Color"));
+        second.ConfigureHUDForSpriteMode(true);
+        second.SendMessage("Update");
+        Assert.IsFalse(b.gameObject.activeSelf);
+        shapes[1].ShowGridLines = 0;
+        shapes[1].Color.Clear();
+        second.ConfigureHUDForSpriteMode(false);
+        second.SendMessage("Update");
+        Assert.IsTrue(b.gameObject.activeSelf);
+        b.GetPropertyBlock(block);
+        Assert.AreEqual(0, block.GetFloat("_ShowGrid"));
+        Assert.AreEqual(new Color(0, 1, 0, 0), block.GetColor("_Color"));
+    }
+
     [Test]
     public void EllipsoidGridRefreshesAfterSpriteModeWithoutLosingTint()
     {

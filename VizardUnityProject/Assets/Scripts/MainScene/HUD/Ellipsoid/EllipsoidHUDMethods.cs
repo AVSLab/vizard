@@ -16,7 +16,6 @@
  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
  */
-using System.Collections.Generic;
 using UnityEngine;
 /// <summary>
 /// Sets up and updates an ellipsoid HUD element
@@ -33,12 +32,17 @@ public class EllipsoidHUDMethods : MonoBehaviour
     private Renderer outerSurface;
     private Renderer innerSurface;
     private Material plainMaterial;
-    private Material gridMaterial;
+    private static Material gridMaterial;
+    private static Material unlitMaterial;
+    private bool unlit;
+    private Color? lastColor;
+    private static readonly int GridId = Shader.PropertyToID("_ShowGrid");
     private MaterialPropertyBlock tint;
     private bool showingGrid;
     private static readonly int ColorId = Shader.PropertyToID("_Color");
 
-    public void InitializeEllipsoid(int ellipsoidIndex, GameObject parent, int spacecraftIndex, int useGrid)
+    public void InitializeEllipsoid(int ellipsoidIndex, GameObject parent, int spacecraftIndex, int useGrid,
+        bool useUnlit = false)
     {
         eIndex = ellipsoidIndex;
         mySC = parent.GetComponent<SpacecraftController>();
@@ -48,18 +52,39 @@ public class EllipsoidHUDMethods : MonoBehaviour
         innerSurface = myEllipsoidInner.GetComponent<Renderer>();
         plainMaterial = outerSurface.sharedMaterial;
         tint = new MaterialPropertyBlock();
-        SetGrid(useGrid == 1);
+        SetAppearance(useGrid == 1, useUnlit, null);
         transform.parent = parent.transform;
     }
 
-    private void SetGrid(bool show)
+    private void SetAppearance(bool grid, bool flat, Color? color)
     {
-        if (showingGrid == show) return;
-        if (show && !gridMaterial)
-            gridMaterial = Resources.Load<Material>("Materials/Spacecraft_HUD/EllipsoidMatWithGrid");
+        // Missing colors retain the most recent tint, including across sprite transitions.
+        bool changed = flat != unlit || grid != showingGrid;
+        bool newColor = color.HasValue && (!lastColor.HasValue || !color.Value.Equals(lastColor.Value));
+        if (!changed && !newColor) return;
+        if (changed)
+        {
+            if (flat && !unlitMaterial)
+                unlitMaterial = Resources.Load<Material>("Materials/Spacecraft_HUD/EllipsoidMatUnlit");
+            if (!flat && grid && !gridMaterial)
+                gridMaterial = Resources.Load<Material>("Materials/Spacecraft_HUD/EllipsoidMatWithGrid");
 
-        outerSurface.sharedMaterial = innerSurface.sharedMaterial = show ? gridMaterial : plainMaterial;
-        showingGrid = show;
+            // The flat shader selects the visible face for each camera. Drawing
+            // the second sphere would apply the requested opacity twice.
+            innerSurface.enabled = !flat;
+            outerSurface.sharedMaterial = flat ? unlitMaterial : grid ? gridMaterial : plainMaterial;
+            if (!flat) innerSurface.sharedMaterial = outerSurface.sharedMaterial;
+            unlit = flat;
+            showingGrid = grid;
+            tint.SetFloat(GridId, grid ? 1f : 0f);
+        }
+        if (color.HasValue)
+        {
+            lastColor = color;
+            tint.SetColor(ColorId, color.Value);
+        }
+        outerSurface.SetPropertyBlock(tint);
+        if (!flat) innerSurface.SetPropertyBlock(tint);
     }
 
     // Update is called once per frame
@@ -71,55 +96,35 @@ public class EllipsoidHUDMethods : MonoBehaviour
         var myMsg = eIndex < shapes.Count ? shapes[eIndex] : null;
         if (!inSpriteMode && myMsg?.IsOn == 1 && HudGeometry.ValidEllipsoid(myMsg))
         {
-            SetGrid(myMsg.ShowGridLines == 1);
-            myEllipsoid.SetActive(true);
- 
-            //Get position ready 
-            double[] myPosition = {0, 0, 0};
-            if (myMsg.Position.Count >= 3)
-            {
-                myPosition = new[] {myMsg.Position[0], myMsg.Position[1], myMsg.Position[2]};
-            }
-
-            //Now set up the correct rotation for the ellipsoid HUD main object
-            if (myMsg.UseBodyFrame == 1)
-            {
-                transform.localRotation = Quaternion.Euler(0,0,0);
-                //Apply position only to the primitive sphere object, not the entire HUD
-                myPosition = OrbitVectorMath.TransformFromBSKCStoUnity(myPosition);
-                myEllipsoid.transform.localPosition = OrbitVectorMath.ReturnVector3(myPosition);
-                //Then apply any scaling only to the primitive sphere object, not the entire HUD
-                Vector3 locScale = OrbitVectorMath.ReturnVector3(OrbitVectorMath.TransformFromBSKCStoUnity(new[]
-                    {myMsg.SemiMajorAxes[0], myMsg.SemiMajorAxes[1], myMsg.SemiMajorAxes[2]}));
-                myEllipsoid.transform.localScale = new Vector3(2f * Mathf.Abs(locScale[0]), 2f * Mathf.Abs(locScale[1]),
-                    2f * Mathf.Abs(locScale[2]));
-            }
-            else
-            {
-                List<Vector3> hillFrameAxes = mySC.hillFrameAxes; //These are in the Unity coordinate frame
-                if (mySC.hillFrameAxes.Count == 3)
-                {
-                    transform.rotation = Quaternion.LookRotation(hillFrameAxes[2], hillFrameAxes[1]);
-                }
-                //Apply position only to the primitive sphere object, not the entire HUD
-                Vector3 myHillPositionUnityFrame = OrbitVectorMath.ReturnVector3(myPosition);
-                myHillPositionUnityFrame.x = -myHillPositionUnityFrame.x; //Because Unity's CS are left handed
-                myEllipsoid.transform.localPosition = myHillPositionUnityFrame;
-                //Then apply any scaling only to the primitive sphere object, not the entire HUD
-                Vector3 locScale = 2f* OrbitVectorMath.ReturnVector3(new[]
-                    {myMsg.SemiMajorAxes[0], myMsg.SemiMajorAxes[1], myMsg.SemiMajorAxes[2]});
-                myEllipsoid.transform.localScale = locScale;
-            }
-
-            // Keep the tint local to this HUD and preserve it across grid changes.
+            Color? color = null;
             if (myMsg.Color.Count >= 3)
             {
                 float alpha = myMsg.Color.Count >= 4 ? myMsg.Color[3] / 255f : alphaValue;
-                tint.SetColor(ColorId, new Color(myMsg.Color[0] / 255f, myMsg.Color[1] / 255f,
-                    myMsg.Color[2] / 255f, alpha));
-                outerSurface.SetPropertyBlock(tint);
-                innerSurface.SetPropertyBlock(tint);
+                color = new Color(myMsg.Color[0] / 255f, myMsg.Color[1] / 255f, myMsg.Color[2] / 255f, alpha);
             }
+            SetAppearance(myMsg.ShowGridLines == 1, myMsg.Unlit, color);
+            myEllipsoid.SetActive(true);
+
+            var center = myMsg.Position;
+            var position = center.Count == 3
+                ? new Vector3((float)center[0], (float)center[1], (float)center[2]) : Vector3.zero;
+            var axes = myMsg.SemiMajorAxes;
+            var scale = 2f * new Vector3((float)axes[0], (float)axes[1], (float)axes[2]);
+            if (myMsg.UseBodyFrame == 1)
+            {
+                transform.localRotation = Quaternion.identity;
+                position = OrbitVectorMath.TransformFromBSKCStoUnity(position);
+                scale = OrbitVectorMath.TransformFromBSKCStoUnity(scale);
+                scale = new Vector3(Mathf.Abs(scale.x), Mathf.Abs(scale.y), Mathf.Abs(scale.z));
+            }
+            else
+            {
+                var hill = mySC.hillFrameAxes;
+                if (hill.Count == 3) transform.rotation = Quaternion.LookRotation(hill[2], hill[1]);
+                position.x = -position.x; // Hill axes are already in Unity's left-handed frame.
+            }
+            myEllipsoid.transform.localPosition = position;
+            myEllipsoid.transform.localScale = scale;
         }
         else
         {

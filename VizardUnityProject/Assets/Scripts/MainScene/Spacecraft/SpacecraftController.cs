@@ -932,14 +932,17 @@ public class SpacecraftController : MonoBehaviour {
 
     private void AddEllipsoids()
     {
-        VizMessage myMsg = MessageList.FirstMessage;
-        int eCount = myMsg.Spacecraft[spacecraftIndex].Ellipsoids.Count;
-        hasEllipsoids = eCount != 0;
-        for (int i = 0; i < eCount; i++)
+        var shapes = MessageList.FirstMessage.Spacecraft[spacecraftIndex].Ellipsoids;
+        hasEllipsoids = shapes.Count != 0;
+        if (!hasEllipsoids) return;
+
+        // Any shape can switch to lit during playback. Prepare shell lighting once for this set.
+        VizardGUISettings.SetShellLighting(true);
+        var prefab = Resources.Load<EllipsoidHUDMethods>("Prefabs/SpacecraftHUD/EllipsoidHUD");
+        for (int i = 0; i < shapes.Count; i++)
         {
-            GameObject newEllipsoid = Instantiate(Resources.Load("Prefabs/SpacecraftHUD/EllipsoidHUD")as GameObject);
-            newEllipsoid.GetComponent<EllipsoidHUDMethods>().InitializeEllipsoid(i, this.gameObject, spacecraftIndex, myMsg.Spacecraft[spacecraftIndex].Ellipsoids[i].ShowGridLines);
-            VizardGUISettings.SetShellLighting(true);
+            var shape = shapes[i];
+            Instantiate(prefab).InitializeEllipsoid(i, gameObject, spacecraftIndex, shape.ShowGridLines, shape.Unlit);
         }
     }
 

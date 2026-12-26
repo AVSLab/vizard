@@ -126,6 +126,7 @@ internal sealed class SpriteAppearance
     private readonly int shape;
     private Style applied;
     internal Style Applied => applied;
+    internal bool IsCircle => shape == 0;
     internal float Outline => applied == null ? 0 : (float)applied.EdgeWidth;
 
     internal SpriteAppearance(SpriteRenderer target)

@@ -61,11 +61,11 @@ public class SpacecraftController : MonoBehaviour {
     private Dictionary<string, GameObject> HUDcontainers = new Dictionary<string, GameObject>();
 
     private static readonly ProfilerMarker LabelVisibilityMarker = new ProfilerMarker("Vizard.SpacecraftLabelVisibility");
+    internal const int VisibilityLayers = (1 << 7) | (1 << 9) | (1 << 11); // Unlit spacecraft, bodies, lit spacecraft
     private bool? labelsVisible;
     private Camera cameraToUse;
 #if !VIZARD_OPENXR
     private Vector3 lastLabelEye;
-    private const int LabelOccluders = (1 << 7) | (1 << 9) | (1 << 11); // Unlit spacecraft, bodies, lit spacecraft
 #else
     private int labelFrame;
     private readonly Plane[] labelPlanes = new Plane[6];
@@ -718,7 +718,7 @@ public class SpacecraftController : MonoBehaviour {
 #else
             Vector3 direction = transform.position - origin;
             // A hit on any part of this spacecraft's model is not an obstruction.
-            labelsVisible = !Physics.Raycast(origin, direction, out var hit, direction.magnitude, LabelOccluders)
+            labelsVisible = !Physics.Raycast(origin, direction, out var hit, direction.magnitude, VisibilityLayers)
                             || hit.collider.transform.IsChildOf(transform);
 #endif
             return labelsVisible.Value;
@@ -993,6 +993,8 @@ public class SpacecraftController : MonoBehaviour {
         UpdateClickableCollider();
         UpdateAntennaCollider();
         ApplyCurrentEmissionSetting();
+        // A model can finish loading after the spacecraft has switched to a sprite.
+        spacecraftModel.SetActive(!spriteWasOnLastFrame);
     }
 
     private void UpdateAntennaCollider()
@@ -1199,6 +1201,30 @@ public class SpacecraftController : MonoBehaviour {
         }
     }
 
+    // Desktop picking and label placement use the same outer edge, including the shader stroke.
+    private float SpriteRadius => CurrentSpriteSize * SpriteSizing.PointsPerStep * 0.5f + (appearance?.Outline ?? 0f);
+
+    internal bool HitSprite(Camera camera, Vector2 pointer, out float distanceSquared, out float depth)
+    {
+        distanceSquared = depth = 0;
+        if (!spriteWasOnLastFrame || !spacecraftSprite || !spacecraftSprite.activeInHierarchy ||
+            (camera.cullingMask & (1 << spacecraftSprite.layer)) == 0) return false;
+        var marker = SpriteRenderer;
+        if (!marker || !marker.enabled || !marker.sprite || marker.forceRenderingOff || marker.color.a == 0) return false;
+        if (appearance?.Applied is { } style && style.FillColor[3] == 0 &&
+            (style.EdgeColor[3] == 0 || style.EdgeWidth == 0)) return false;
+        var center = camera.WorldToScreenPoint(marker.transform.position);
+        depth = center.z;
+        if (depth < camera.nearClipPlane || depth > camera.farClipPlane) return false;
+        Vector2 delta = pointer - (Vector2)center;
+        distanceSquared = delta.sqrMagnitude;
+        float radius = SpriteRadius * SpriteSizing.DisplayScale;
+        if (Mathf.Abs(delta.x) > radius || Mathf.Abs(delta.y) > radius) return false;
+        // Styled primitives share a quad. Keep circular markers distinct at overlapping corners.
+        bool circle = appearance?.IsCircle ?? marker.sprite.name == "circle_primitive";
+        return !circle || distanceSquared <= radius * radius;
+    }
+
     internal void ScaleSprite(Camera camera, float parentScale)
     {
         // Imported logos, icons and primitive textures have different pixels-per-unit values.
@@ -1216,8 +1242,7 @@ public class SpacecraftController : MonoBehaviour {
         target.transform.localScale = Vector3.one * (worldScale / parentScale);
         if (spacecraftNameLabel)
         {
-            float radius = diameter * 0.5f + (appearance?.Outline ?? 0f);
-            spacecraftNameLabel.screenOffset = originalNameOffset + Vector2.down * (radius * scale);
+            spacecraftNameLabel.screenOffset = originalNameOffset + Vector2.down * (SpriteRadius * scale);
         }
     }
 

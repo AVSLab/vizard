@@ -119,7 +119,10 @@ style to override the recording or choose **Use script** to resume its updates.
 **Allow blinking** is a global preference. Playback pauses show steady colors.
 
 Basilisk's `scenarioSpriteObservation.py` demonstrates priority and observation
-age. The optional `SpriteStyle` message contains a complete appearance for a
+age. Double-click a sprite to see its edge color and blink rate on the 3D
+model. Double-click another visible marker to switch spacecraft.
+
+The optional `SpriteStyle` message contains a complete appearance for a
 geometric sprite. A missing message keeps the last sample in the current run.
 The original sprite string remains available to older players.
 

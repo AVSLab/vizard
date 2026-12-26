@@ -806,11 +806,6 @@ public class MainCameraViewTests : PlaybackTestFixture
         CheckPose(Quaternion.LookRotation(forward, Vector3.up), range);
     }
 
-    private sealed class ClickController : MainCameraMovementController
-    {
-        public void Pick() => CheckForChangeTarget();
-    }
-
     private GameObject UseSpacecraftOnlyScene(float halfSize = 1f)
     {
         Craft.SpacecraftMsgOnly = true;
@@ -994,14 +989,15 @@ public class MainCameraViewTests : PlaybackTestFixture
         var farther = AddAsteroid();
         SetUpTargetSelection();
         view.ApplyMainCameraTargetChange(origin, false);
-        var click = rig.gameObject.AddComponent<ClickController>();
+        var click = view.mainCameraMovementController;
         click.MainCameraViewMgr = view;
         click.cameraRigTransform = rig;
 
-        // Exercise the real mouse ray without moving the user's cursor.
+        // Use a reproducible ray even when the mouse is outside the player window.
         rig.gameObject.SetActive(false);
         root.SetActive(true);
-        Ray ray = Cameras.MainCamera.ScreenPointToRay(Input.mousePosition);
+        Vector2 pointer = Cameras.MainCamera.pixelRect.center;
+        Ray ray = Cameras.MainCamera.ScreenPointToRay(pointer);
         Transform PlaceCollider(GameObject target, float distance)
         {
             var collider = new GameObject("ClickableCollider") { layer = 1 };
@@ -1016,15 +1012,15 @@ public class MainCameraViewTests : PlaybackTestFixture
         // Enough overlapping colliders to require more than one physics query.
         for (int i = 0; i < 10; i++) PlaceCollider(farther, 6f + i); // [Unity units]
         Physics.SyncTransforms();
-        click.Pick();
+        click.CheckForChangeTarget(pointer);
         Assert.AreSame(spacecraft, Cameras.CameraTarget);
 
         spacecraft.SetActive(false);
         farther.SetActive(false);
-        ray = Cameras.MainCamera.ScreenPointToRay(Input.mousePosition);
+        ray = Cameras.MainCamera.ScreenPointToRay(pointer);
         axesCollider.position = ray.GetPoint(2f); // [Unity units]
         Physics.SyncTransforms();
-        click.Pick();
+        click.CheckForChangeTarget(pointer);
         Assert.AreSame(origin, Cameras.CameraTarget);
     }
 

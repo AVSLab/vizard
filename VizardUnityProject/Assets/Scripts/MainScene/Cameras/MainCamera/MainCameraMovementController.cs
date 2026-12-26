@@ -90,7 +90,7 @@ public class MainCameraMovementController : MonoBehaviour
                     if (DoubleClick())
                     {
                         //See if the previous click was close enough to count as double click
-                        CheckForChangeTarget();
+                        CheckForChangeTarget(Input.mousePosition);
                     }
                 }
 
@@ -154,17 +154,21 @@ public class MainCameraMovementController : MonoBehaviour
     }
 
     /// <summary>Pick the nearest scene object, giving vehicles priority over the inertial axes.</summary>
-    protected GameObject FindCameraTarget(Ray ray, int mask)
+    protected GameObject FindCameraTarget(Ray ray, int mask, bool skipSprites = false)
     {
         float distance = MainCameraUtilities.MainCamera.farClipPlane;
         if (!Physics.Raycast(ray, out RaycastHit hit, distance, mask)) return null;
 
         Transform target = hit.collider.transform.parent;
         if (!target) return null;
-        if (!SpacecraftStateUtilities.SpacecraftMsgOnly || !target.CompareTag("OriginTarget")) return target.gameObject;
+        bool Ignore(Transform parent) => skipSprites && parent.TryGetComponent<SpacecraftController>(out var craft) &&
+                                         craft.GetSpriteOnLastFrame();
+        bool origin = SpacecraftStateUtilities.SpacecraftMsgOnly && target.CompareTag("OriginTarget");
+        if (!origin && !Ignore(target)) return target.gameObject;
 
-        // The origin has a large invisible collider. Look through it, but respect nearer UI hits
-        // on the VR pointer. RaycastNonAlloc returns unordered hits and may fill the entire buffer.
+        // Look through the origin and hidden model colliders. Retain the origin as a fallback.
+        // RaycastNonAlloc returns unordered hits and may fill the entire buffer.
+        if (!origin) target = null;
         overlappingHits ??= new RaycastHit[8];
         int count;
         while ((count = Physics.RaycastNonAlloc(ray, overlappingHits, distance, mask)) == overlappingHits.Length)
@@ -177,25 +181,58 @@ public class MainCameraMovementController : MonoBehaviour
         {
             RaycastHit candidate = overlappingHits[i];
             if (candidate.collider == hit.collider || candidate.distance >= nearest) continue;
+            var parent = candidate.collider.transform.parent;
+            if (!parent || Ignore(parent)) continue;
             nearest = candidate.distance;
-            target = candidate.collider.transform.parent;
+            target = parent;
         }
         return target ? target.gameObject : null;
     }
 
-    /// <summary>Change the main camera target under the cursor or zoom in on the current one.</summary>
-    protected void CheckForChangeTarget()
+    // Only scan the fleet on a desktop double-click. A distant spacecraft's projected
+    // model collider can be a fraction of a pixel even when its sprite is large.
+    internal GameObject FindDesktopTarget(Vector2 pointer)
     {
-        Ray ray = MainCameraUtilities.MainCamera.ScreenPointToRay(Input.mousePosition);
-        GameObject newTarget = FindCameraTarget(ray, layerMask);
+        var camera = MainCameraUtilities.MainCamera;
+        if (!camera.pixelRect.Contains(pointer)) return null;
+        Ray ray = camera.ScreenPointToRay(pointer);
+        var fleet = SpacecraftStateUtilities.ParentSpacecraftList;
+        GameObject closest = null;
+        float bestDistance = float.PositiveInfinity, bestDepth = float.PositiveInfinity;
+        float? obstructionDepth = null;
+        if (fleet != null)
+        {
+            foreach (var obj in fleet)
+            {
+                if (!obj || !obj.TryGetComponent<SpacecraftController>(out var craft) ||
+                    !craft.HitSprite(camera, pointer, out float distance, out float depth)) continue;
+                // A planet can cover just part of the marker. Test the clicked pixel once
+                // and compare in camera depth, including for overlapping sprites.
+                obstructionDepth ??= Physics.Raycast(ray, out var hit, Mathf.Infinity, SpacecraftController.VisibilityLayers)
+                    ? camera.WorldToScreenPoint(hit.point).z : float.PositiveInfinity;
+                if (depth > obstructionDepth.Value) continue;
+                if (distance > bestDistance || (distance == bestDistance && depth >= bestDepth)) continue;
+                closest = obj;
+                bestDistance = distance;
+                bestDepth = depth;
+            }
+        }
+        return closest ? closest : FindCameraTarget(ray, layerMask, skipSprites: true);
+    }
+
+    /// <summary>Change the main camera target under the cursor or zoom in on the current one.</summary>
+    internal void CheckForChangeTarget(Vector2 pointer)
+    {
+        GameObject newTarget = FindDesktopTarget(pointer);
         if (newTarget != null)
         {
-            // If the raycast hit a target that is already set as the main camera target
-            // halve the distance between the main camera and the target
+            // A sprite always opens the close-up, even if the camera is already following
+            // it beyond the projection wall. Halving the rig offset there leaves the true range unchanged.
             if (newTarget == MainCameraUtilities.CameraTarget)
             {
                 if (MainCameraUtilities.CameraTargetIsSpacecraftOrEffector &&
-                    CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
+                    CelestialBodyStateUtilities.ViewIsSpacecraftLocal &&
+                    !newTarget.GetComponent<SpacecraftController>().GetSpriteOnLastFrame())
                 {
                     HalveMainCameraDistanceToTarget(true);
                     return;

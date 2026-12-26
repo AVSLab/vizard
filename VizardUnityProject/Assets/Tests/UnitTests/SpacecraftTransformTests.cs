@@ -612,6 +612,132 @@ public class SpacecraftTransformTests : PlaybackTestFixture
     }
 #endif
 
+    [TestCase(6, 900)]
+    [TestCase(20, 1800)]
+    public void CloseUpCanPickDistantSpriteThroughItsOuterStroke(int size, int height)
+    {
+        var camera = Cameras.MainCamera;
+        camera.pixelRect = new Rect(0, 0, height * 1.5f, height); // [px]
+        camera.farClipPlane = 10000; // [Unity units]
+        var picker = camera.gameObject.AddComponent<Picker>();
+        Craft.ParentSpacecraftList.Add(target.gameObject);
+        Craft.ParentSpacecraftList.Add(deputy.gameObject);
+        Settings.ShowSpritesForSpacecraft = true;
+        deputy.ManualSpriteSize = size;
+        const float edge = 3.5f; // [display px]
+        deputy.OverrideSprite(Settings.GetSprite("CIRCLE"), Color.blue,
+            SpriteAppearance.Create(Color.blue, Color.green, edge, 0, 0));
+        var position = new Vector3(5000000, 0, 20000000); // [Unity units]
+        Place(deputy, position);
+        Place(panel, position + Vector3.up * 3); // [Unity units]
+        DisplayStep();
+        Assert.IsTrue(target.spacecraftModel.activeInHierarchy);
+        Assert.IsTrue(deputy.spacecraftSprite.activeInHierarchy);
+        Vector2 center = camera.WorldToScreenPoint(deputy.transform.position);
+        float radius = (size * SpriteSizing.PointsPerStep / 2 + edge) * SpriteSizing.DisplayScale;
+        Vector2 stroke = center + Vector2.right * (radius - 1); // [px]
+        Assert.IsNull(picker.Pick(camera.ScreenToWorldPoint(new Vector3(stroke.x, stroke.y, 10))),
+            "The distant spacecraft's physical collider misses the marker edge.");
+        Assert.AreSame(deputy.gameObject, picker.FindDesktopTarget(stroke));
+        Assert.AreSame(deputy.gameObject, picker.FindDesktopTarget(center));
+        Assert.IsNull(picker.FindDesktopTarget(center + Vector2.right * (radius + 2)));
+        Assert.IsNull(picker.FindDesktopTarget(center + Vector2.one * (radius - 1)));
+        camera.farClipPlane = 100; // [Unity units]
+        Assert.IsNull(picker.FindDesktopTarget(center));
+        camera.farClipPlane = 10000; // [Unity units]
+        CreateBlocker(camera.ScreenToWorldPoint(new Vector3(center.x, center.y, 80))); // [Unity units]
+        DisplayStep();
+        Assert.IsNull(picker.FindDesktopTarget(center), "A body hides both the sprite and its model collider.");
+    }
+
+    [Test]
+    public void PartiallyOccludedSpritePicksOnlyTheExposedSide()
+    {
+        var camera = Cameras.MainCamera;
+        camera.pixelRect = new Rect(0, 0, 1200, 900); // [px]
+        camera.fieldOfView = 60; // [deg]
+        camera.farClipPlane = 10000; // [Unity units]
+        var picker = camera.gameObject.AddComponent<Picker>();
+        Craft.ParentSpacecraftList.Add(deputy.gameObject);
+        Settings.ShowSpritesForSpacecraft = true;
+        deputy.ManualSpriteSize = 20;
+        deputy.OverrideSprite(Settings.GetSprite("CIRCLE"), Color.blue, null);
+        var position = new Vector3(5000000, 0, 20000000); // [Unity units]
+        Place(deputy, position);
+        Place(panel, position + Vector3.up * 3); // [Unity units]
+        DisplayStep();
+        Vector2 center = camera.WorldToScreenPoint(deputy.transform.position);
+        // Derive the blocker radius from the actual viewport, including a scaled editor view.
+        var middle = camera.ScreenToWorldPoint(new Vector3(center.x, center.y, 80)); // [Unity units]
+        var side = camera.ScreenToWorldPoint(new Vector3(center.x + 16, center.y, 80)); // [Unity units]
+        var body = CreateBlocker(side);
+        body.GetComponentInChildren<SphereCollider>().radius = Vector3.Distance(side, middle) * 0.5f;
+        DisplayStep();
+        Assert.AreSame(deputy.gameObject, picker.FindDesktopTarget(center));
+        Assert.IsNull(picker.FindDesktopTarget(center + Vector2.right * 16));
+        body.position = middle;
+        DisplayStep();
+        Assert.IsNull(picker.FindDesktopTarget(center));
+        Assert.AreSame(deputy.gameObject, picker.FindDesktopTarget(center + Vector2.left * 16));
+    }
+
+    [Test]
+    public void ModelReplacementWhileShowingSpriteWaitsForCloseUp()
+    {
+        Settings.ShowSpritesForSpacecraft = true;
+        var position = new Vector3(5000000, 0, 20000000); // [Unity units]
+        Place(deputy, position);
+        Place(panel, position + Vector3.up * 3); // [Unity units]
+        DisplayStep();
+        var original = deputy.ModelRenderers;
+        var replacement = Object.Instantiate(deputy.spacecraftModel);
+        replacement.SetActive(true);
+        deputy.ReplaceSpacecraftModelAndUpdate(replacement);
+        DisplayStep();
+        Assert.IsTrue(deputy.spacecraftSprite.activeInHierarchy);
+        Assert.IsFalse(replacement.activeInHierarchy);
+        Assert.AreNotSame(original, deputy.ModelRenderers);
+        Settings.ShowSpritesForSpacecraft = false;
+        DisplayStep();
+        Assert.IsTrue(replacement.activeInHierarchy);
+        Assert.IsFalse(deputy.spacecraftSprite.activeInHierarchy);
+    }
+
+    [Test]
+    public void OverlappingSpritesPreferClosestCenterThenFrontMarker()
+    {
+        var camera = Cameras.MainCamera;
+        camera.pixelRect = new Rect(0, 0, 1200, 900); // [px]
+        var picker = camera.gameObject.AddComponent<Picker>();
+        Settings.ShowSpritesForSpacecraft = true;
+        Bodies.ViewIsSpacecraftLocal = false;
+        Cameras.CameraTarget = planet.gameObject;
+        Cameras.CameraTargetIsSpacecraftOrEffector = false;
+        camera.transform.position = Vector3.back * 180; // [Unity units]
+        foreach (var craft in new[] { target, deputy })
+        {
+            Craft.ParentSpacecraftList.Add(craft.gameObject);
+            craft.ManualSpriteSize = 10;
+            craft.OverrideSprite(Settings.GetSprite("SQUARE"), Color.blue, null);
+            var position = MessageList.CurrentMessage.Spacecraft[craft.spacecraftIndex].Position;
+            position[0] = Center + (craft == target ? 50 : 80) * Bodies.LocalPlanetViewScale; // [m]
+            position[1] = position[2] = 0;
+        }
+        DisplayStep();
+        var center = camera.pixelRect.center;
+        Assert.AreSame(deputy.gameObject, picker.FindDesktopTarget(center));
+        MessageList.CurrentMessage.Spacecraft[1].Position[1] = Bodies.LocalPlanetViewScale; // [m]
+        DisplayStep();
+        Assert.AreSame(target.gameObject, picker.FindDesktopTarget(center));
+        Assert.AreSame(deputy.gameObject, picker.FindDesktopTarget(camera.WorldToScreenPoint(deputy.transform.position)));
+        Assert.IsNull(picker.FindDesktopTarget(center + Vector2.left * 45),
+            "A hidden, oversized model collider must not extend the sprite's clickable area.");
+        deputy.OverrideSprite(Settings.GetSprite("CIRCLE"), Color.clear,
+            SpriteAppearance.Create(Color.clear, Color.clear, 0, 0, 0));
+        Assert.AreSame(target.gameObject, picker.FindDesktopTarget(camera.WorldToScreenPoint(deputy.transform.position)),
+            "A fully transparent marker must not steal a click.");
+    }
+
     private sealed class Picker : MainCameraMovementController
     {
         public GameObject Pick(Vector3 point)

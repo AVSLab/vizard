@@ -1281,6 +1281,73 @@ public class SpacecraftTransformTests : PlaybackTestFixture
     }
 
     [Test]
+    public void AutomaticSpritesStillHideSmallPartsOfAVisibleModel()
+    {
+        Settings.ShowSpritesForSpacecraft = true;
+        deputy.meshDimension = 1f; // [m]
+        panel.meshDimension = 0.001f; // [m]
+        DisplayStep();
+        Assert.IsTrue(deputy.spacecraftModel.activeInHierarchy);
+        Assert.IsFalse(panel.spacecraftModel.activeSelf);
+        Assert.IsFalse(panel.spacecraftSprite.activeSelf);
+        Settings.ShowSpritesForSpacecraft = false;
+        DisplayStep();
+        Assert.IsTrue(panel.spacecraftModel.activeInHierarchy);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ForcedSpriteFollowsCurrentSampleAndKeepsAttachedPartsHidden(bool fleetSprites)
+    {
+        Settings.ShowSpritesForSpacecraft = fleetSprites;
+        deputy.meshDimension = panel.meshDimension = 1f; // [m] Both large enough for the close-up.
+        deputy.OverrideSprite(Settings.GetSprite("CIRCLE"), Color.gray, null);
+        var next = MessageList.CurrentMessage.Clone();
+        next.CurrentTime.FrameNumber = 2;
+        next.Spacecraft[1].AlwaysShowAsSprite = true;
+        MessageList.AddLiveMessage(next);
+        MessageList.SetNextIndex(1);
+        // Unity can run the panel's FixedUpdate before the parent's.
+        updatePanel();
+        Assert.IsFalse(panel.spacecraftModel.activeSelf);
+        DisplayStep();
+        Assert.IsTrue(target.spacecraftModel.activeInHierarchy);
+        Assert.IsTrue(deputy.spacecraftSprite.activeInHierarchy);
+        Assert.IsFalse(deputy.spacecraftModel.activeSelf);
+        Assert.IsFalse(panel.spacecraftModel.activeSelf);
+        Assert.IsFalse(panel.spacecraftSprite.activeSelf);
+
+        MessageList.SetNextIndex(0, sliderMoved: true);
+        updatePanel();
+        Assert.IsTrue(panel.spacecraftModel.activeSelf);
+        DisplayStep();
+        Assert.IsFalse(deputy.spacecraftSprite.activeSelf);
+        Assert.IsTrue(deputy.spacecraftModel.activeInHierarchy);
+        Assert.IsTrue(panel.spacecraftModel.activeInHierarchy);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ForcedSpriteRemainsSelectableWhenTheCameraClosesIn(bool fleetSprites)
+    {
+        Settings.ShowSpritesForSpacecraft = fleetSprites;
+        MessageList.CurrentMessage.Spacecraft[0].AlwaysShowAsSprite = true;
+        target.OverrideSprite(Settings.GetSprite("CIRCLE"), Color.gray, null);
+        Craft.ParentSpacecraftList.Add(target.gameObject);
+        var camera = Cameras.MainCamera;
+        camera.pixelRect = new Rect(0, 0, 1200, 900); // [px]
+        var picker = camera.gameObject.AddComponent<Picker>();
+        AimCamera(5); // [m]
+        DisplayStep();
+        Assert.IsTrue(target.spacecraftSprite.activeInHierarchy);
+        Assert.IsFalse(target.spacecraftModel.activeSelf);
+        Assert.AreSame(target.gameObject, picker.FindDesktopTarget(camera.pixelRect.center));
+        MessageList.CurrentMessage.Spacecraft[0].AlwaysShowAsSprite = false;
+        DisplayStep();
+        Assert.IsTrue(target.spacecraftModel.activeInHierarchy);
+    }
+
+    [Test]
     public void ModelReplacementWhileShowingSpriteWaitsForCloseUp()
     {
         Settings.ShowSpritesForSpacecraft = true;
@@ -1514,15 +1581,18 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         Assert.AreEqual(axes.axis2, velocity);
     }
 
-    [TestCase(true)]
-    [TestCase(false)]
-    public void HeadlessInstrumentIgnoresDisplaySprites(bool headless)
+    [TestCase(true, false)]
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    [TestCase(false, true)]
+    public void HeadlessInstrumentIgnoresDisplaySprites(bool headless, bool forced)
     {
         bool previous = DataManager.InNoDisplayMode;
         try
         {
             DataManager.InNoDisplayMode = headless;
-            Settings.ShowSpritesForSpacecraft = true;
+            Settings.ShowSpritesForSpacecraft = !forced;
+            MessageList.CurrentMessage.Spacecraft[1].AlwaysShowAsSprite = forced;
             MessageList.CurrentMessage.Spacecraft[1].Position[1] = 5000; // [m]
             deputy.UpdateSpacecraftPose();
             Assert.AreEqual(!headless, deputy.GetSpriteOnLastFrame());

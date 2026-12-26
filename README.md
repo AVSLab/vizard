@@ -125,7 +125,7 @@ In Basilisk, set `showOsculatingOrbitLine`, `showTrueTrajectoryLine`,
 the fleet. If a category starts off, its first explicit inclusion enables
 just the selected spacecraft. The fleet settings still choose the reference
 frames. In `scenarioOrbitLineVisibility.py`, seek past 15 minutes to watch
-two imaging spacecraft exchange displays among 100 resident space objects.
+two 3D imaging satellites swap line types among 100 gray markers.
 
 Live object labels
 ---------------------------------
@@ -145,6 +145,13 @@ and one station among 6,000 ground targets.
 
 Spacecraft sprites
 ---------------------------------
+To keep one spacecraft as a sprite at every desktop zoom level, set
+`viz.scData[i].alwaysShowAsSprite = True` in Basilisk. This works even with
+`viz.settings.showSpacecraftAsSprites = -1` for a fleet of 3D models.
+The default `False` follows the fleet setting. You can change the flag
+during a run. Orbit lines and labels retain their own settings, and
+instrument cameras still use the 3D model.
+
 In **File > Settings > Sprites**, move **Spacecraft size** to resize the whole
 fleet immediately (1–20, default 5). Each step adds three display-scaled pixels.
 Basilisk can set `viz.settings.spacecraftSpriteSize` for the fleet, use

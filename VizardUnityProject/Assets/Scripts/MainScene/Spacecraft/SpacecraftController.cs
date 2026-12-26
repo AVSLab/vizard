@@ -81,6 +81,7 @@ public class SpacecraftController : MonoBehaviour {
     private VizMessage.Types.ActuatorSettings myGUIActuatorSettings;
     private VizMessage.Types.InstrumentSettings myGUIInstrumentSettings;
     private bool spriteWasOnLastFrame;
+    private bool automaticSprite;
     private bool usingDefaultSprite = true;
     private SpriteAppearance appearance;
     private bool userSprite;
@@ -416,7 +417,7 @@ public class SpacecraftController : MonoBehaviour {
         //Update spacecraft orientation
         transform.rotation = SpacecraftStateUtilities.GetSpacecraftOrientationUnityCS(spacecraftIndex);
 
-        UpdateSprite(parentController.GetSpriteOnLastFrame(), scaleToUse);
+        UpdateSprite(parentController.automaticSprite, scaleToUse);
 			
         SetScale (scaleToUse);
     }
@@ -1262,22 +1263,23 @@ public class SpacecraftController : MonoBehaviour {
             originalNameOffset = new Vector2(15, -15 - SpriteRadius * scale);
     }
 
-    private void UpdateSprite(bool scBeyondThreshold, float scaleToUse)
+    private bool IsBelowApparentSizeThreshold()
     {
-        bool turnSpriteOnThisFrame = false;
+        float distance = Vector3.Distance(transform.position, cameraToUse.transform.position);
+        return meshDimension * CelestialBodyStateUtilities.SpacecraftLocalViewScale * 2f / distance
+            < VizardGUISettings.SpacecraftApparentSizeThreshold;
+    }
 
-        float distanceFromCamera = (transform.position-cameraToUse.transform.position).magnitude;
-        if (!DataManager.InNoDisplayMode && VizardGUISettings.ShowSpritesForSpacecraft)
-        {
-            if (scBeyondThreshold)
-            {
-                turnSpriteOnThisFrame = true;
-            }else if((meshDimension*CelestialBodyStateUtilities.SpacecraftLocalViewScale*2f/(distanceFromCamera))<VizardGUISettings.SpacecraftApparentSizeThreshold)
-            {
-                turnSpriteOnThisFrame = true;
-            }
-        }
-	
+    private void UpdateSprite(bool beyondThreshold, float scaleToUse)
+    {
+        // An effector can run first. Inherit only the parent's automatic size decision
+        // and read the explicit override from the current sample in either update order.
+        bool displayEnabled = !DataManager.InNoDisplayMode;
+        automaticSprite = displayEnabled && VizardGUISettings.ShowSpritesForSpacecraft &&
+                          (beyondThreshold || IsBelowApparentSizeThreshold());
+        int ownerIndex = isEffector ? parentSpacecraftIndex : spacecraftIndex;
+        bool turnSpriteOnThisFrame = automaticSprite || (displayEnabled && !DataManager.UseVR &&
+            MessageList.CurrentMessage.Spacecraft[ownerIndex].AlwaysShowAsSprite);
         if (turnSpriteOnThisFrame != spriteWasOnLastFrame){
             BroadcastMessage("ConfigureHUDForSpriteMode", turnSpriteOnThisFrame, SendMessageOptions.DontRequireReceiver);
             spacecraftModel.SetActive(!turnSpriteOnThisFrame);

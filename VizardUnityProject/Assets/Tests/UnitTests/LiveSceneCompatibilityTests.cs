@@ -1552,7 +1552,7 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
     }
 
     [Test]
-    public void TrimmedRecordingKeepsCurrentLineSelectionsAndReturnsToFleetDefaults()
+    public void TrimmedRecordingKeepsCurrentLineAndSpriteSelectionsAndReturnsToFleetDefaults()
     {
         var setup = Frame(1);
         setup.Spacecraft[0].ShowOsculatingOrbitLine = 1;
@@ -1561,6 +1561,7 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         sample.CurrentTime.FrameNumber = 2;
         sample.Settings = null;
         var craft = sample.Spacecraft[0];
+        craft.AlwaysShowAsSprite = true;
         craft.ShowOsculatingOrbitLine = -1;
         craft.ShowTrueTrajectoryLine = 1;
         craft.ShowOsculatingGroundTrack = 1;
@@ -1577,11 +1578,13 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         Types.Spacecraft Read(int index) =>
             VizMessage.Parser.ParseFrom(MessageList.MessageForRecording(index, 1).ToByteArray()).Spacecraft[0];
         var selected = Read(1);
+        Assert.IsTrue(selected.AlwaysShowAsSprite);
         Assert.AreEqual(-1, selected.ShowOsculatingOrbitLine);
         Assert.AreEqual(1, selected.ShowTrueTrajectoryLine);
         Assert.AreEqual(1, selected.ShowOsculatingGroundTrack);
         Assert.AreEqual(-1, selected.ShowTrueTrajectoryGroundTrack);
         var reset = Read(2);
+        Assert.IsFalse(reset.AlwaysShowAsSprite);
         Assert.Zero(reset.ShowOsculatingOrbitLine);
         Assert.Zero(reset.ShowTrueTrajectoryLine);
         Assert.Zero(reset.ShowOsculatingGroundTrack);

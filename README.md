@@ -143,6 +143,24 @@ Viewer choices override visibility until **Use script** is selected. Seek to
 45 seconds in `scenarioDynamicLabels.py` to see a fault, a battery reading
 and one station among 6,000 ground targets.
 
+Model size
+---------------------------------
+In **File > Settings > General > Model Size**, enter `0.5` for half the
+factory size or `2.0` for twice that size. **Reset** returns one row to
+`1.0`. Hover over **× default** to see the distance per scene unit.
+These settings leave Spacecraft View and sprite sizes unchanged.
+
+In Basilisk, use `viz.settings.spacecraftPlanetViewSizeFactor` for spacecraft
+in Planet View. In Solar System View use `spacecraftHelioViewSizeFactor`
+for spacecraft and `celestialBodyHelioViewSizeFactor` for celestial bodies.
+Omit a factor or assign `None` to keep a saved preference. An explicit
+`1.0` selects the factory size for that scenario. Recordings and saved
+preferences still store absolute scales. For example, a legacy
+`spacecraftSizeMultiplier` of `2.0` appears as `0.4` in the panel.
+
+In `scenarioOrbitLineVisibility.py`, try changing **Spacecraft in Planet View**
+from `2.0` to `1.0`. The two imagers shrink while the gray markers stay the same size.
+
 Spacecraft sprites
 ---------------------------------
 To keep one spacecraft as a sprite at every desktop zoom level, set

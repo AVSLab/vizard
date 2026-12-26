@@ -151,9 +151,9 @@ public static class PersistentUserSettings
         SunIntensity = 1,
         AttenuateSunLightWithDistance = -1,
         CustomGUIReferenceHeight = 768,
-        SpacecraftSizeMultiplier = 5,
-        SpacecraftHelioViewSizeMultiplier = 5,
-        CelestialBodyHelioViewSizeMultiplier = 10,
+        SpacecraftSizeMultiplier = ModelSize.SpacecraftPlanet,
+        SpacecraftHelioViewSizeMultiplier = ModelSize.SpacecraftHelio,
+        CelestialBodyHelioViewSizeMultiplier = ModelSize.CelestialBodyHelio,
         //Camera Settings
         KeyboardAngularRate = 2,
         KeyboardZoomRate = 1,

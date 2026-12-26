@@ -282,7 +282,7 @@ public class PlanetController : MonoBehaviour {
         SetScale (scaleToUse);
     }
 
-    private float GetDesiredScale(bool viewIsLocal, bool viewIsSpacecraftLocal, GameObject cameraTarget){
+    internal float GetDesiredScale(bool viewIsLocal, bool viewIsSpacecraftLocal, GameObject cameraTarget){
         double desiredScale = planetRadius;
         if (!viewIsLocal) {
             desiredScale = CelestialBodyStateUtilities.DefaultHelioPlanetScale; 

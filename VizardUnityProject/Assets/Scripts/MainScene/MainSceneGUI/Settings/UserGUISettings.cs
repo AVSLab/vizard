@@ -551,16 +551,14 @@ public class UserGUISettings : MonoBehaviour
 			}
 	}
 
-	private static void ApplyDefaultScaleSettings(VizMessage.Types.VizSettingsPb mySettings){
-
-		SpacecraftStateUtilities.DefaultLocalViewSpacecraftScale = (mySettings.SpacecraftSizeMultiplier>0) 
-			? (float)mySettings.SpacecraftSizeMultiplier: SpacecraftStateUtilities.DefaultLocalViewSpacecraftScale;
-		SpacecraftStateUtilities.DefaultHelioViewSpacecraftScale = (mySettings.SpacecraftHelioViewSizeMultiplier > 0)
-			? (float) mySettings.SpacecraftHelioViewSizeMultiplier
-			: SpacecraftStateUtilities.DefaultHelioViewSpacecraftScale;
-		
-		CelestialBodyStateUtilities.DefaultHelioPlanetScale = (mySettings.CelestialBodyHelioViewSizeMultiplier > 0)
-			?(float) mySettings.CelestialBodyHelioViewSizeMultiplier:CelestialBodyStateUtilities.DefaultHelioPlanetScale;
+	internal static void ApplyDefaultScaleSettings(VizMessage.Types.VizSettingsPb settings)
+	{
+		SpacecraftStateUtilities.DefaultLocalViewSpacecraftScale = ModelSize.Resolve(
+			settings.SpacecraftSizeMultiplier, SpacecraftStateUtilities.DefaultLocalViewSpacecraftScale);
+		SpacecraftStateUtilities.DefaultHelioViewSpacecraftScale = ModelSize.Resolve(
+			settings.SpacecraftHelioViewSizeMultiplier, SpacecraftStateUtilities.DefaultHelioViewSpacecraftScale);
+		CelestialBodyStateUtilities.DefaultHelioPlanetScale = ModelSize.Resolve(
+			settings.CelestialBodyHelioViewSizeMultiplier, CelestialBodyStateUtilities.DefaultHelioPlanetScale);
 	}
 
 	private static void ApplyLineRendererSettings(VizMessage.Types.VizSettingsPb mySettings)

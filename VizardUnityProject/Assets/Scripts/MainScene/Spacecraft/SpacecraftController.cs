@@ -78,6 +78,7 @@ public class SpacecraftController : MonoBehaviour {
     public float minDimension;
 
     private Vector3 meshCenter;
+    private Vector3 meshExtents;
     private VizMessage.Types.ActuatorSettings myGUIActuatorSettings;
     private VizMessage.Types.InstrumentSettings myGUIInstrumentSettings;
     private bool spriteWasOnLastFrame;
@@ -744,6 +745,7 @@ public class SpacecraftController : MonoBehaviour {
         minDimension = Mathf.Min(size.x, Mathf.Min(size.y, size.z)) * 2f;
         meshDimension = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
         meshCenter = bounds.unitModelCenter;
+        meshExtents = size;
 
         // Initialization frames the camera after all models have been registered.
         // Only a later change to the target or its scale reference requires reframing.
@@ -1242,6 +1244,36 @@ public class SpacecraftController : MonoBehaviour {
         }
         float minimumRadius = 0.5f * minimumDiameter * scale;
         return distanceSquared <= minimumRadius * minimumRadius && camera.pixelRect.Contains(center);
+    }
+
+    // Project the cached model box once per visible name. A fixed offset from the
+    // spacecraft origin puts the name inside the model at larger display scales.
+    internal float ModelNameY(Camera camera, float originY, float offset)
+    {
+        if (spriteWasOnLastFrame || CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
+            return originY + offset;
+
+        var clip = camera.projectionMatrix * camera.worldToCameraMatrix * transform.localToWorldMatrix;
+        float bottom = float.PositiveInfinity, top = float.NegativeInfinity;
+        for (int i = 0; i < 8; ++i)
+        {
+            var corner = meshCenter + new Vector3(
+                (i & 1) == 0 ? -meshExtents.x : meshExtents.x,
+                (i & 2) == 0 ? -meshExtents.y : meshExtents.y,
+                (i & 4) == 0 ? -meshExtents.z : meshExtents.z);
+            var point = clip * new Vector4(corner.x, corner.y, corner.z, 1);
+            if (point.w <= 0) return originY + offset;
+            float y = point.y / point.w;
+            bottom = Mathf.Min(bottom, y);
+            top = Mathf.Max(top, y);
+        }
+
+        Rect view = camera.pixelRect;
+        float below = view.center.y + bottom * view.height * .5f + offset;
+        if (below >= view.yMin - offset) return below;
+        // A model near the lower edge can have room for its label above it.
+        float above = view.center.y + top * view.height * .5f - offset;
+        return above <= view.yMax + offset ? above : originY + offset;
     }
 
     internal void ScaleSprite(Camera camera, float parentScale)

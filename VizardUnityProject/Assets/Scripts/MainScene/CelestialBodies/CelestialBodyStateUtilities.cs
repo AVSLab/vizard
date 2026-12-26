@@ -43,7 +43,7 @@ public static class CelestialBodyStateUtilities{
     public static double LocalPlanetViewScale = 1E5;//viz scale when a planet is targeted and zoomed to, --> 1 scene unit: 1E5 meters
     public static double SpacecraftLocalViewScale = 1.0f; //viz scale for a close-up spacecraft view , --> 1 scene unit: 1 meter
 	
-    public static float DefaultHelioPlanetScale = 10.0f; //Fake scale for the planets at solar system wide view
+    public static float DefaultHelioPlanetScale = ModelSize.CelestialBodyHelio;
 	
     private static float spacecraftLocalCelestialBodyOrbitLineWidth = 1f;
     private static float planetViewCelestialBodyOrbitLineWidth = 10f;
@@ -702,7 +702,7 @@ public static class CelestialBodyStateUtilities{
         HelioCenteredViewScale = 1E9; 
         LocalPlanetViewScale = 1E5; 
         SpacecraftLocalViewScale = 1.0f; 
-        DefaultHelioPlanetScale = 10.0f; 
+        DefaultHelioPlanetScale = ModelSize.CelestialBodyHelio;
         CelestialBodiesList = new List<GameObject>();
         CelestialBodyOrbitLines = new List<GameObject>();
         LocationsDictionary = new Dictionary<string, DrawLocationMarker>();

@@ -50,6 +50,7 @@ public class SettingsPanelMethods : MonoBehaviour
 	public TextMeshProUGUI currentSCPlanetScaleText;
 	public TextMeshProUGUI currentSCHelioScaleText;
 	public TextMeshProUGUI currentCBHelioScaleText;
+	private System.Action refreshSizeFields;
 
 	[Header (" ")]
 	[Header ("Main Camera Tab GUI Components")]
@@ -194,6 +195,7 @@ public class SettingsPanelMethods : MonoBehaviour
 	void Awake(){
 		CreatePlanetshineControl();
 		CreateReflectionControl();
+		CreateSizeControls();
 		if (RenderSettings.ambientIntensity>ambientLightingSlider.maxValue){
 			ambientLightingSlider.maxValue = RenderSettings.ambientIntensity;
 		}
@@ -207,10 +209,6 @@ public class SettingsPanelMethods : MonoBehaviour
 
 		GUIReferenceResolutionHeight.onEndEdit.AddListener(ChangeGUIReferenceResolution);
 		resetGUIReferenceResolution.onClick.AddListener(ResetGUIReferenceResolution);
-		
-		spacecraftScale.onEndEdit.AddListener(UpdateSpacecraftScaleSetting);
-		spacecraftHelioScale.onEndEdit.AddListener(UpdateSpacecraftHelioScaleSetting);
-		celestialBodyHelioScale.onEndEdit.AddListener(UpdateCelestialBodyHelioSetting);
 		
 		sunIntensity.onEndEdit.AddListener(UpdateSunOrMainLightIntensitySetting);
 		attenuateSunWithDistanceToggle.onValueChanged.AddListener(UpdateLightAttenuation);
@@ -261,9 +259,7 @@ public class SettingsPanelMethods : MonoBehaviour
 		emissiveSlider.value = (float) PersistentUserSettings.persistentSettingsFromLastSave.SpacecraftShadowBrightness;
 		
 		ShowCurrentGUIReferenceResolution();
-		spacecraftScale.text = $"{SpacecraftStateUtilities.DefaultLocalViewSpacecraftScale}";
-		spacecraftHelioScale.text = $"{SpacecraftStateUtilities.DefaultHelioViewSpacecraftScale}";
-		celestialBodyHelioScale.text = $"{CelestialBodyStateUtilities.DefaultHelioPlanetScale}";
+		refreshSizeFields?.Invoke();
 		UpdateScalesText();
 		
 		//Main Camera
@@ -393,51 +389,103 @@ public class SettingsPanelMethods : MonoBehaviour
 		}
 	}
 
-	private void UpdateSpacecraftScaleSetting(string newValue){
-		try{
-			float newScale = float.Parse(newValue);
-			if (newScale >0f){
-					SpacecraftStateUtilities.DefaultLocalViewSpacecraftScale = newScale;
-					PersistentUserSettings.persistentSettingsFromLastSave.SpacecraftSizeMultiplier=newScale;
-					PersistentUserSettings.currentSessionUserAppliedSettings.SpacecraftSizeMultiplier = newScale;
-			}
-		}
-		catch{
-			Debug.Log("Incorrect input string format for spacecraft planet local view scale value.");
-		}
-	}
-
-	private void UpdateSpacecraftHelioScaleSetting(string newValue)
+	internal void CreateSizeControls()
 	{
-		try{
-			float newScale = float.Parse(newValue);
-			if (newScale >0f)
+		if (refreshSizeFields != null) return;
+		BindSizeField(spacecraftScale, currentSCPlanetScaleText, ModelSize.SpacecraftPlanet,
+			() => SpacecraftStateUtilities.DefaultLocalViewSpacecraftScale, scale =>
 			{
-				SpacecraftStateUtilities.DefaultHelioViewSpacecraftScale = newScale;
-				PersistentUserSettings.persistentSettingsFromLastSave.SpacecraftHelioViewSizeMultiplier=newScale;
-				PersistentUserSettings.currentSessionUserAppliedSettings.SpacecraftHelioViewSizeMultiplier = newScale;
-			}
-		}
-		catch{
-			Debug.Log("Incorrect input string format for spacecraft heliocentric scale value.");
-		}
+				SpacecraftStateUtilities.DefaultLocalViewSpacecraftScale = scale;
+				PersistentUserSettings.persistentSettingsFromLastSave.SpacecraftSizeMultiplier = scale;
+				PersistentUserSettings.currentSessionUserAppliedSettings.SpacecraftSizeMultiplier = scale;
+			});
+		BindSizeField(spacecraftHelioScale, currentSCHelioScaleText, ModelSize.SpacecraftHelio,
+			() => SpacecraftStateUtilities.DefaultHelioViewSpacecraftScale, scale =>
+			{
+				SpacecraftStateUtilities.DefaultHelioViewSpacecraftScale = scale;
+				PersistentUserSettings.persistentSettingsFromLastSave.SpacecraftHelioViewSizeMultiplier = scale;
+				PersistentUserSettings.currentSessionUserAppliedSettings.SpacecraftHelioViewSizeMultiplier = scale;
+			});
+		BindSizeField(celestialBodyHelioScale, currentCBHelioScaleText, ModelSize.CelestialBodyHelio,
+			() => CelestialBodyStateUtilities.DefaultHelioPlanetScale, scale =>
+			{
+				CelestialBodyStateUtilities.DefaultHelioPlanetScale = scale;
+				PersistentUserSettings.persistentSettingsFromLastSave.CelestialBodyHelioViewSizeMultiplier = scale;
+				PersistentUserSettings.currentSessionUserAppliedSettings.CelestialBodyHelioViewSizeMultiplier = scale;
+			});
+		refreshSizeFields();
+		UpdateScalesText();
 	}
 
-	private void UpdateCelestialBodyHelioSetting(string newValue)
+	private void BindSizeField(TMP_InputField field, TextMeshProUGUI suffix, float factory,
+		System.Func<float> read, System.Action<float> save)
 	{
-		float newScale = float.Parse(newValue);
-		if (newScale > 0f)
+		// Align the same three columns in each row, using the panel's own button and tooltip styles.
+		var input = (RectTransform)field.transform;
+		input.anchoredPosition = new Vector2(210, 0);
+		input.sizeDelta = new Vector2(60, 20);
+		field.contentType = TMP_InputField.ContentType.Standard;
+		var hover = CreateSizeTooltip(suffix);
+		var reset = CreateSizeResetButton(input.parent);
+
+		void Refresh()
 		{
-			CelestialBodyStateUtilities.DefaultHelioPlanetScale = newScale;
-			PersistentUserSettings.persistentSettingsFromLastSave.CelestialBodyHelioViewSizeMultiplier=newScale;
-			PersistentUserSettings.currentSessionUserAppliedSettings.CelestialBodyHelioViewSizeMultiplier = newScale;
+			field.SetTextWithoutNotify(ModelSize.FactorText(read(), factory));
+			hover.labelTextImage.SetActive(false);
 		}
+		refreshSizeFields += Refresh;
+		field.onEndEdit.AddListener(text =>
+		{
+			// Tabbing through a scenario override must not save it as a user preference.
+			if (text != ModelSize.FactorText(read(), factory) && ModelSize.TryParseFactor(text, factory, out var scale))
+				save(scale);
+			Refresh();
+		});
+		reset.onClick.AddListener(() =>
+		{
+			save(factory);
+			Refresh();
+		});
 	}
 
-	public void UpdateScalesText(){
-		currentSCPlanetScaleText.text = $"x {CelestialBodyStateUtilities.LocalPlanetViewScale:E2}m";
-		currentSCHelioScaleText.text = $"x {CelestialBodyStateUtilities.HelioCenteredViewScale:E2}m";
-		currentCBHelioScaleText.text = $"x {CelestialBodyStateUtilities.HelioCenteredViewScale:E2}m";
+	private HoveringLabel CreateSizeTooltip(TextMeshProUGUI suffix)
+	{
+		suffix.rectTransform.anchoredPosition = new Vector2(276, 0);
+		suffix.rectTransform.sizeDelta = new Vector2(62, 20);
+		suffix.text = "× default";
+		suffix.raycastTarget = true;
+		var hover = suffix.gameObject.AddComponent<HoveringLabel>();
+		var template = ambientLightingSlider.GetComponentInChildren<HoveringLabel>(true);
+		hover.labelTextImage = Instantiate(template.labelTextImage, suffix.transform);
+		hover.labelText = hover.labelTextImage.GetComponentInChildren<TextMeshProUGUI>(true);
+		var box = (RectTransform)hover.labelTextImage.transform;
+		box.pivot = new Vector2(1, 0);
+		box.sizeDelta = new Vector2(165, 20);
+		hover.labelText.rectTransform.sizeDelta = new Vector2(160, 20);
+		foreach (var graphic in box.GetComponentsInChildren<Graphic>(true)) graphic.raycastTarget = false;
+		return hover;
+	}
+
+	private Button CreateSizeResetButton(Transform row)
+	{
+		var reset = Instantiate(resetGUIReferenceResolution, row);
+		reset.name = "ResetModelSize";
+		var button = (RectTransform)reset.transform;
+		button.anchorMin = button.anchorMax = button.pivot = new Vector2(0, .5f);
+		button.anchoredPosition = new Vector2(340, 0);
+		button.sizeDelta = new Vector2(54, 21);
+		reset.GetComponentInChildren<TextMeshProUGUI>(true).text = "Reset";
+		return reset;
+	}
+
+	public void UpdateScalesText()
+	{
+		if (refreshSizeFields == null) return;
+		string planet = $"1 scene unit = {CelestialBodyStateUtilities.LocalPlanetViewScale:E2} m";
+		string solar = $"1 scene unit = {CelestialBodyStateUtilities.HelioCenteredViewScale:E2} m";
+		currentSCPlanetScaleText.GetComponent<HoveringLabel>().labelText.text = planet;
+		currentSCHelioScaleText.GetComponent<HoveringLabel>().labelText.text = solar;
+		currentCBHelioScaleText.GetComponent<HoveringLabel>().labelText.text = solar;
 	}
 
 	private void UpdateLightAttenuation(bool isOn){

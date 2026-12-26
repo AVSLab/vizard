@@ -171,6 +171,32 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         Cameras.MainCamera.transform.position = Vector3.back * (Mathf.Min(range, Wall) * Scale);
     }
 
+    [TestCase(.5f, 1f, 2f)]
+    [TestCase(1f, 2f, .5f)]
+    [TestCase(2f, .5f, 1f)]
+    public void ModelSizesApplyOnceInTheirOwnView(float local, float solar, float body)
+    {
+        float closeCraft = target.GetDesiredSpacecraftScale();
+        float closeBody = planet.GetDesiredScale(true, true, target.gameObject);
+        float localBody = planet.GetDesiredScale(true, false, planet.gameObject);
+        var settings = new VizMessage.Types.VizSettingsPb
+        {
+            SpacecraftSizeMultiplier = 5 * local,
+            SpacecraftHelioViewSizeMultiplier = 5 * solar,
+            CelestialBodyHelioViewSizeMultiplier = 10 * body
+        };
+        UserGUISettings.ApplyDefaultScaleSettings(settings);
+        UserGUISettings.ApplyDefaultScaleSettings(settings);
+        Assert.AreEqual(closeCraft, target.GetDesiredSpacecraftScale());
+        Assert.AreEqual(closeBody, planet.GetDesiredScale(true, true, target.gameObject));
+        Bodies.ViewIsSpacecraftLocal = false;
+        Assert.AreEqual(5 * local, target.GetDesiredSpacecraftScale());
+        Assert.AreEqual(localBody, planet.GetDesiredScale(true, false, planet.gameObject));
+        Bodies.ViewIsLocal = false;
+        Assert.AreEqual(5 * solar, target.GetDesiredSpacecraftScale());
+        Assert.AreEqual(10 * body, planet.GetDesiredScale(false, false, null));
+    }
+
     [TestCase(1f, 14f)]
     [TestCase(1.5f, 21f)]
     [TestCase(2f, 28f)]
@@ -705,6 +731,49 @@ public class SpacecraftTransformTests : PlaybackTestFixture
 
     [TestCase(true)]
     [TestCase(false)]
+    public void ModelNameClearsRotatedBoundsAndStaysOnScreen(bool planetView)
+    {
+        var text = AddLabel(target);
+        deputy.gameObject.SetActive(false);
+        panel.gameObject.SetActive(false);
+        Bodies.ViewIsLocal = planetView;
+        Bodies.ViewIsSpacecraftLocal = false;
+        var camera = Cameras.MainCamera;
+        camera.pixelRect = new Rect(0, 0, 1200, 900); // [px]
+        camera.fieldOfView = 60; // [deg]
+        camera.transform.position = Vector3.back * 180; // [Unity units]
+        target.transform.rotation = Quaternion.Euler(10, 25, 42); // [deg]
+        var bounds = target.spacecraftModel.GetComponent<ModelBounds>();
+        foreach (float scale in new[] { 2.5f, 5f, 10f })
+        {
+            target.transform.localScale = Vector3.one * scale;
+            target.transform.position = Vector3.zero;
+            CheckName(false);
+            target.transform.position = Vector3.down * 100; // [Unity units]
+            CheckName(true);
+        }
+
+        void CheckName(bool above)
+        {
+            Physics.SyncTransforms();
+            labels[0].SendMessage("Update");
+            Assert.IsTrue(text.enabled);
+            float y = text.rectTransform.anchoredPosition.y;
+            Assert.That(y, Is.InRange(0f, 900f));
+            foreach (int xSign in new[] { -1, 1 })
+            foreach (int ySign in new[] { -1, 1 })
+            foreach (int zSign in new[] { -1, 1 })
+            {
+                var corner = bounds.unitModelCenter +
+                    Vector3.Scale(bounds.unitModelExtents, new Vector3(xSign, ySign, zSign));
+                float edge = camera.WorldToScreenPoint(target.transform.TransformPoint(corner)).y;
+                Assert.Greater(above ? y - edge : edge - y, 10f); // [px]
+            }
+        }
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
     public void SpriteNamesIgnoreNearbyMarkersButRespectBodiesWhenOrbiting(bool planetView)
     {
         // Use both production sprites and their original colliders. The chief is 110
@@ -733,6 +802,10 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         DisplayStep();
         Assert.IsTrue(target.spacecraftSprite.activeSelf && deputy.spacecraftSprite.activeSelf);
         Assert.IsTrue(text.enabled);
+        float nameY = text.rectTransform.anchoredPosition.y;
+        Craft.DefaultLocalViewSpacecraftScale = Craft.DefaultHelioViewSpacecraftScale = 10;
+        DisplayStep();
+        Assert.AreEqual(nameY, text.rectTransform.anchoredPosition.y, "A model factor must not move a sprite's name.");
         deputy.ManualSpriteSize = 10;
         DisplayStep();
         Assert.IsTrue(text.enabled, "Enlarging a nearby screen marker must not block the chief's name.");

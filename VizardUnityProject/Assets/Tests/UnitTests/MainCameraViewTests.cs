@@ -400,6 +400,95 @@ public class MainCameraViewTests : PlaybackTestFixture
         }
     }
 
+    [TestCase("0.5", .5f)]
+    [TestCase("1.0", 1f)]
+    [TestCase("2.0", 2f)]
+    public void ModelSizeFieldsSaveOnlyTheEditedScale(string text, float factor)
+    {
+        var previous = PersistentUserSettings.persistentSettingsFromLastSave;
+        var session = PersistentUserSettings.currentSessionUserAppliedSettings;
+        var scales = (Craft.DefaultLocalViewSpacecraftScale, Craft.DefaultHelioViewSpacecraftScale,
+            Bodies.DefaultHelioPlanetScale);
+        try
+        {
+            var saved = new VizMessage.Types.VizSettingsPb
+            {
+                SpacecraftSizeMultiplier = 2, SpacecraftHelioViewSizeMultiplier = 3,
+                CelestialBodyHelioViewSizeMultiplier = 4
+            };
+            PersistentUserSettings.persistentSettingsFromLastSave = saved;
+            var edits = PersistentUserSettings.currentSessionUserAppliedSettings = saved.Clone();
+            UserGUISettings.ApplyDefaultScaleSettings(saved);
+            SettingsPanelMethods OpenPanel()
+            {
+                var instance = Object.Instantiate(Resources.Load<GameObject>("Prefabs/GUIPanels/SettingsPanel"), root.transform)
+                    .GetComponentInChildren<SettingsPanelMethods>(true);
+                instance.CreateSizeControls();
+                return instance;
+            }
+            var panel = OpenPanel();
+            Assert.AreEqual("0.4", panel.spacecraftScale.text);
+            Assert.AreEqual("0.6", panel.spacecraftHelioScale.text);
+            Assert.AreEqual("0.4", panel.celestialBodyHelioScale.text);
+            StringAssert.Contains("scene unit", panel.currentSCPlanetScaleText.GetComponent<HoveringLabel>().labelText.text);
+            foreach (var field in new[] { panel.spacecraftScale, panel.spacecraftHelioScale, panel.celestialBodyHelioScale })
+            {
+                foreach (var invalid in new[] { "", "-1", "0", "NaN", "Infinity", "1e38", "1e-50", "bad" })
+                {
+                    string before = field.text;
+                    field.text = invalid;
+                    field.onEndEdit.Invoke(invalid);
+                    Assert.AreEqual(before, field.text);
+                }
+                field.onEndEdit.Invoke(text);
+                Assert.AreEqual(text, field.text);
+                Assert.AreEqual(edits, saved);
+                Assert.AreEqual(5 * factor, edits.SpacecraftSizeMultiplier);
+                Assert.AreEqual(field == panel.spacecraftScale ? 3 : 5 * factor, edits.SpacecraftHelioViewSizeMultiplier);
+                Assert.AreEqual(field == panel.celestialBodyHelioScale ? 10 * factor : 4, edits.CelestialBodyHelioViewSizeMultiplier);
+            }
+
+            // Reopen the saved protobuf, then apply an explicit factory scale and two inherited scales.
+            var bytes = Google.Protobuf.MessageExtensions.ToByteArray(new VizMessage { Settings = edits });
+            var reopened = VizMessage.Parser.ParseFrom(bytes).Settings;
+            UserGUISettings.ApplyDefaultScaleSettings(reopened);
+            UserGUISettings.ApplyDefaultScaleSettings(new VizMessage.Types.VizSettingsPb
+            {
+                SpacecraftSizeMultiplier = 5, SpacecraftHelioViewSizeMultiplier = -1
+            });
+            Assert.AreEqual(5, Craft.DefaultLocalViewSpacecraftScale);
+            Assert.AreEqual(5 * factor, Craft.DefaultHelioViewSpacecraftScale);
+            Assert.AreEqual(10 * factor, Bodies.DefaultHelioPlanetScale);
+            panel = OpenPanel();
+            Assert.AreEqual("1.0", panel.spacecraftScale.text);
+            panel.spacecraftScale.onEndEdit.Invoke(panel.spacecraftScale.text);
+            Assert.AreEqual(reopened, edits, "Focusing an unchanged scenario override must not save it.");
+            foreach (var field in new[] { panel.spacecraftScale, panel.spacecraftHelioScale, panel.celestialBodyHelioScale })
+            {
+                field.transform.parent.Find("ResetModelSize").GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
+                Assert.AreEqual("1.0", field.text);
+            }
+            Assert.AreEqual(5, edits.SpacecraftSizeMultiplier);
+            Assert.AreEqual(5, edits.SpacecraftHelioViewSizeMultiplier);
+            Assert.AreEqual(10, edits.CelestialBodyHelioViewSizeMultiplier);
+            Assert.AreEqual(edits, saved);
+        }
+        finally
+        {
+            PersistentUserSettings.persistentSettingsFromLastSave = previous;
+            PersistentUserSettings.currentSessionUserAppliedSettings = session;
+            (Craft.DefaultLocalViewSpacecraftScale, Craft.DefaultHelioViewSpacecraftScale,
+                Bodies.DefaultHelioPlanetScale) = scales;
+        }
+    }
+
+    [Test]
+    public void InvalidAbsoluteScalesKeepTheCurrentSize()
+    {
+        foreach (double invalid in new[] { -1, 0, double.NaN, double.PositiveInfinity, 1e-50, 1e39 })
+            Assert.AreEqual(7.5f, ModelSize.Resolve(invalid, 7.5f));
+    }
+
     [Test]
     public void PlanetGlowSliderChangesOnlyTheUserChoiceAfterLaunch()
     {

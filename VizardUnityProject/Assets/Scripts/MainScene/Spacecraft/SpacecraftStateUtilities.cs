@@ -38,8 +38,8 @@ public static class SpacecraftStateUtilities{
     public static double[,] ChiefDCMs;
     private static (int chief, int parent, int mode, int historyVersion, int firstMessage)? chiefHistoryKey;
 
-    public static float DefaultLocalViewSpacecraftScale = 5f;
-    public static float DefaultHelioViewSpacecraftScale = 5f;
+    public static float DefaultLocalViewSpacecraftScale = ModelSize.SpacecraftPlanet;
+    public static float DefaultHelioViewSpacecraftScale = ModelSize.SpacecraftHelio;
 
     private static float spacecraftLocalSpacecraftOrbitLineWidth = 0.0625f;
     private static float planetLocalSpacecraftOrbitLineWidth = 0.25f;
@@ -405,8 +405,8 @@ public static class SpacecraftStateUtilities{
         chiefHistoryKey = null;
         OsculatingOrbitLine.ResetChiefOrbit();
 
-        DefaultLocalViewSpacecraftScale = 5f;
-        DefaultHelioViewSpacecraftScale = 5f;
+        DefaultLocalViewSpacecraftScale = ModelSize.SpacecraftPlanet;
+        DefaultHelioViewSpacecraftScale = ModelSize.SpacecraftHelio;
 
         SpacecraftMsgOnly = false;
     }

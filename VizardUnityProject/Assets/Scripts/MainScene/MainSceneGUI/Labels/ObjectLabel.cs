@@ -113,6 +113,9 @@ public class ObjectLabel : MonoBehaviour
 		float scale = mainCanvasRect.localScale.x;
 		if (spacecraft)
 		{
+			// Axis and sensor labels have their own anchors on the same spacecraft.
+			if (dynamicText && screen.z > 0 && targetTransform == spacecraft.transform)
+				anchor.y = spacecraft.ModelNameY(cameraToUse, screen.y, screenOffset.y);
 			bool inView = screen.z > 0 && OverlapsView(anchor, scale);
 			if (!UpdateVisibility(inView)) return;
 		}

@@ -82,11 +82,13 @@ internal sealed class SpriteAppearance
         }
     }
 
+    internal static float DisplayClock => Blinking && !MessageList.PlaybackPaused ? Time.unscaledTime : -1f;
+
     // Set once per display frame. A negative clock means full, steady opacity.
     internal static void Tick()
     {
         if (pages.Count == 0) return;
-        float time = Blinking && !MessageList.PlaybackPaused ? Time.unscaledTime : -1f;
+        float time = DisplayClock;
         foreach (var entry in pages) entry.Flush(time);
     }
 
@@ -123,6 +125,7 @@ internal sealed class SpriteAppearance
     private readonly Color color;
     private readonly int shape;
     private Style applied;
+    internal Style Applied => applied;
     internal float Outline => applied == null ? 0 : (float)applied.EdgeWidth;
 
     internal SpriteAppearance(SpriteRenderer target)

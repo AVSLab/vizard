@@ -123,6 +123,20 @@ age. The optional `SpriteStyle` message contains a complete appearance for a
 geometric sprite. A missing message keeps the last sample in the current run.
 The original sprite string remains available to older players.
 
+Spacecraft outlines
+---------------------------------
+Use `vizSupport.modelOutline("springgreen", width=2)` in `modelOutlineList`
+to highlight a 3D spacecraft without changing its materials. The width is
+0–8 display-scaled pixels. Set `blinkHz` for a pulse or use
+`modelOutline(useSpriteEdge=True)` to follow the current sprite edge.
+For live updates, connect a `VizModelOutlineMsg` through `modelOutlineInMsgList`.
+Writing `modelOutline()` clears it.
+
+The desktop viewer draws visible, depth-writing model surfaces only. The
+outline is off by default and excluded from sensor and reflection cameras.
+Try `scenarioSpriteObservation.run(showModels=True)` with recording enabled
+to compare bskSat and Aura at 1, 2 and 4 pixels.
+
 Starting a live simulation
 ---------------------------------
 When launched with `-directComm` or `-opNavMode` (also `-opNav` or `-noDisplay`), Vizard keeps

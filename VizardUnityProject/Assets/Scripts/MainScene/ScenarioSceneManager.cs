@@ -93,6 +93,7 @@ public class ScenarioSceneManager : MonoBehaviour
 		secondaryCamerasFactory = GetComponentInChildren<SecondaryCamerasFactory>();
 		MainCameraUtilities.MainCamera = Camera.main;
 		MainCameraUtilities.MainCamera.gameObject.AddComponent<SpacecraftCameraShadows>();
+		MainCameraUtilities.MainCamera.gameObject.AddComponent<SpacecraftOutlines>();
 		opNavCameraController = MainCameraUtilities.MainCamera.GetComponent<OpNavMainCameraController>();
 		
 		DataManager.ScenarioObjectsContainer = scenarioObjectsContainer;

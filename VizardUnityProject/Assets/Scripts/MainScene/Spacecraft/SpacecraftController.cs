@@ -132,6 +132,10 @@ public class SpacecraftController : MonoBehaviour {
         RefreshSpriteStyle();
     }
 
+    // A model may be visible for the entire run, without creating a sprite renderer style.
+    internal VizMessage.Types.SpriteStyle CurrentEdgeStyle => userSprite
+        ? appearance?.Applied : MessageList.CurrentSpriteStyle(spacecraftIndex, usingDefaultSprite);
+
     internal void RefreshSpriteStyle()
     {
         if (isEffector) return;

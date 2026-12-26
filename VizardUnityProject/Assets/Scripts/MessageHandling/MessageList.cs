@@ -28,6 +28,7 @@ using VizProtobufferMessage;
 using Location = VizProtobufferMessage.VizMessage.Types.Location;
 using QuadMap = VizProtobufferMessage.VizMessage.Types.QuadMap;
 using VizSettings = VizProtobufferMessage.VizMessage.Types.VizSettingsPb;
+using ModelOutline = VizProtobufferMessage.VizMessage.Types.ModelOutline;
 using SpriteStyle = VizProtobufferMessage.VizMessage.Types.SpriteStyle;
 using LineColor = Google.Protobuf.Collections.RepeatedField<int>;
 
@@ -611,6 +612,19 @@ public static class MessageList
     private static bool pendingColors;
     private static readonly Dictionary<int, FrameHistory<SpriteStyle>> spriteStyles = new();
 
+    private static readonly Dictionary<int, FrameHistory<ModelOutline>> modelOutlines = new();
+
+    internal static bool HasModelOutlines
+    {
+        get { lock (liveHistoryLock) return modelOutlines.Count != 0; }
+    }
+
+    internal static ModelOutline CurrentModelOutline(int craft)
+    {
+        lock (liveHistoryLock)
+            return modelOutlines.TryGetValue(craft, out var history) ? history.At(CurrentIndex) : null;
+    }
+
     internal static SpriteStyle CurrentSpriteStyle(int craft, bool useDefault)
     {
         lock (liveHistoryLock)
@@ -644,7 +658,7 @@ public static class MessageList
         history.Record(index, color);
     }
 
-    // Materialize inherited colors and sprite styles only where a new sequence starts. Never
+    // Materialize inherited colors, styles and outlines only where a new sequence starts. Never
     // modify the source telemetry, which can still be in use by a camera.
     private static VizMessage WithBoundaryColors(int index, VizMessage source)
     {
@@ -657,6 +671,15 @@ public static class MessageList
             if (style == null) continue;
             if (ReferenceEquals(result, source)) result = source.Clone();
             result.Spacecraft[craft].SpriteStyle = style.Clone();
+        }
+        foreach (var entry in modelOutlines)
+        {
+            int craft = entry.Key;
+            if (craft >= source.Spacecraft.Count || source.Spacecraft[craft].ModelOutline != null) continue;
+            var style = entry.Value.At(index);
+            if (style == null) continue;
+            if (ReferenceEquals(result, source)) result = source.Clone();
+            result.Spacecraft[craft].ModelOutline = style.Clone();
         }
         foreach (var entry in lineColors)
         {
@@ -716,6 +739,7 @@ public static class MessageList
             restartSetups.Record(index, message);
             foreach (var history in lineColors.Values) history.Record(index, defaultColor);
             foreach (var history in spriteStyles.Values) history.Record(index, null);
+            foreach (var history in modelOutlines.Values) history.Record(index, null);
         }
         for (int i = 0; i < message.Spacecraft.Count; i++)
         {
@@ -725,6 +749,12 @@ public static class MessageList
                 if (!spriteStyles.TryGetValue(i, out var history))
                     spriteStyles.Add(i, history = new FrameHistory<SpriteStyle>());
                 history.Record(index, craft.SpriteStyle);
+            }
+            if (craft.ModelOutline != null)
+            {
+                if (!modelOutlines.TryGetValue(i, out var history))
+                    modelOutlines.Add(i, history = new FrameHistory<ModelOutline>());
+                history.Record(index, craft.ModelOutline);
             }
             RecordColor(index, i, true, craft.TrueTrajectoryLineColor);
             RecordColor(index, i, false, craft.GroundTrackLineColor);
@@ -794,6 +824,7 @@ public static class MessageList
                 restartSetups.TrimBefore(first);
                 foreach (var history in lineColors.Values) history.TrimBefore(first);
                 foreach (var history in spriteStyles.Values) history.TrimBefore(first);
+                foreach (var history in modelOutlines.Values) history.TrimBefore(first);
                 epochHistory.TrimBefore(first);
                 foreach (var history in cameraHistory.Values) history.TrimBefore(first);
                 // Forget the previous run when its successor leaves the resident window.
@@ -1116,6 +1147,7 @@ public static class MessageList
             sceneHistory.Clear();
             restartSetups.Clear();
             spriteStyles.Clear();
+            modelOutlines.Clear();
             lineColors.Clear();
             pendingColors = false;
             previousTime = null;
@@ -1833,13 +1865,14 @@ public static class MessageList
             }
             sceneHistory.Compress(retainedBefore);
             restartSetups.Compress(retainedBefore);
-            if (lineColors.Count != 0 || spriteStyles.Count != 0)
+            if (lineColors.Count != 0 || spriteStyles.Count != 0 || modelOutlines.Count != 0)
             {
                 // Restore only samples that inherit a dropped change. A change
                 // in the discarded tail belongs on the next live update.
                 var moved = new HashSet<int>();
                 foreach (var history in lineColors.Values) history.Compress(retainedBefore, moved);
                 foreach (var history in spriteStyles.Values) history.Compress(retainedBefore, moved);
+                foreach (var history in modelOutlines.Values) history.Compress(retainedBefore, moved);
                 foreach (int index in moved)
                 {
                     if (index == retained) pendingColors = true;
@@ -1901,6 +1934,7 @@ public static class MessageList
         sceneHistory.Clear();
         restartSetups.Clear();
         spriteStyles.Clear();
+        modelOutlines.Clear();
         lineColors.Clear();
         pendingColors = false;
         previousTime = null;

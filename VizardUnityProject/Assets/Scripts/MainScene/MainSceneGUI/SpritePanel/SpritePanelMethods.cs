@@ -47,13 +47,103 @@ public class SpritePanelMethods : MonoBehaviour
 	private bool firstClick = true;
 
 	private Sprite currentSprite;
-	private string currentSpriteName;
+	private string currentSpriteName = "Circle";
+    private bool editingOutline;
+    private Image edgeSample;
+    private Button edgeButton;
+    private Slider edgeWidth, fillRate, edgeRate;
+    private Button followScript;
+    private Toggle allowBlinking;
+
+    // Use the host panel's fonts, theme and Canvas scaling in desktop and VR scenes.
+    private static void Place(RectTransform rect, float x, float y, float width, float height)
+    {
+        rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.up;
+        rect.anchoredPosition = new Vector2(x, -y);
+        rect.sizeDelta = new Vector2(width, height);
+        rect.localScale = Vector3.one;
+    }
+
+    private Button StyleButton(string title, float x, float y, float width)
+    {
+        var button = Instantiate(SelectColorButton, transform, false);
+        button.name = title;
+        button.GetComponentInChildren<TMP_Text>().text = title;
+        Place((RectTransform)button.transform, x, y, width, 24);
+        return button;
+    }
+
+    private Slider StyleSlider(string title, string units, int y, float limit)
+    {
+        var label = Instantiate(spacecraftSizeText, transform, false);
+        label.text = title;
+        label.alignment = TextAlignmentOptions.Left;
+        Place(label.rectTransform, 235, y, 76, 22);
+        var slider = Instantiate(spacecraftSizeSlider, transform, false);
+        slider.name = title;
+        Place((RectTransform)slider.transform, 309, y + 3, 94, 16);
+        var readout = slider.GetComponentInChildren<TMP_Text>();
+        Place(readout.rectTransform, 94, -3, 52, 22);
+        slider.wholeNumbers = false;
+        slider.minValue = 0;
+        slider.maxValue = limit;
+        void Display(float value)
+        {
+            float step = units == "px" ? 0.5f : 0.25f;
+            value = Mathf.Round(value / step) * step;
+            slider.SetValueWithoutNotify(value);
+            readout.text = $"{value:0.##} {units}";
+        }
+        slider.onValueChanged.AddListener(Display);
+        Display(0);
+        return slider;
+    }
+
+    private static void SizeRow(Toggle toggle, Slider slider, string name, int top)
+    {
+        var caption = toggle.GetComponentInChildren<TMP_Text>();
+        caption.text = name;
+        Place((RectTransform)toggle.transform, 235, top, 114, 22);
+        Place(caption.rectTransform, 21, 0, 93, 22);
+        var heading = slider.transform.parent.GetComponent<TMP_Text>();
+        heading.text = "";
+        Place(heading.rectTransform, 349, top, 106, 22);
+        Place((RectTransform)slider.transform, 0, 3, 77, 16);
+        Place(slider.GetComponentInChildren<TMP_Text>().rectTransform, 77, -3, 29, 22);
+    }
+
+    private void BuildStyleControls()
+    {
+        SelectColorButton.GetComponentInChildren<TMP_Text>().text = "Fill color";
+        SizeRow(showPlanetSprites, planetSizeSlider, "Planet size", 12);
+        SizeRow(showSpacecraftSprites, spacecraftSizeSlider, "Spacecraft size", 41);
+        edgeSample = Instantiate(spriteSample, transform, false);
+        edgeSample.name = "Outline color sample";
+        edgeSample.sprite = VizardGUISettings.GetSprite("SQUARE");
+        edgeSample.color = new Color32(255, 165, 0, 255);
+        Place(edgeSample.rectTransform, 348, 77, 19, 19);
+        edgeButton = StyleButton("Outline color", 235, 74, 105);
+        edgeButton.onClick.AddListener(() => OpenColorWheel(true));
+        followScript = StyleButton("Use script", 361, 205, 89);
+        followScript.interactable = false;
+        followScript.onClick.AddListener(() => ApplyToSelection(true));
+        var template = Resources.Load<GameObject>("Prefabs/GUIGenerics/GenericToggle");
+        allowBlinking = Instantiate(template, transform, false).GetComponent<Toggle>();
+        allowBlinking.name = "Allow sprite blinking";
+        allowBlinking.GetComponentInChildren<TextMeshProUGUI>().text = "Allow blinking";
+        Place((RectTransform)allowBlinking.transform, 235, 207, 121, 20);
+        allowBlinking.onValueChanged.AddListener(value => SpriteAppearance.Blinking = value);
+        edgeWidth = StyleSlider("Outline", "px", 110, 8);
+        fillRate = StyleSlider("Fill blink", "Hz", 140, 2);
+        edgeRate = StyleSlider("Edge blink", "Hz", 170, 2);
+    }
+
 
     // Start is called before the first frame update
     void Start()
     {
 		ApplyButton.onClick.AddListener (ApplySpriteToObjects);
-		SelectColorButton.onClick.AddListener (EnableColorChooser);
+		SelectColorButton.onClick.AddListener(() => OpenColorWheel(false));
 		spritesSelectDropdown.onValueChanged.AddListener (UpdateSampleSprite);
 		planetSizeSlider.onValueChanged.AddListener (ChangePlanetSpriteSize);
 		spacecraftSizeSlider.onValueChanged.AddListener (ChangeSpacecraftSpriteSize);
@@ -64,20 +154,20 @@ public class SpritePanelMethods : MonoBehaviour
 
 	void OnEnable(){
 		if (firstClick) {
+			BuildStyleControls();
 			VizardGUISettings.PopulateList (spritesSelectDropdown, spriteList);
 
 			CreateSimulatedObjectsToggles ();
 
-			if (VizardGUISettings.ShowSpritesForSpacecraft){
-				showSpacecraftSprites.isOn = true;
-			}
-			if (VizardGUISettings.ShowSpritesForPlanets){
-				showPlanetSprites.isOn = true;
-			}
-
 			currentSprite = VizardGUISettings.GetSprite("CIRCLE");
 			firstClick = false;
 		}
+        showSpacecraftSprites.SetIsOnWithoutNotify(VizardGUISettings.ShowSpritesForSpacecraft);
+        showPlanetSprites.SetIsOnWithoutNotify(VizardGUISettings.ShowSpritesForPlanets);
+        ShowSpacecraftSize();
+        planetSizeSlider.SetValueWithoutNotify(VizardGUISettings.PlanetSpriteSize / 0.02f);
+        planetSizeText.text = planetSizeSlider.value.ToString();
+        allowBlinking.SetIsOnWithoutNotify(SpriteAppearance.Blinking);
 	}
 
 	private void CreateSimulatedObjectsToggles(){
@@ -99,7 +189,7 @@ public class SpritePanelMethods : MonoBehaviour
 
 	private GameObject CreateObjectToggle(GameObject simulatedBody){
 
-		GameObject newObjectToggle = Instantiate(Resources.Load("Prefabs/GUIGenerics/GenericToggle") as GameObject, objectInventory.transform, true);
+		GameObject newObjectToggle = Instantiate(Resources.Load("Prefabs/GUIGenerics/GenericToggle") as GameObject, objectInventory.transform, false);
 		newObjectToggle.name = simulatedBody.name;
 		newObjectToggle.GetComponent<Toggle>().isOn = false;
 		newObjectToggle.AddComponent<InventoryToggle>();
@@ -114,7 +204,7 @@ public class SpritePanelMethods : MonoBehaviour
 	}
 
 	private void CreateAllSpacecraftToggle(){
-		GameObject newObjectToggle = Instantiate(Resources.Load("Prefabs/GUIGenerics/GenericToggle") as GameObject, objectInventory.transform, true);
+		GameObject newObjectToggle = Instantiate(Resources.Load("Prefabs/GUIGenerics/GenericToggle") as GameObject, objectInventory.transform, false);
 		newObjectToggle.name = "AllSpacecraftToggle";
 		newObjectToggle.GetComponentInChildren<TextMeshProUGUI>().text = "Select All Spacecraft";
 		newObjectToggle.GetComponent<Toggle>().isOn = false;
@@ -131,64 +221,79 @@ public class SpritePanelMethods : MonoBehaviour
 		}
 	}
 
-	private void ApplySpriteToObjects(){
-		if (currentSprite != null) {
-			foreach (GameObject toggle in objectToggles) {
-				if (toggle.name != "AllSpacecraftToggle") {
-					if (toggle.GetComponent<Toggle> ().isOn) {
-						GameObject simBodyToChange = toggle.GetComponent<InventoryToggle> ().myGUIObject;
-						GameObject spriteToUpdate = null;
-						if (simBodyToChange.CompareTag("Spacecraft")){ //Effectors do not have sprites
-							spriteToUpdate = simBodyToChange.GetComponent<SpacecraftController> ().spacecraftSprite;
-						}else if (simBodyToChange.CompareTag("Planet")){
-							spriteToUpdate = simBodyToChange.GetComponent<PlanetController> ().planetSprite;
-						}
+	private void ApplySpriteToObjects() => ApplyToSelection(false);
 
-						if (spriteToUpdate != null)
-						{
-							SpriteRenderer spriteRenderer = spriteToUpdate.GetComponent<SpriteRenderer>();
-							spriteRenderer.sprite = currentSprite;
-							spriteRenderer.color = spriteSample.color;
-						}
-					}
-				}
-				else
-				{
-					if (toggle.GetComponent<Toggle>().isOn)
-					{//Save off new default for all spacecraft sprites
-						Color spriteColor = spriteSample.color;
-						string newDefaultSpriteSetting =
-							$"{currentSpriteName} {Mathf.RoundToInt(spriteColor.r * 255)} {Mathf.RoundToInt(spriteColor.g * 255)} {Mathf.RoundToInt(spriteColor.b * 255)} {Mathf.RoundToInt(spriteColor.a * 255)}";
-						PersistentUserSettings.persistentSettingsFromLastSave.DefaultSpacecraftSprite=newDefaultSpriteSetting;
-						PersistentUserSettings.currentSessionUserAppliedSettings.DefaultSpacecraftSprite =
-							newDefaultSpriteSetting;
+    private void ApplyToSelection(bool restore)
+    {
+        if (!restore && !currentSprite) return;
+        var style = restore || currentSpriteName == "bskSat" || (edgeWidth.value == 0 && fillRate.value == 0)
+            ? null
+            : SpriteAppearance.Create(spriteSample.color, edgeSample.color, edgeWidth.value, fillRate.value, edgeRate.value);
 
-					}
+        foreach (var toggle in objectToggles)
+        {
+            if (!toggle.GetComponent<Toggle>().isOn) continue;
+            if (toggle.name == "AllSpacecraftToggle")
+            {
+                if (restore) continue;
+                Color32 fill = spriteSample.color;
+                // Save the next session's default without replacing the scripted
+                // shapes that Use script must restore during this session.
+                var defaults = PersistentUserSettings.currentSessionUserAppliedSettings;
+                defaults.DefaultSpacecraftSprite = $"{currentSpriteName} {fill.r} {fill.g} {fill.b} {fill.a}";
+                defaults.DefaultSpriteStyle = style;
+                continue;
+            }
 
-				}
-			}
-		}
-	}
+            var body = toggle.GetComponent<InventoryToggle>().myGUIObject;
+            if (body.CompareTag("Spacecraft"))
+            {
+                var craft = body.GetComponent<SpacecraftController>();
+                if (restore) craft.FollowSpriteScript();
+                else craft.OverrideSprite(currentSprite, spriteSample.color, style);
+            }
+            else if (!restore && body.CompareTag("Planet"))
+            {
+                var planetSprite = body.GetComponent<PlanetController>().planetSprite;
+                if (!planetSprite) continue;
+                var target = planetSprite.GetComponent<SpriteRenderer>();
+                target.sprite = currentSprite;
+                target.color = spriteSample.color;
+            }
+        }
+        if (restore) ShowSpacecraftSize();
+    }
 
 	private void UpdateSampleSprite(int value){
 		currentSpriteName = spriteList [value];
+        if (edgeButton)
+        {
+            edgeWidth.interactable = fillRate.interactable = edgeRate.interactable =
+                edgeButton.interactable = currentSpriteName != "bskSat";
+        }
 		currentSprite = VizardGUISettings.GetSprite(currentSpriteName);
 		spriteSample.sprite = currentSprite;		
 	}
 
 	public void UpdateSpriteColor(Color newColor){
-		spriteSample.color = newColor;
+		if (editingOutline)
+        {
+            edgeSample.color = newColor;
+            if (edgeWidth.value == 0) edgeWidth.value = 2;
+        }
+        else spriteSample.color = newColor;
 		colorWheelPanel.SetActive (false);
 	}
 
-	private void EnableColorChooser ()
+	private void OpenColorWheel(bool outline)
 	{
+        editingOutline = outline;
 		colorWheelPanel.SetActive (true);
 		colorWheelPanel.GetComponent<ColorWheelMethods> ().SetCallerName("spritePanel");
 	}
 
 	public Color GetSpriteColor(){
-		return spriteSample.color;
+		return editingOutline ? edgeSample.color : spriteSample.color;
 	}
 
 	public void ObjectToggleSelected(GameObject toggleSelected, bool toggledOn)
@@ -199,7 +304,10 @@ public class SpritePanelMethods : MonoBehaviour
 			selectedObjects.Remove(toggleSelected);
 		}
 
-		ApplyButton.interactable = selectedObjects.Count >= 1;
+        ApplyButton.interactable = selectedObjects.Count >= 1;
+        if (followScript)
+            followScript.interactable = selectedObjects.Exists(item =>
+                item.GetComponent<InventoryToggle>().myGUIObject.CompareTag("Spacecraft"));
 	}
 
 	private void ChangePlanetSpriteSize(float newValue){
@@ -207,10 +315,28 @@ public class SpritePanelMethods : MonoBehaviour
 		VizardGUISettings.PlanetSpriteSize = 0.02f*newValue;
 	}
 
-	private void ChangeSpacecraftSpriteSize(float newValue){
-		spacecraftSizeText.text = $"{newValue}";
-		VizardGUISettings.SpacecraftSpriteSize = 0.02f*newValue;
-	}
+    private void ShowSpacecraftSize()
+    {
+        int size = VizardGUISettings.SpacecraftSpriteSize;
+        foreach (var craft in SpacecraftStateUtilities.ParentSpacecraftList)
+        {
+            int manual = craft.GetComponent<SpacecraftController>().ManualSpriteSize;
+            if (manual == 0) continue;
+            size = manual;
+            break;
+        }
+        spacecraftSizeSlider.SetValueWithoutNotify(size);
+        spacecraftSizeText.text = size.ToString();
+    }
+
+    private void ChangeSpacecraftSpriteSize(float newValue)
+    {
+        int size = Mathf.RoundToInt(newValue);
+        spacecraftSizeText.text = size.ToString();
+        PersistentUserSettings.currentSessionUserAppliedSettings.SpacecraftSpriteSize = size;
+        foreach (var craft in SpacecraftStateUtilities.ParentSpacecraftList)
+            craft.GetComponent<SpacecraftController>().ManualSpriteSize = size;
+    }
 
 	private void ToggleSpacecraftSprites(bool isOn){
 		VizardGUISettings.ShowSpritesForSpacecraft = isOn;

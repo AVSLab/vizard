@@ -23,6 +23,9 @@ using UnityEngine;
 /// </summary>
 public class SpacecraftFactory : MonoBehaviour
 {
+	private void LateUpdate() => SpriteAppearance.Tick();
+	private void OnDestroy() => SpriteAppearance.Clear();
+
 	void Awake ()
 	{
 		SpacecraftStateUtilities.SpacecraftList = new List<GameObject>();

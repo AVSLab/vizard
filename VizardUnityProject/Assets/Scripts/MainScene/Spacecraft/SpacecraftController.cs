@@ -82,6 +82,66 @@ public class SpacecraftController : MonoBehaviour {
     private VizMessage.Types.InstrumentSettings myGUIInstrumentSettings;
     private bool spriteWasOnLastFrame;
     private bool usingDefaultSprite = true;
+    private SpriteAppearance appearance;
+    private bool userSprite;
+    internal int ManualSpriteSize { get; set; }
+    private int scriptedSpriteSize;
+    private ObjectLabel spacecraftNameLabel;
+    private Vector2 originalNameOffset;
+    private SpriteRenderer spriteRenderer;
+    private Sprite measuredSprite;
+    private float spriteSpan;
+
+    internal int CurrentSpriteSize => ManualSpriteSize > 0 ? ManualSpriteSize :
+        SpriteSizing.Resolve(VizardGUISettings.SpacecraftSpriteSize, scriptedSpriteSize);
+
+    private Sprite scriptSprite;
+    private Color scriptColor;
+
+    private SpriteRenderer SpriteRenderer => spriteRenderer
+        ? spriteRenderer : spriteRenderer = spacecraftSprite.GetComponent<SpriteRenderer>();
+
+    internal void OverrideSprite(Sprite shape, Color fill, VizMessage.Types.SpriteStyle style)
+    {
+        appearance?.Restore();
+        var target = SpriteRenderer;
+        if (!userSprite)
+        {
+            scriptSprite = target.sprite;
+            scriptColor = target.color;
+        }
+        userSprite = true;
+        target.sprite = shape;
+        target.color = fill;
+        appearance = new SpriteAppearance(target);
+        appearance.Apply(style);
+    }
+
+    internal void FollowSpriteScript(string defaultSprite = null)
+    {
+        ManualSpriteSize = 0;
+        if (userSprite)
+        {
+            appearance.Restore();
+            SpriteRenderer.sprite = scriptSprite;
+            SpriteRenderer.color = scriptColor;
+            userSprite = false;
+            appearance = null;
+        }
+        if (!string.IsNullOrEmpty(defaultSprite)) UpdateDefaultSprite(defaultSprite);
+        RefreshSpriteStyle();
+    }
+
+    internal void RefreshSpriteStyle()
+    {
+        if (isEffector) return;
+        var style = MessageList.CurrentSpriteStyle(spacecraftIndex, usingDefaultSprite);
+        scriptedSpriteSize = style?.Size ?? 0;
+        if (userSprite || (style == null && appearance == null)) return;
+        appearance ??= new SpriteAppearance(SpriteRenderer);
+        appearance.Apply(style);
+    }
+
 
     private string modelKey;
     private bool useLocalModel = true;
@@ -588,6 +648,8 @@ public class SpacecraftController : MonoBehaviour {
             : VizardGUISettings.ShowEffectorLabels);
 
         RegisterLabel(nameLabel);
+        spacecraftNameLabel = nameLabel.GetComponent<ObjectLabel>();
+        originalNameOffset = screenOffset;
         //Inertial Coordinate System
         char prefix = '\u0062';
         string xLabel = $"{prefix.ToString()}{LabelMaker.Circumflex.ToString()}<sub>1</sub>";
@@ -1078,6 +1140,7 @@ public class SpacecraftController : MonoBehaviour {
 	
     private void OnDestroy()
     {
+        appearance?.Release();
         if (modelHandle.IsValid())
         {
             Addressables.Release(modelHandle);
@@ -1109,29 +1172,48 @@ public class SpacecraftController : MonoBehaviour {
 
     public void UpdateDefaultSprite(string spriteSetting)
     {
-        if (usingDefaultSprite)
+        if (usingDefaultSprite && !userSprite)
         {
+            appearance?.Restore();
+            appearance = null;
             VizardGUISettings.ApplySpriteSettingString(spriteSetting, spacecraftSprite);
         }
     }
 
     private void SetSpacecraftSpecificSprite(string spriteSettings, Texture2D logo = null)
     {
-        if (useLocalModel)
+        if (!string.IsNullOrEmpty(spriteSettings))
         {
-            if (!String.IsNullOrEmpty(spriteSettings))
-            {
-                VizardGUISettings.ApplySpriteSettingString(spriteSettings, spacecraftSprite);
-                usingDefaultSprite = false;
-            }
-            else
-            {
-                if (logo != null)
-                {
-                    spacecraftSprite.GetComponent<SpriteRenderer>().sprite = Sprite.Create(logo,
-                        new Rect(0, 0, logo.width, logo.height), new Vector2(0.5f, 0.5f));
-                }
-            }
+            VizardGUISettings.ApplySpriteSettingString(spriteSettings, spacecraftSprite);
+            usingDefaultSprite = false;
+        }
+        else if (useLocalModel && logo != null)
+        {
+            SpriteRenderer.sprite = Sprite.Create(logo, new Rect(0, 0, logo.width, logo.height),
+                new Vector2(0.5f, 0.5f));
+            usingDefaultSprite = false;
+        }
+    }
+
+    internal void ScaleSprite(Camera camera, float parentScale)
+    {
+        // Imported logos, icons and primitive textures have different pixels-per-unit values.
+        var target = SpriteRenderer;
+        if (!target || !target.sprite || parentScale <= 0) return;
+        if (target.sprite != measuredSprite)
+        {
+            measuredSprite = target.sprite;
+            var bounds = measuredSprite.bounds.size;
+            spriteSpan = Mathf.Max(bounds.x, bounds.y);
+        }
+        float scale = SpriteSizing.DisplayScale;
+        float diameter = CurrentSpriteSize * SpriteSizing.PointsPerStep;
+        float worldScale = SpriteSizing.WorldScale(camera, target.transform.position, spriteSpan, diameter * scale);
+        target.transform.localScale = Vector3.one * (worldScale / parentScale);
+        if (spacecraftNameLabel)
+        {
+            float radius = diameter * 0.5f + (appearance?.Outline ?? 0f);
+            spacecraftNameLabel.screenOffset = originalNameOffset + Vector2.down * (radius * scale);
         }
     }
 
@@ -1157,9 +1239,14 @@ public class SpacecraftController : MonoBehaviour {
             spacecraftSprite.SetActive(turnSpriteOnThisFrame&&(!isEffector));
         }
 
-        if (turnSpriteOnThisFrame){
-            float spriteScale = VizardGUISettings.CalculateScaleForSpacecraftSprite(spacecraftSprite.transform);
-            spacecraftSprite.transform.localScale = Vector3.one*(spriteScale/scaleToUse);
+        if (turnSpriteOnThisFrame && !isEffector)
+        {
+            RefreshSpriteStyle();
+            ScaleSprite(cameraToUse, scaleToUse);
+        }
+        else if (spriteWasOnLastFrame && spacecraftNameLabel)
+        {
+            spacecraftNameLabel.screenOffset = originalNameOffset;
         }
         spriteWasOnLastFrame = turnSpriteOnThisFrame;
     }

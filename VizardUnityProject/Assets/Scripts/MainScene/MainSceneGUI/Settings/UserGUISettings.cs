@@ -42,6 +42,7 @@ public class UserGUISettings : MonoBehaviour
 		ApplyMessageGUISettings(PersistentUserSettings.persistentSettingsFromLastSave, false);
 		VizMessage.Types.VizSettingsPb msgSettings = MessageList.FirstMessage.Settings;
 		PersistentUserSettings.ApplyScenarioCameraSettings(msgSettings);
+		PersistentUserSettings.ApplyScenarioSprites(msgSettings);
 		if (msgSettings!=null)
 		{
 			ApplyMessageGUISettings(msgSettings, true);
@@ -55,6 +56,7 @@ public class UserGUISettings : MonoBehaviour
 	public void ResetUserSettings()
 	{
 		PersistentUserSettings.RestoreVizDefaultSettings();
+		PersistentUserSettings.ApplyScenarioSprites(MessageList.FirstMessage.Settings, resetOverrides: true);
 		ApplyMessageGUISettings(PersistentUserSettings.persistentSettingsFromLastSave, false);
 	}
 
@@ -455,16 +457,6 @@ public class UserGUISettings : MonoBehaviour
 	}
 
 	private static void ApplySpriteSettings(VizMessage.Types.VizSettingsPb mySettings){
-		
-			if (!String.IsNullOrEmpty(mySettings.DefaultSpacecraftSprite))
-			{
-				if (mySettings.DefaultSpacecraftSprite != "Circle 255 255 255 255")
-				{
-					Debug.Log($"I am seeing {mySettings.DefaultSpacecraftSprite}");
-					PersistentUserSettings.SetDefaultSpacecraftSprite(mySettings.DefaultSpacecraftSprite, false);
-				}
-			}
-
 			int value = mySettings.ShowSpacecraftAsSprites;
 			if (value == -1)
 			{

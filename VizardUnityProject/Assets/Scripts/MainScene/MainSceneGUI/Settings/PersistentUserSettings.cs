@@ -80,6 +80,12 @@ public static class PersistentUserSettings
 
     private static bool IsValidPlanetshine(double value) => value >= 0 && value <= MaxPlanetshineMultiplier;
 
+    internal static void ApplyScenarioSpriteSize(VizSettings settings)
+    {
+        VizardGUISettings.SpacecraftSpriteSize = SpriteSizing.Resolve(
+            persistentSettingsFromLastSave?.SpacecraftSpriteSize ?? 0, settings?.SpacecraftSpriteSize ?? 0);
+    }
+
     internal static void ApplyScenarioCameraSettings(VizSettings settings)
     {
         scenarioSolarShadowLimit = null;
@@ -185,6 +191,8 @@ public static class PersistentUserSettings
 
     public static void RestoreVizDefaultSettings()
     { 
+        VizardGUISettings.SpacecraftSpriteSize = SpriteSizing.DefaultSize;
+        SpriteAppearance.Blinking = true;
         SolarShadowLimit = DefaultSolarShadowLimit;
         ReflectionQuality = DefaultReflectionQuality;
         PlanetshineMultiplier = DefaultPlanetshineMultiplier;
@@ -322,17 +330,21 @@ public static class PersistentUserSettings
         }
     }
 
-    public static void SetDefaultSpacecraftSprite(string spriteSetting, bool setByUser)
+    // Apply the launch setting once, without copying scenario choices into the saved preference.
+    // Resetting the user's overrides returns each spacecraft to its current recorded appearance.
+    internal static void ApplyScenarioSprites(VizSettings settings, bool resetOverrides = false)
     {
-        persistentSettingsFromLastSave.DefaultSpacecraftSprite = spriteSetting;
-        if (setByUser)
-        {
-            currentSessionUserAppliedSettings.DefaultSpacecraftSprite = spriteSetting;
-        }
+        ApplyScenarioSpriteSize(settings);
+        string shape = settings?.DefaultSpacecraftSprite;
+        if (string.IsNullOrEmpty(shape)) shape = persistentSettingsFromLastSave?.DefaultSpacecraftSprite;
+        if (string.IsNullOrEmpty(shape)) shape = defaultSettings.DefaultSpacecraftSprite;
+        if (!resetOverrides && shape == defaultSettings.DefaultSpacecraftSprite) return;
 
         foreach (GameObject sc in SpacecraftStateUtilities.ParentSpacecraftList)
         {
-            sc.GetComponent<SpacecraftController>().UpdateDefaultSprite(spriteSetting);
+            var craft = sc.GetComponent<SpacecraftController>();
+            if (resetOverrides) craft.FollowSpriteScript(shape);
+            else craft.UpdateDefaultSprite(shape);
         }
     }
 }

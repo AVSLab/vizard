@@ -109,7 +109,7 @@ public static class VizardGUISettings
     public static bool ShowSpritesForSpacecraft; //This will get changed to true by SpacecraftManager if s/c count >1
     public static bool ShowSpritesForPlanets;
     public static float PlanetSpriteSize = 0.06f;
-    public static float SpacecraftSpriteSize = 0.04f;
+    internal static int SpacecraftSpriteSize = SpriteSizing.DefaultSize;
     private static float LocationMarkerSize = 0.006f;
     public static float SpacecraftApparentSizeThreshold = 0.01f;
 
@@ -200,18 +200,6 @@ public static class VizardGUISettings
 
         float distToCam = (body.position - MainCameraUtilities.MainCamera.transform.position).magnitude;
         float scale = PlanetSpriteSize * distToCam;
-        return scale;
-    }
-
-    public static float CalculateScaleForSpacecraftSprite(Transform spriteObject)
-    {
-        if (MainCameraUtilities.MainCamera == null)
-        {
-            MainCameraUtilities.MainCamera = Camera.main;
-        }
-
-        float distToCam = (spriteObject.position - MainCameraUtilities.MainCamera.transform.position).magnitude;
-        float scale = SpacecraftSpriteSize * distToCam;
         return scale;
     }
 
@@ -586,24 +574,15 @@ public static class VizardGUISettings
     {
         char[] sep = {' '};
         string[] splitSpriteSetting = spriteSetting.Split(sep);
-        spriteObject.GetComponent<SpriteRenderer>().sprite =
-            GetSprite(splitSpriteSetting[0]);
-        if (splitSpriteSetting.Length >= 4)
-        {
-            spriteObject.GetComponent<SpriteRenderer>().color = new Color(
-                float.Parse(splitSpriteSetting[1]) / 255f, float.Parse(splitSpriteSetting[2]) / 255f,
-                float.Parse(splitSpriteSetting[3]) / 255f, 1.0f);
-            if (splitSpriteSetting.Length >= 5)
-            {
-                float alpha = float.Parse(splitSpriteSetting[4]) / 255f;
-                if (alpha > 0)
-                {
-                    spriteObject.GetComponent<SpriteRenderer>().color = new Color(
-                        float.Parse(splitSpriteSetting[1]) / 255f, float.Parse(splitSpriteSetting[2]) / 255f,
-                        float.Parse(splitSpriteSetting[3]) / 255f, alpha);
-                }
-            }
-        }
+        var renderer = spriteObject.GetComponent<SpriteRenderer>();
+        renderer.sprite = GetSprite(splitSpriteSetting[0]);
+        // Older recordings may contain only a shape, RGB, or RGB with zero for unspecified alpha.
+        renderer.color = Color.white;
+        if (splitSpriteSetting.Length < 4) return;
+        float alpha = splitSpriteSetting.Length >= 5 ? float.Parse(splitSpriteSetting[4]) : 0;
+        renderer.color = new Color(float.Parse(splitSpriteSetting[1]) / 255f,
+            float.Parse(splitSpriteSetting[2]) / 255f, float.Parse(splitSpriteSetting[3]) / 255f,
+            alpha > 0 ? alpha / 255f : 1f);
     }
 
     public static void AddHUDLine(HUDLineRenderer newLine)
@@ -691,7 +670,7 @@ public static class VizardGUISettings
         ShowSpritesForSpacecraft = false; //This will get changed to true by SpacecraftManager if s/c count >1
         ShowSpritesForPlanets = false;
         PlanetSpriteSize = 0.06f;
-        SpacecraftSpriteSize = 0.04f;
+        SpacecraftSpriteSize = SpriteSizing.DefaultSize;
         LocationMarkerSize = 0.006f;
         SpacecraftApparentSizeThreshold = 0.01f;
 

@@ -522,6 +522,49 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         AssertProfilerSamples("Vizard.SetLabelVisibility", 0, DisplayStep);
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void SpriteNamesIgnoreNearbyMarkersButRespectBodiesWhenOrbiting(bool planetView)
+    {
+        // Use both production sprites and their original colliders. The chief is 110
+        // units ahead of the eye. The nearer deputy is well clear of its sight line.
+        var text = AddLabel(target);
+        Settings.ShowSpritesForSpacecraft = true;
+        Bodies.ViewIsLocal = planetView;
+        Bodies.ViewIsSpacecraftLocal = false;
+        Cameras.CameraTarget = planet.gameObject;
+        Cameras.CameraTargetIsSpacecraftOrEffector = false;
+        var camera = Cameras.MainCamera;
+        camera.pixelRect = new Rect(0, 0, 1200, 900); // [px]
+        camera.fieldOfView = 60; // [deg]
+        double units = planetView ? Bodies.LocalPlanetViewScale : Bodies.HelioCenteredViewScale;
+        double origin = planetView ? Center : 0; // [m]
+        var chief = MessageList.CurrentMessage.Spacecraft[0];
+        chief.Position[0] = origin + 70 * units; // [m]
+        var nearer = MessageList.CurrentMessage.Spacecraft[1];
+        nearer.Position[0] = origin + 100 * units; // [m]
+        nearer.Position[1] = 11 * units; // [m]
+        nearer.Position[2] = 0;
+        target.OverrideSprite(Settings.GetSprite("CIRCLE"), Color.white, null);
+        deputy.OverrideSprite(Settings.GetSprite("CIRCLE"), Color.blue, null);
+        camera.transform.position = Vector3.back * 180; // [Unity units]
+        target.ManualSpriteSize = deputy.ManualSpriteSize = 1;
+        DisplayStep();
+        Assert.IsTrue(target.spacecraftSprite.activeSelf && deputy.spacecraftSprite.activeSelf);
+        Assert.IsTrue(text.enabled);
+        deputy.ManualSpriteSize = 10;
+        DisplayStep();
+        Assert.IsTrue(text.enabled, "Enlarging a nearby screen marker must not block the chief's name.");
+
+        CreateBlocker(Vector3.back * 125); // [Unity units]
+        DisplayStep();
+        Assert.IsFalse(text.enabled, "The body between the camera and the chief must hide the name.");
+        camera.transform.position += Vector3.left * 40; // [Unity units]
+        camera.transform.LookAt(target.transform);
+        DisplayStep();
+        Assert.IsTrue(text.enabled, "The chief is visible again past the body's limb.");
+    }
+
     [Test]
     public void MovingCameraBetweenPhysicsTicksRechecksOcclusion()
     {

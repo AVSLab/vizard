@@ -28,6 +28,7 @@ using VizProtobufferMessage;
 using Location = VizProtobufferMessage.VizMessage.Types.Location;
 using QuadMap = VizProtobufferMessage.VizMessage.Types.QuadMap;
 using VizSettings = VizProtobufferMessage.VizMessage.Types.VizSettingsPb;
+using SpriteStyle = VizProtobufferMessage.VizMessage.Types.SpriteStyle;
 using LineColor = Google.Protobuf.Collections.RepeatedField<int>;
 
 /// <summary>
@@ -589,24 +590,41 @@ public static class MessageList
 
     // Protobuf's generated Equals compares scalar values. A trimmed recording
     // also needs to distinguish an explicit Off from an inherited preference.
-    private static bool SameLightingPresence(VizSettings a, VizSettings b) =>
+    private static bool SameSettingPresence(VizSettings a, VizSettings b) =>
         a.HasHeliocentricShadowLimit == b.HasHeliocentricShadowLimit &&
         a.HasSpacecraftReflectionQuality == b.HasSpacecraftReflectionQuality &&
-        a.HasPlanetshineMultiplier == b.HasPlanetshineMultiplier;
+        a.HasPlanetshineMultiplier == b.HasPlanetshineMultiplier &&
+        a.HasSpacecraftSpriteSize == b.HasSpacecraftSpriteSize;
 
     private static readonly FrameHistory<VizSettings> sceneHistory =
-        new((a, b) => SameLightingPresence(a, b) && a.Equals(b));
+        new((a, b) => SameSettingPresence(a, b) && a.Equals(b));
 
     // The initial setup lives in firstMessage. Store one additional setup per
     // restart so a subset never borrows another run's hardware configuration.
     private static readonly FrameHistory<VizMessage> restartSetups =
-        new((a, b) => SameLightingPresence(a.Settings, b.Settings) && a.Equals(b));
+        new((a, b) => SameSettingPresence(a.Settings, b.Settings) && a.Equals(b));
 
     // Index only explicit color changes. Missing RGB components inherit within
     // the current run, including across a file buffer or compression boundary.
     private static readonly Dictionary<(int craft, bool orbit), FrameHistory<LineColor>> lineColors = new();
     private static readonly LineColor defaultColor = new();
     private static bool pendingColors;
+    private static readonly Dictionary<int, FrameHistory<SpriteStyle>> spriteStyles = new();
+
+    internal static SpriteStyle CurrentSpriteStyle(int craft, bool useDefault)
+    {
+        lock (liveHistoryLock)
+        {
+            if (spriteStyles.TryGetValue(craft, out var history) && history.At(CurrentIndex) is { } value)
+                return value;
+            if (!useDefault) return null;
+            var setup = sceneHistory.At(CurrentIndex) ?? firstMessage?.Settings;
+            if (setup?.DefaultSpriteStyle != null || !string.IsNullOrEmpty(setup?.DefaultSpacecraftSprite))
+                return setup.DefaultSpriteStyle;
+            return PersistentUserSettings.persistentSettingsFromLastSave?.DefaultSpriteStyle;
+        }
+    }
+
 
     // Match the actual ground track and subset writer when frames omit an unchanged color.
     internal static LineColor CurrentGroundTrackColor(int spacecraftIndex)
@@ -626,11 +644,20 @@ public static class MessageList
         history.Record(index, color);
     }
 
-    // Materialize inherited RGB(A) only where a new sequence starts. Never
+    // Materialize inherited colors and sprite styles only where a new sequence starts. Never
     // modify the source telemetry, which can still be in use by a camera.
     private static VizMessage WithBoundaryColors(int index, VizMessage source)
     {
         var result = source;
+        foreach (var entry in spriteStyles)
+        {
+            int craft = entry.Key;
+            if (craft >= source.Spacecraft.Count || source.Spacecraft[craft].SpriteStyle != null) continue;
+            var style = entry.Value.At(index);
+            if (style == null) continue;
+            if (ReferenceEquals(result, source)) result = source.Clone();
+            result.Spacecraft[craft].SpriteStyle = style.Clone();
+        }
         foreach (var entry in lineColors)
         {
             var (craft, orbit) = entry.Key;
@@ -688,10 +715,17 @@ public static class MessageList
             runStarts = starts;
             restartSetups.Record(index, message);
             foreach (var history in lineColors.Values) history.Record(index, defaultColor);
+            foreach (var history in spriteStyles.Values) history.Record(index, null);
         }
         for (int i = 0; i < message.Spacecraft.Count; i++)
         {
             var craft = message.Spacecraft[i];
+            if (craft.SpriteStyle != null)
+            {
+                if (!spriteStyles.TryGetValue(i, out var history))
+                    spriteStyles.Add(i, history = new FrameHistory<SpriteStyle>());
+                history.Record(index, craft.SpriteStyle);
+            }
             RecordColor(index, i, true, craft.TrueTrajectoryLineColor);
             RecordColor(index, i, false, craft.GroundTrackLineColor);
         }
@@ -759,6 +793,7 @@ public static class MessageList
                 sceneHistory.TrimBefore(first);
                 restartSetups.TrimBefore(first);
                 foreach (var history in lineColors.Values) history.TrimBefore(first);
+                foreach (var history in spriteStyles.Values) history.TrimBefore(first);
                 epochHistory.TrimBefore(first);
                 foreach (var history in cameraHistory.Values) history.TrimBefore(first);
                 // Forget the previous run when its successor leaves the resident window.
@@ -1080,6 +1115,7 @@ public static class MessageList
             epochHistory.Clear();
             sceneHistory.Clear();
             restartSetups.Clear();
+            spriteStyles.Clear();
             lineColors.Clear();
             pendingColors = false;
             previousTime = null;
@@ -1797,12 +1833,13 @@ public static class MessageList
             }
             sceneHistory.Compress(retainedBefore);
             restartSetups.Compress(retainedBefore);
-            if (lineColors.Count != 0)
+            if (lineColors.Count != 0 || spriteStyles.Count != 0)
             {
                 // Restore only samples that inherit a dropped change. A change
                 // in the discarded tail belongs on the next live update.
                 var moved = new HashSet<int>();
                 foreach (var history in lineColors.Values) history.Compress(retainedBefore, moved);
+                foreach (var history in spriteStyles.Values) history.Compress(retainedBefore, moved);
                 foreach (int index in moved)
                 {
                     if (index == retained) pendingColors = true;
@@ -1863,6 +1900,7 @@ public static class MessageList
         epochHistory.Clear();
         sceneHistory.Clear();
         restartSetups.Clear();
+        spriteStyles.Clear();
         lineColors.Clear();
         pendingColors = false;
         previousTime = null;

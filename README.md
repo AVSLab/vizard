@@ -105,6 +105,24 @@ or `32` in Basilisk. Omit it or use `-1` to keep the saved preference.
 The three rendering options are independent. Each supplied value applies
 at launch, and manual changes during playback take priority.
 
+Spacecraft sprites
+---------------------------------
+In **File > Settings > Sprites**, move **Spacecraft size** to resize the whole
+fleet immediately (1–20, default 5). Each step adds three display-scaled pixels.
+Basilisk can set `viz.settings.spacecraftSpriteSize` for the fleet, use
+`setSprite(..., size=10)` for one spacecraft, or send `spriteStyle(..., size=20)`
+during a run. Omitting size from a new style restores the fleet size.
+
+Select spacecraft and choose an outline color,
+width in screen pixels and independent fill and outline rates in Hz. Apply the
+style to override the recording or choose **Use script** to resume its updates.
+**Allow blinking** is a global preference. Playback pauses show steady colors.
+
+Basilisk's `scenarioSpriteObservation.py` demonstrates priority and observation
+age. The optional `SpriteStyle` message contains a complete appearance for a
+geometric sprite. A missing message keeps the last sample in the current run.
+The original sprite string remains available to older players.
+
 Starting a live simulation
 ---------------------------------
 When launched with `-directComm` or `-opNavMode` (also `-opNav` or `-noDisplay`), Vizard keeps
@@ -179,6 +197,7 @@ test or suite. No scene setup or running Basilisk process is needed.
 - `LiveSimulationStartupTests` checks delayed command-line startup, GUI timeouts and retries, broadcast settings, and file playback.
 - `LiveSceneCompatibilityTests` checks live scene reuse, rejected updates, console warnings and broadcast recovery.
 - `LiveSocketTests` checks idle waits, delivery after a timeout, reply retries and DirectComm shutdown.
+- `SpriteStyleTests` covers playback history, overrides, rendering and outline thickness.
 - `SubSocketTests` uses a local NetMQ publisher to check message delivery and verify that broadcast
   retries preserve custom topics and register each required topic once.
 - `BroadcastEventDialogTests` checks receive-only dialogs, late trainer settings, and repeated replies.

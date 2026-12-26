@@ -249,7 +249,7 @@ internal readonly struct GroundTrackFrame
     internal Vector3 BodyFixedPoint(VizMessage.Types.Spacecraft craft)
     {
         // Keep the inertial subtraction and rotation in double precision before mapping (x, y, z) to (y, z, -x).
-        var position = craft.Position;
+        var position = OrbitState.Position(craft);
         double x = position[0] - originX;
         double y = position[1] - originY;
         double z = position[2] - originZ;

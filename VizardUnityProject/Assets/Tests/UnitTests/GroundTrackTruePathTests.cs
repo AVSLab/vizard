@@ -135,6 +135,17 @@ public class GroundTrackTruePathTests : PlaybackTestFixture
     }
 
     [Test]
+    public void GroundTrackProjectsCenterOfMassRatherThanBodyOrigin()
+    {
+        var frame = Frame();
+        frame.Spacecraft[0].CenterOfMassB = new VizMessage.Types.Spacecraft.Types.CenterOfMassOffset
+            { X = -10, Y = 10 }; // [m]
+        MessageList.AddLiveMessage(frame);
+        StartTrack(0);
+        CheckPoint(line, 0, Radius * Vector3.right);
+    }
+
+    [Test]
     public void GroundTrackDrawsAtIndexZero()
     {
         MessageList.AddLiveMessage(Frame());

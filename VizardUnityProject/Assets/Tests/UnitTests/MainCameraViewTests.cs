@@ -792,6 +792,35 @@ public class MainCameraViewTests : PlaybackTestFixture
         CheckPose(Quaternion.AngleAxis(-90, Vector3.right) * adjusted, range);
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void MotionOfBodyOriginDoesNotRotateTheCameraHillFrame(bool trackCenter)
+    {
+        bool previous = VizardGUISettings.TrackCenterOfMass;
+        try
+        {
+            VizardGUISettings.TrackCenterOfMass = trackCenter;
+            double range = EnterPlanetView();
+            var orientation = Quaternion.Euler(-24, 37, 10); // [deg]
+            Aim(orientation);
+            view.ApplyMainCameraTargetChange(spacecraft, true);
+
+            // Keep C on the same polar orbit as B moves across the orbital plane.
+            var craft = MessageList.CurrentMessage.Spacecraft[0];
+            craft.Rotation.Add(new[] { 0d, 0d, 0d });
+            craft.CenterOfMassB = new VizMessage.Types.Spacecraft.Types.CenterOfMassOffset { Y = 1 }; // [m]
+            craft.CenterOfMassVelocity.Add(craft.Velocity);
+            craft.Position[1] = -1; // [m]
+            craft.Velocity[1] = 0.01; // [m/s]
+            view.FixedUpdate();
+            CheckPose(orientation, range);
+        }
+        finally
+        {
+            VizardGUISettings.TrackCenterOfMass = previous;
+        }
+    }
+
     [Test]
     public void SelectingAnotherSpacecraftUsesDefaultView()
     {

@@ -141,46 +141,82 @@ public static class MainCameraUtilities
         return new[] { position.x, position.y, position.z };
     }
 
-    internal static double3 ScaledObjectOffset(int bodyIndex, bool isSpacecraft)
+    internal static double3 ScaledObjectOffset(int bodyIndex, bool isSpacecraft) =>
+        ScaledViewOffset(ObjectPositionBSK(bodyIndex, isSpacecraft));
+
+    internal static double3 ScaledOrbitOffset(int bodyIndex, bool isSpacecraft) =>
+        ScaledViewOffset(OrbitState.Position(MessageList.CurrentMessage, bodyIndex, isSpacecraft));
+
+    private static double3 ScaledViewOffset(double3 position)
     {
         double scale = CelestialBodyStateUtilities.GetCurrentScale();
         if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal) scale = 1 / scale;
-        var offset = ObjectPositionBSK(bodyIndex, isSpacecraft) - CameraTargetPositionBSK();
-        return new double3(offset.y, offset.z, -offset.x) * scale;
+        return ViewRelativePosition(position) * scale;
     }
 
     /// <summary>
-    /// Get the current VizMessage position of the camera target object in meters, rotated into the Unity Frame
+    /// Get the current view origin in meters, rotated into the Unity Frame
     /// </summary>
     /// <returns>Position of camera target in meters rotated into the Unity Left-Handed Frame</returns>
     public static double[] GetCameraTargetAbsolutePositionUnityCS ()
     {
-        var position = CameraTargetPositionBSK();
+        var position = ViewOriginPositionBSK();
         return new[] { position.y, position.z, -position.x };
     }
 
     /// <summary>
-    /// Get the current VizMessage position of the camera target object in meters in the BSK Frame
+    /// Get the current view origin in meters in the BSK Frame
     /// </summary>
     /// <returns>Position of the camera target in meters in the BSK Right-Handed Frame</returns>
     public static double[] GetCameraTargetAbsolutePositionBSK()
     {
-        var position = CameraTargetPositionBSK();
+        var position = ViewOriginPositionBSK();
         return new[] { position.x, position.y, position.z };
     }
 
+    // A local spacecraft view is centered on the selected point, even while the
+    // body transform is displaced or still belongs to the preceding frame.
+    internal static Vector3 ViewCenter => CelestialBodyStateUtilities.ViewIsSpacecraftLocal
+        ? Vector3.zero : CameraTarget.transform.position;
+
+    internal static bool TryGetCenterOfMass(out Vector3 offset)
+    {
+        bool available = TryTrackingOffset(out var delta);
+        offset = (float3)OrbitVectorMath.TransformFromBSKCStoUnity(delta);
+        return available;
+    }
+
+    private static bool TryTrackingOffset(out double3 offset)
+    {
+        offset = default;
+        if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal || !CameraTargetIsSpacecraftOrEffector ||
+            !CameraTarget || DataManager.InNoDisplayMode || DataManager.UseVR) return false;
+
+        var vehicles = MessageList.CurrentMessage?.Spacecraft;
+        return vehicles != null && (uint)CameraTargetIndex < vehicles.Count &&
+               OrbitState.TryOffset(vehicles[CameraTargetIndex], out offset);
+    }
+
+    private static double3 TrackingOffset => VizardGUISettings.TrackCenterOfMass &&
+        TryTrackingOffset(out var c) ? c : double3.zero;
+
+    internal static double3 ViewRelativePosition(double3 position)
+    {
+        // Subtract inertial coordinates first, retaining small displacements even at 1 AU.
+        return OrbitVectorMath.TransformFromBSKCStoUnity(position - CameraTargetPositionBSK() - TrackingOffset);
+    }
+
+    internal static double3 ViewOriginPositionBSK() => CameraTargetPositionBSK() + TrackingOffset;
+
+    // Physical quantities such as planetshine remain referenced to B.
     internal static double3 CameraTargetPositionBSK()
     {
         if (!CameraTargetIsSpacecraftOrEffector && CameraTarget.CompareTag("OriginTarget")) return double3.zero;
         return ObjectPositionBSK(CameraTargetIndex, CameraTargetIsSpacecraftOrEffector);
     }
 
-    internal static double3 ObjectPositionBSK(int index, bool spacecraft)
-    {
-        var message = MessageList.CurrentMessage;
-        var position = spacecraft ? message.Spacecraft[index].Position : message.CelestialBodies[index].Position;
-        return new double3(position[0], position[1], position[2]);
-    }
+    internal static double3 ObjectPositionBSK(int index, bool spacecraft) =>
+        OrbitState.BodyOrigin(MessageList.CurrentMessage, index, spacecraft);
 
 /// <summary>
 /// Set the CelestialBodyStateUtilities view variables for planet local view scale

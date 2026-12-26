@@ -336,22 +336,18 @@ public class OsculatingOrbitLine : MonoBehaviour
 	private static void RelativeState(int index, bool spacecraft, int parentIndex,
 		out double3 position, out double3 velocity)
 	{
-		// Subtract in Basilisk axes before converting metres to kilometres.
-		var message = MessageList.CurrentMessage;
-		var v = spacecraft ? message.Spacecraft[index].Velocity : message.CelestialBodies[index].Velocity;
-		var parentV = message.CelestialBodies[parentIndex].Velocity;
-		position = (MainCameraUtilities.ObjectPositionBSK(index, spacecraft)
-			- MainCameraUtilities.ObjectPositionBSK(parentIndex, false)) / 1000.0;
-		velocity = new double3(v[0] - parentV[0], v[1] - parentV[1], v[2] - parentV[2]) / 1000.0;
+		var state = OrbitState.RelativeToParent(MessageList.CurrentMessage, index, parentIndex, spacecraft);
+		position = state.position / 1000.0; // [km]
+		velocity = state.velocity / 1000.0; // [km/s]
 	}
 
 	private double3 OrbitOrigin()
 	{
 		int index = plotRelativeOrbitLine ? VizardGUISettings.ChiefSpacecraftIndex : parentBodyIndex;
 		if (CelestialBodyStateUtilities.ViewIsLocal)
-			return MainCameraUtilities.ScaledObjectOffset(index, plotRelativeOrbitLine);
+			return MainCameraUtilities.ScaledOrbitOffset(index, plotRelativeOrbitLine);
 
-		var p = MainCameraUtilities.ObjectPositionBSK(index, plotRelativeOrbitLine);
+		var p = OrbitState.Position(MessageList.CurrentMessage, index, plotRelativeOrbitLine);
 		return new double3(p.y, p.z, -p.x) * (1.0 / currentScale);
 	}
 

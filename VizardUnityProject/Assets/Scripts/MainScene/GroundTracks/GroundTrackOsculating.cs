@@ -158,7 +158,7 @@ public class GroundTrackOsculating : MonoBehaviour
 		    ClearTrack();
 		    if (pastOrbitDegreeRange <= 0 && futureOrbitDegreeRange >= 0)
 		    {
-			    var offset = MainCameraUtilities.ObjectPositionBSK(spacecraftIndex, true) -
+			    var offset = OrbitState.Position(MessageList.CurrentMessage.Spacecraft[spacecraftIndex]) -
 			                 MainCameraUtilities.ObjectPositionBSK(parentBodyIndex, false);
 			    var direction = math.normalizesafe(OrbitVectorMath.TransformFromBSKCStoUnity(offset));
 			    markerSphere.transform.localPosition = bodyOffsetFactor * (Vector3)(float3)direction;

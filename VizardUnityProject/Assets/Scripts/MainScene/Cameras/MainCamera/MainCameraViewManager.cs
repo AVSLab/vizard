@@ -17,7 +17,6 @@
 
  */
 
-using System.Linq;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -70,8 +69,11 @@ public class MainCameraViewManager : MonoBehaviour
         cameraRigTransform = mainCameraMovementController.cameraRigTransform;
     }
 
+    private CenterOfMassMarker massMarker;
+
     private void LateUpdate()
     {
+        CenterOfMassMarker.Refresh(ref massMarker);
         UpdateSpacecraftReflection(QualitySettings.realtimeReflectionProbes
             ? PersistentUserSettings.ReflectionQuality : SpacecraftReflectionQuality.Off);
     }
@@ -162,10 +164,7 @@ public class MainCameraViewManager : MonoBehaviour
         else //Update camera rig position and repoint camera at camera target
         {
             UpdateInertialUnityOffset();
-            // Spacecraft updates can run after the camera. The selected vehicle will be at zero
-            // once the local scene has been recentered, even if its transform is still stale.
-            Vector3 center = SpacecraftStateUtilities.SpacecraftMsgOnly
-                ? Vector3.zero : MainCameraUtilities.CameraTarget.transform.position;
+            Vector3 center = MainCameraUtilities.ViewCenter;
             cameraRigTransform.position = center - offsetUnity;
             GetUp();
             cameraRigTransform.LookAt(center, cameraUp);
@@ -173,7 +172,7 @@ public class MainCameraViewManager : MonoBehaviour
             {
                 // Transform the inertial origin into the target's frame, including projected zoom.
                 double scale = offsetUnity.magnitude / MainCameraUtilities.TrueCameraDistanceToTargetMeters;
-                var position = MainCameraUtilities.CameraTargetPositionBSK() * scale;
+                var position = MainCameraUtilities.ViewOriginPositionBSK() * scale;
                 inertialOrigin.position = new Vector3((float)-position.y, (float)-position.z, (float)position.x);
             }
         }
@@ -564,7 +563,7 @@ public class MainCameraViewManager : MonoBehaviour
         }
 
         MainCameraUtilities.TrueCameraDistanceToTargetMeters =
-            currentScale * (newTarget.transform.position - cameraRigTransform.position).magnitude;
+            currentScale * (MainCameraUtilities.ViewCenter - cameraRigTransform.position).magnitude;
     }
 
     /// <summary>
@@ -585,7 +584,7 @@ public class MainCameraViewManager : MonoBehaviour
         {
             // Keep the user's pan and roll and store the new range in the current Hill frame.
             float range = (float)OrbitVectorMath.Magnitude(defaultOffset); // [Unity units]
-            cameraRigTransform.position = MainCameraUtilities.CameraTarget.transform.position -
+            cameraRigTransform.position = MainCameraUtilities.ViewCenter -
                                           range * cameraRigTransform.forward;
             SetOffset();
         }
@@ -593,7 +592,7 @@ public class MainCameraViewManager : MonoBehaviour
         {
             SetOffsetInHillFrameBSK(defaultOffset);
             UpdateInertialUnityOffset();
-            cameraRigTransform.position = MainCameraUtilities.CameraTarget.transform.position - offsetUnity;
+            cameraRigTransform.position = MainCameraUtilities.ViewCenter - offsetUnity;
             cameraRigTransform.up = Vector3.up;
         }
         SetUp();
@@ -604,29 +603,12 @@ public class MainCameraViewManager : MonoBehaviour
     /// </summary>
     private void CalculateTargetHillFrame() 
     {
-        //Current position and velocity of the camera target in BSK coordinate frame
-        double[] camTgtBodyPositionBSK = MessageList.CurrentMessage.Spacecraft[MainCameraUtilities.CameraTargetIndex]
-            .Position.ToArray();
-        double[] camTgtBodyVelocityBSK = MessageList.CurrentMessage.Spacecraft[MainCameraUtilities.CameraTargetIndex]
-            .Velocity.ToArray();
-
-        //Update the MainCameraUtilities.cameraTargetParentBodyIndex to what the spacecraft
-        //has calculated as its primary body for this update cycle
+        // Keep the Hill orientation independent of the choice of camera tracking point.
         MainCameraUtilities.CameraTargetParentBodyIndex = MainCameraUtilities.CameraTarget
             .GetComponent<SpacecraftController>().spacecraftParentBodyIndex;
-
-        //Current position and velocity of the camera target's parent body in BSK coordinate frame
-        double[] camTgtParentPositionBSK = MessageList.CurrentMessage
-            .CelestialBodies[MainCameraUtilities.CameraTargetParentBodyIndex].Position.ToArray();
-        double[] camTgtParentVelocityBSK = MessageList.CurrentMessage
-            .CelestialBodies[MainCameraUtilities.CameraTargetParentBodyIndex].Velocity.ToArray();
-
-        //Calculate their relative position and velocity
-        double[] rvec = OrbitVectorMath.Subtract(camTgtBodyPositionBSK, camTgtParentPositionBSK);
-        double[] vvec = OrbitVectorMath.Subtract(camTgtBodyVelocityBSK, camTgtParentVelocityBSK);
-
-        //Calculate current hill frame for camera target spacecraft
-        HillFrame = OrbitVectorMath.CalculateHillFrame(rvec, vvec);
+        var (position, velocity) = OrbitState.RelativeToParent(MessageList.CurrentMessage,
+            MainCameraUtilities.CameraTargetIndex, MainCameraUtilities.CameraTargetParentBodyIndex);
+        HillFrame = OrbitVectorMath.RowMajorValues(OrbitVectorMath.RelativeFrame(position, velocity, hill: true));
     }
 
     /// <summary>

@@ -154,7 +154,7 @@ public class TruePathOrbitLine : MonoBehaviour
     }
 
     private static double[,] ReadPositions(bool spacecraft, int index, int firstMessage, int count,
-        double[,] previous, int firstRow, TruePathLinePlotter appendColors = null)
+        double[,] previous, int firstRow, TruePathLinePlotter appendColors = null, bool bodyFixed = false)
     {
         var positions = OrbitHistory.Resize(previous, count, 3, firstRow);
         if (index == -1) return positions;
@@ -164,7 +164,9 @@ public class TruePathOrbitLine : MonoBehaviour
             var message = MessageList.GetMessageAtIndex(firstMessage + i);
             // Record new color boundaries on the same pass as the live spacecraft positions.
             appendColors?.RecordLineColor(firstMessage + i, message.Spacecraft[index]);
-            var position = spacecraft ? message.Spacecraft[index].Position : message.CelestialBodies[index].Position;
+            var position = bodyFixed
+                ? OrbitState.BodyOrigin(message, index, spacecraft)
+                : OrbitState.Position(message, index, spacecraft);
             for (int j = 0; j < 3; j++) positions[i, j] = position[j];
         }
         return positions;
@@ -235,7 +237,7 @@ public class TruePathOrbitLine : MonoBehaviour
         int count = historyCount;
         bool spacecraft = VizardGUISettings.FixedBodyIsSpacecraft;
         scRelativeToFixedBodyPositionsFixedBSK = ReadPositions(spacecraft, indexOfRelativeBody, firstMessage,
-            count, scRelativeToFixedBodyPositionsFixedBSK, firstRow);
+            count, scRelativeToFixedBodyPositionsFixedBSK, firstRow, bodyFixed: true);
         fixedFrameDCMs = OrbitHistory.Resize(fixedFrameDCMs, count, 9, firstRow);
         System.Span<double> rotation = stackalloc double[9];
         for (int i = firstRow; i < count; i++)
@@ -354,7 +356,7 @@ public class TruePathOrbitLine : MonoBehaviour
                     return true;
                 }
                 projection.kind = ProjectionKind.LocalInertial;
-                projection.offset = MainCameraUtilities.CameraTargetPositionBSK();
+                projection.offset = MainCameraUtilities.ViewOriginPositionBSK();
                 break;
             case 2 when lastFrameSpacecraftRelMode == 3:
             case 3:
@@ -366,10 +368,10 @@ public class TruePathOrbitLine : MonoBehaviour
                 // Fixed frames use the live reference body. Rotating frames use the plotted origin history.
                 bool fixedFrame = lastFrameTruePathLineMode == 5;
                 var frameOrigin = fixedFrame
-                    ? MainCameraUtilities.ObjectPositionBSK(indexOfRelativeBody, VizardGUISettings.FixedBodyIsSpacecraft)
+                    ? OrbitState.BodyOrigin(MessageList.CurrentMessage, indexOfRelativeBody, VizardGUISettings.FixedBodyIsSpacecraft)
                     : new double3(rotatingFramePositions[row, 0], rotatingFramePositions[row, 1], rotatingFramePositions[row, 2]);
                 var target = CelestialBodyStateUtilities.ViewIsLocal
-                    ? MainCameraUtilities.CameraTargetPositionBSK()
+                    ? MainCameraUtilities.ViewOriginPositionBSK()
                     : double3.zero;
                 projection.kind = ProjectionKind.Rotated;
                 projection.offset = frameOrigin - target;
@@ -395,22 +397,24 @@ public class TruePathOrbitLine : MonoBehaviour
         if (CelestialBodyStateUtilities.ViewIsLocal && !CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
         {
             projection.kind = ProjectionKind.LocalRelative;
-            projection.origin = MainCameraUtilities.ScaledObjectOffset(index, spacecraft);
+            projection.origin = MainCameraUtilities.ScaledOrbitOffset(index, spacecraft);
             return;
         }
 
         if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
         {
             projection.anchorRow = row;
-            projection.anchor = SpacecraftObject.transform.position;
-            int parentIndex = SpacecraftObject.GetComponent<SpacecraftController>().spacecraftParentBodyIndex;
+            // The depth correction must pin the current sample to C even when the camera follows B.
+            var vehicle = SpacecraftObject.GetComponent<SpacecraftController>();
+            projection.anchor = ProjectedCenter(SpacecraftObject, SpacecraftIndex, vehicle.GetDesiredSpacecraftScale());
+            int parentIndex = vehicle.spacecraftParentBodyIndex;
             var parent = CelestialBodyStateUtilities.GetCelestialBodyObject(parentIndex);
             if (OrbitLineProjection.ParentProjectionRatio(parentIndex, parent) > 1)
             {
                 // A nearby chief and a distant arc can lie on opposite sides of the wall.
                 // Reconstruct the line from the physical reference before projecting it once.
                 projection.kind = ProjectionKind.LocalRelative;
-                var origin = MainCameraUtilities.ScaledObjectOffset(index, spacecraft);
+                var origin = MainCameraUtilities.ScaledOrbitOffset(index, spacecraft);
                 projection.origin = OrbitLineProjection.ProjectOrigin(parentIndex, origin, ref projection.scale);
                 projection.depth = OrbitLineProjection.GetDepthProjection(parentIndex);
                 return;
@@ -420,7 +424,6 @@ public class TruePathOrbitLine : MonoBehaviour
         var body = spacecraft
             ? SpacecraftStateUtilities.GetSpacecraftObject(index)
             : CelestialBodyStateUtilities.GetCelestialBodyObject(index);
-        projection.center = body.transform.position;
         projection.kind = ProjectionKind.SolarRelative;
         if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
         {
@@ -430,6 +433,15 @@ public class TruePathOrbitLine : MonoBehaviour
             projection.kind = ProjectionKind.SpacecraftRelative;
             projection.scale = (float)ratio * (float)projection.scale;
         }
+        projection.center = spacecraft ? ProjectedCenter(body, index, projection.scale) : body.transform.position;
+    }
+
+    private static Vector3 ProjectedCenter(GameObject body, int index, double scale)
+    {
+        var center = body.transform.position;
+        if (OrbitState.TryOffset(MessageList.CurrentMessage.Spacecraft[index], out var delta))
+            center += (Vector3)(float3)(OrbitVectorMath.TransformFromBSKCStoUnity(delta) * scale);
+        return center;
     }
 
     private void ProjectPoints(in Projection projection, Vector3[] points, int firstRow, int count)

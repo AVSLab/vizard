@@ -324,8 +324,7 @@ public class SpacecraftController : MonoBehaviour {
 
         // Subtract the target in double precision before converting to Unity coordinates.
         bool isTarget = MainCameraUtilities.CameraTarget == gameObject;
-        var offset = isTarget ? double3.zero :
-            OrbitVectorMath.TransformFromBSKCStoUnity(position - MainCameraUtilities.CameraTargetPositionBSK());
+        var offset = MainCameraUtilities.ViewRelativePosition(position);
         if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
         {
             beyondSpriteThreshold = !isTarget;
@@ -333,14 +332,16 @@ public class SpacecraftController : MonoBehaviour {
         }
 
         double scale = CelestialBodyStateUtilities.SpacecraftLocalViewScale;
-        var fromCamera = offset - MainCameraUtilities.CameraPositionMeters(); // [m]
-        double distance = math.length(fromCamera); // [m]
+        var eyeMeters = MainCameraUtilities.CameraPositionMeters();
+        var fromCamera = offset - eyeMeters; // [m]
+        // The target and its effectors share the projection scale at the tracked point.
+        double distance = math.length(isTarget ? eyeMeters : fromCamera); // [m]
         beyondSpriteThreshold = distance > 1000f * scale;
         if (isTarget)
         {
             double displayedDistance = MainCameraUtilities.MainCamera.transform.position.magnitude / scale; // [m]
             ratioProjectionToTrueDistanceFromCam = distance > 0 ? displayedDistance / distance : 1;
-            return double3.zero;
+            return offset * (scale * ratioProjectionToTrueDistanceFromCam);
         }
 
         double wall = MainCameraUtilities.DistanceToProjectionWallUnityUnits / scale; // [m]
@@ -760,13 +761,8 @@ public class SpacecraftController : MonoBehaviour {
 
     private void UpdateFrameAxes(bool hill)
     {
-        var message = MessageList.CurrentMessage;
-        var craft = message.Spacecraft[spacecraftIndex];
-        var parent = message.CelestialBodies[spacecraftParentBodyIndex];
-        var position = MainCameraUtilities.ObjectPositionBSK(spacecraftIndex, true) -
-                       MainCameraUtilities.ObjectPositionBSK(spacecraftParentBodyIndex, false);
-        var velocity = new double3(craft.Velocity[0] - parent.Velocity[0],
-            craft.Velocity[1] - parent.Velocity[1], craft.Velocity[2] - parent.Velocity[2]);
+        var (position, velocity) = OrbitState.RelativeToParent(MessageList.CurrentMessage,
+            spacecraftIndex, spacecraftParentBodyIndex);
 
         // RelativeFrame stores the frame axes as rows in Basilisk inertial coordinates.
         var axes = math.transpose(OrbitVectorMath.RelativeFrame(position, velocity, hill));

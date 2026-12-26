@@ -169,6 +169,166 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         Cameras.MainCamera.transform.position = Vector3.back * (Mathf.Min(range, Wall) * Scale);
     }
 
+    [TestCase(1f, 14f)]
+    [TestCase(1.5f, 21f)]
+    [TestCase(2f, 28f)]
+    public void CenterMarkerUsesDisplayPoints(float displayScale, float diameterPixels)
+    {
+        Assert.AreEqual(diameterPixels, 16f * CenterOfMassMarker.PixelsPerUnit(displayScale));
+    }
+
+    [Test]
+    public void MarkerScaleSurvivesFocusLossAndChangesOnAnotherDisplay()
+    {
+        float scale = SpriteSizing.ResolveDisplayScale(2f, 0f);
+        scale = SpriteSizing.ResolveDisplayScale(0f, scale); // No active window.
+        Assert.AreEqual(28f, 16f * CenterOfMassMarker.PixelsPerUnit(scale));
+        scale = SpriteSizing.ResolveDisplayScale(1f, scale);
+        Assert.AreEqual(14f, 16f * CenterOfMassMarker.PixelsPerUnit(scale));
+        Assert.AreEqual(1f, SpriteSizing.ResolveDisplayScale(0f, 0f));
+    }
+
+    [TestCase(20f)]
+    [TestCase(2000f)]
+    public void TrackingCenterPreservesProjectionAndArticulation(float range)
+    {
+        AimCamera(range);
+        Cameras.CameraTarget = deputy.gameObject;
+        Cameras.CameraTargetIndex = 1;
+        Cameras.CameraTargetName = deputy.name;
+        var sample = MessageList.CurrentMessage.Spacecraft[1];
+        sample.CenterOfMassB = new VizMessage.Types.Spacecraft.Types.CenterOfMassOffset
+            { X = 0.3, Y = -0.5, Z = 1.25 }; // [m]
+        var cameraPosition = Cameras.MainCamera.transform.position;
+        deputy.UpdateSpacecraft();
+        updatePanel();
+        var arm = panel.transform.position - deputy.transform.position;
+        var rotation = deputy.transform.rotation;
+        float scale = deputy.GetDesiredSpacecraftScale();
+        Assert.AreEqual(Vector3.zero, deputy.transform.position);
+        Assert.IsTrue(Cameras.TryGetCenterOfMass(out var c));
+        Assert.Less(Vector3.Distance(rotation * new Vector3(-0.5f, 1.25f, -0.3f), c), 1e-6f); // [m]
+
+        Settings.TrackCenterOfMass = true;
+        deputy.UpdateSpacecraft();
+        updatePanel();
+        Assert.Less((deputy.transform.position + scale * c).magnitude, 1e-5f);
+        Assert.Less((panel.transform.position - deputy.transform.position - arm).magnitude, 1e-5f);
+        Assert.AreEqual(rotation, deputy.transform.rotation);
+        Assert.AreEqual(scale, deputy.GetDesiredSpacecraftScale());
+        Assert.AreEqual(cameraPosition, Cameras.MainCamera.transform.position);
+        Assert.AreEqual(range, Cameras.TrueCameraDistanceToTargetMeters);
+        Assert.AreEqual(TargetX + 0.125, Cameras.CameraTargetPositionBSK().x);
+        Assert.AreEqual(Vector3.zero, Cameras.ViewCenter);
+        Assert.AreEqual(TargetX + 0.125 - c.z, Cameras.ViewOriginPositionBSK().x, 1e-5); // [m]
+    }
+
+    [Test]
+    public void CenterFollowsLiveFramesAndSeeksWithoutReusingMissingOffsets()
+    {
+        Settings.TrackCenterOfMass = true;
+        var frame = MessageList.CurrentMessage;
+        target.UpdateSpacecraft();
+        Assert.IsFalse(Cameras.TryGetCenterOfMass(out _));
+        Assert.AreEqual(Vector3.zero, target.transform.position);
+        frame.Spacecraft[0].CenterOfMassB = new VizMessage.Types.Spacecraft.Types.CenterOfMassOffset();
+        Assert.IsTrue(Cameras.TryGetCenterOfMass(out var zero));
+        Assert.AreEqual(Vector3.zero, zero);
+        var next = frame.Clone();
+        next.CurrentTime.FrameNumber = 2;
+        next.Spacecraft[0].CenterOfMassB.Z = 1.25; // [m]
+        MessageList.AddLiveMessage(next);
+        MessageList.SetNextIndex(1);
+        target.UpdateSpacecraft();
+        deputy.UpdateSpacecraft();
+        Assert.AreEqual(Vector3.down * 1.25f * Scale, target.transform.position);
+        Assert.AreEqual(new Vector3(2, -4.25f, -0.125f) * Scale, deputy.transform.position);
+        Assert.AreEqual(1.25, Cameras.GetCameraTargetAbsolutePositionBSK()[2]);
+        Assert.AreEqual(0, Cameras.CameraTargetPositionBSK().z);
+
+        MessageList.SetNextIndex(0);
+        target.UpdateSpacecraft();
+        Assert.AreEqual(Vector3.zero, target.transform.position);
+        MessageList.SetNextIndex(1);
+        target.UpdateSpacecraft();
+        Assert.AreEqual(Vector3.down * 1.25f * Scale, target.transform.position);
+        MessageList.CurrentMessage.Spacecraft[0].CenterOfMassB = null;
+        target.UpdateSpacecraft();
+        Assert.IsFalse(Cameras.TryGetCenterOfMass(out _));
+        Assert.AreEqual(Vector3.zero, target.transform.position);
+        Assert.IsTrue(Settings.TrackCenterOfMass);
+    }
+
+    [Test]
+    public void CenterIsRestrictedToTheFocusedSpacecraftInLocalView()
+    {
+        Settings.TrackCenterOfMass = true;
+        var sample = MessageList.CurrentMessage.Spacecraft[0];
+        sample.CenterOfMassB = new VizMessage.Types.Spacecraft.Types.CenterOfMassOffset { Z = 2 }; // [m]
+        Assert.IsTrue(Cameras.TryGetCenterOfMass(out _));
+        Bodies.ViewIsSpacecraftLocal = false;
+        Assert.IsFalse(Cameras.TryGetCenterOfMass(out _));
+        Assert.AreEqual(Cameras.CameraTargetPositionBSK(), Cameras.ViewOriginPositionBSK());
+        Bodies.ViewIsLocal = false;
+        Assert.IsFalse(Cameras.TryGetCenterOfMass(out _));
+        Bodies.ViewIsLocal = Bodies.ViewIsSpacecraftLocal = true;
+        Cameras.CameraTargetIsSpacecraftOrEffector = false;
+        Assert.IsFalse(Cameras.TryGetCenterOfMass(out _));
+        Cameras.CameraTargetIsSpacecraftOrEffector = true;
+        Cameras.CameraTargetIndex = 2;
+        MessageList.CurrentMessage.Spacecraft[2].CenterOfMassB = sample.CenterOfMassB;
+        Assert.IsFalse(Cameras.TryGetCenterOfMass(out _));
+        Cameras.CameraTargetIndex = 0;
+        sample.CenterOfMassB.Z = double.NaN;
+        Assert.IsFalse(Cameras.TryGetCenterOfMass(out _));
+    }
+
+    [Test]
+    public void TrackingLaunchSettingsRespectUserOverridesAndDoNotLeakIntoPreferences()
+    {
+        var saved = PersistentUserSettings.currentSessionUserAppliedSettings;
+        var preferences = PersistentUserSettings.MarkerPreferences;
+        PersistentUserSettings.MarkerPreferences = (false, true);
+        try
+        {
+            PersistentUserSettings.currentSessionUserAppliedSettings = new VizMessage.Types.VizSettingsPb();
+            PersistentUserSettings.ApplyScenarioCameraSettings(null);
+            Assert.IsFalse(Settings.TrackCenterOfMass || Settings.ShowCenterOfMass);
+            PersistentUserSettings.SelectTrackingPoint(true);
+            PersistentUserSettings.SetCenterOfMassVisible(true);
+            PersistentUserSettings.ApplyScenarioCameraSettings(new VizMessage.Types.VizSettingsPb
+                { MainCameraTrackingPoint = "B", ShowCenterOfMass = -1 });
+            Assert.IsFalse(Settings.TrackCenterOfMass || Settings.ShowCenterOfMass);
+            PersistentUserSettings.ApplyScenarioCameraSettings(null);
+            Assert.IsTrue(Settings.TrackCenterOfMass && Settings.ShowCenterOfMass);
+            PersistentUserSettings.ApplyScenarioCameraSettings(new VizMessage.Types.VizSettingsPb
+                { MainCameraTrackingPoint = "C", ShowCenterOfMass = 1 });
+            PersistentUserSettings.SelectTrackingPoint(false);
+            Assert.IsFalse(Settings.TrackCenterOfMass);
+            Assert.IsFalse(Settings.ShowCenterOfMass, "B starts without the marker");
+            PersistentUserSettings.SelectTrackingPoint(true);
+            Assert.IsTrue(Settings.ShowCenterOfMass);
+            PersistentUserSettings.SetCenterOfMassVisible(false);
+            PersistentUserSettings.SelectTrackingPoint(false);
+            PersistentUserSettings.SetCenterOfMassVisible(true);
+            PersistentUserSettings.SelectTrackingPoint(true);
+            Assert.IsFalse(Settings.ShowCenterOfMass, "Turning off the marker at C survives a round trip to B");
+            PersistentUserSettings.ApplyScenarioCameraSettings(new VizMessage.Types.VizSettingsPb
+                { MainCameraTrackingPoint = "B", ShowCenterOfMass = -1 });
+            Assert.IsFalse(Settings.ShowCenterOfMass);
+            PersistentUserSettings.SelectTrackingPoint(true);
+            Assert.IsFalse(Settings.ShowCenterOfMass);
+            PersistentUserSettings.ApplyScenarioCameraSettings(null);
+            PersistentUserSettings.SelectTrackingPoint(false);
+            Assert.IsTrue(Settings.ShowCenterOfMass, "Scripted hiding at B leaves the B preference intact");
+        }
+        finally
+        {
+            PersistentUserSettings.currentSessionUserAppliedSettings = saved;
+            PersistentUserSettings.MarkerPreferences = preferences;
+        }
+    }
+
     [Test]
     public void LocalPosePreservesSubMeterOffsetsAndAttitudeHandedness()
     {
@@ -252,6 +412,22 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         Assert.Less(Vector3.Distance(new Vector3(-0.6f, 0, -0.8f), display.axis1.normalized), 1e-6f);
         Assert.Less(Vector3.Distance(new Vector3(0.8f, 0, -0.6f), display.axis2.normalized), 1e-6f);
         Assert.AreEqual(Vector3.up, display.axis3.normalized);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void OrbitalAxesUseCenterMotionRegardlessOfTrackingPoint(bool trackCenter)
+    {
+        Settings.TrackCenterOfMass = trackCenter;
+        Settings.ShowHillFrame = Settings.ShowVelocityFrame = true;
+        var craft = MessageList.CurrentMessage.Spacecraft[0];
+        craft.CenterOfMassB = new VizMessage.Types.Spacecraft.Types.CenterOfMassOffset { X = 1 }; // [m]
+        // Relative to the moving parent, C travels along +Z while B moves in the XY plane.
+        craft.CenterOfMassVelocity.Add(new[] { 1d, 2d, 7d }); // [m/s]
+        target.UpdateSpacecraft();
+        Assert.Less(Vector3.Distance(Vector3.up, target.hillFrameAxes[1]), 1e-6f);
+        var display = target.velocityFrameCoordinateAxes.GetComponent<DrawAxes>();
+        Assert.Less(Vector3.Distance(Vector3.up, display.axis2.normalized), 1e-6f);
     }
 
     [Test]

@@ -190,6 +190,47 @@ public class OsculatingOrbitLineTests : PlaybackTestFixture
     }
 
     [Test]
+    public void OsculatingOrbitUsesCenterStateRegardlessOfCameraPoint()
+    {
+        var saved = Settings.TrackCenterOfMass;
+        try
+        {
+            AddFrame(eccentricity: 0.1);
+            var craft = MessageList.CurrentMessage.Spacecraft[0];
+            craft.Rotation.Add(new[] { 0d, 0d, 1d }); // Half turn about body Z.
+            craft.CenterOfMassB = new VizMessage.Types.Spacecraft.Types.CenterOfMassOffset { X = 2 }; // [m]
+            craft.Position[0] += 2; // [m] B lies two meters beyond the periapsis at C.
+            craft.CenterOfMassVelocity.Add(craft.Velocity);
+            craft.Velocity[1] += 3; // [m/s] Deliberately different from C.
+            LookAlongOrbit(1);
+            Settings.TrackCenterOfMass = false;
+            Draw(View.Spacecraft);
+            Assert.AreEqual(0.1, orbit.GetOrbitalElements()[1], 1e-10);
+            Assert.That(Vector3.Distance(future.GetPosition(0), 2 * Vector3.forward), Is.LessThan(0.001f));
+            int revision = orbit.ElementRevision;
+            Settings.TrackCenterOfMass = true;
+            Draw(View.Spacecraft);
+            Assert.AreEqual(revision, orbit.ElementRevision);
+            Assert.Less(future.GetPosition(0).magnitude, 0.001f);
+            Draw(View.Planet);
+            Assert.AreEqual(0.1, orbit.GetOrbitalElements()[1], 1e-10);
+
+            // Unchanged B and attitude, new CM velocity at the same index.
+            craft.CenterOfMassVelocity[1] += 1; // [m/s]
+            Draw(View.Planet);
+            Assert.Greater(orbit.ElementRevision, revision);
+            Assert.Greater(orbit.GetOrbitalElements()[1], 0.1);
+            craft.CenterOfMassB = null;
+            Assert.AreEqual(craft.Position[0], OrbitState.Position(craft).x);
+            Assert.AreEqual(craft.Velocity[1], OrbitState.State(craft).velocity.y);
+        }
+        finally
+        {
+            Settings.TrackCenterOfMass = saved;
+        }
+    }
+
+    [Test]
     public void DisabledPlottersSuspendAndResumeOsculatingOrbits()
     {
         AddFrame();

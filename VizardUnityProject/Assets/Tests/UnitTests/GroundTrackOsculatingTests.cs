@@ -956,6 +956,28 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         Assert.That(OrbitalMotion.DCM2PRV(matrix), Is.EqualTo(expected).Within(1e-12));
     }
 
+    [TestCase(0d)]
+    [TestCase(7500d)]
+    public void GroundMarkerUsesCenterForRadialAndOrbitalFlight(double transverseSpeed)
+    {
+        AddFrame();
+        AddFrame(Spin * SampleInterval);
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        var craft = MessageList.CurrentMessage.Spacecraft[0];
+        craft.Position[0] = 7000000; // [m]
+        craft.Position[1] = -1; // [m]
+        craft.Rotation.Add(new[] { 0d, 0d, 0d });
+        craft.CenterOfMassB = new VizMessage.Types.Spacecraft.Types.CenterOfMassOffset { Y = 1 }; // [m]
+        craft.Velocity[0] = 1; // [m/s]
+        craft.Velocity[1] = transverseSpeed; // [m/s]
+        Draw();
+        Assert.AreEqual(transverseSpeed != 0, orbit.HasOrbit);
+        var marker = track.markerSphere.transform.localPosition;
+        Assert.AreEqual(-SurfaceRadius, marker.z, 1e-6f);
+        // Convert the angular error to transverse displacement at the spacecraft.
+        Assert.AreEqual(0, marker.x * craft.Position[0] / SurfaceRadius, 0.01); // [m]
+    }
+
     [TestCase(-1.0)]
     [TestCase(0.0)]
     [TestCase(1.0)]

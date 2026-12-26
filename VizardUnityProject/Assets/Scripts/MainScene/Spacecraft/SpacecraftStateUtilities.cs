@@ -174,13 +174,13 @@ public static class SpacecraftStateUtilities{
         for (int i = firstRow; i < count; i++)
         {
             var message = MessageList.GetMessageAtIndex(firstMessage + i);
-            var spacecraft = message.Spacecraft[chief];
+            var (position, velocity) = OrbitState.State(message.Spacecraft[chief]);
             var body = parent == -1 ? null : message.CelestialBodies[parent];
             for (int j = 0; j < 3; j++)
             {
-                positions[i, j] = spacecraft.Position[j];
+                positions[i, j] = position[j];
                 relativePosition[j] = positions[i, j] - (body?.Position[j] ?? 0);
-                relativeVelocity[j] = spacecraft.Velocity[j] - (body?.Velocity[j] ?? 0);
+                relativeVelocity[j] = velocity[j] - (body?.Velocity[j] ?? 0);
             }
 
             OrbitHistory.StoreFrame(rotations, i, relativePosition, relativeVelocity, hill: mode != 2);

@@ -304,7 +304,7 @@ public class MainCameraMovementController : MonoBehaviour
         if (zoomMode != 0) //zooming 
         {
             Vector3 camVectorToTargetUnityUnits =
-                (MainCameraUtilities.CameraTarget.transform).position - cameraRigTransform.position;
+                MainCameraUtilities.ViewCenter - cameraRigTransform.position;
 
             //Check for camera position being within the current view's boundary, otherwise trigger transition to new view
             if (MainCameraViewMgr.CameraWithinCurrentViewBoundary(camVectorToTargetUnityUnits

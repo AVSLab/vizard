@@ -24,7 +24,7 @@ namespace VizProtobufferMessage {
     static VizMessageReflection() {
       byte[] descriptorData = global::System.Convert.FromBase64String(
           string.Concat(
-            "ChB2aXpNZXNzYWdlLnByb3RvEhV2aXpQcm90b2J1ZmZlck1lc3NhZ2Uiy0YK",
+            "ChB2aXpNZXNzYWdlLnByb3RvEhV2aXpQcm90b2J1ZmZlck1lc3NhZ2UitEgK",
             "ClZpek1lc3NhZ2USQAoLY3VycmVudFRpbWUYASABKAsyKy52aXpQcm90b2J1",
             "ZmZlck1lc3NhZ2UuVml6TWVzc2FnZS5UaW1lU3RhbXASSAoPY2VsZXN0aWFs",
             "Qm9kaWVzGAIgAygLMi8udml6UHJvdG9idWZmZXJNZXNzYWdlLlZpek1lc3Nh",
@@ -52,7 +52,7 @@ namespace VizProtobufferMessage {
             "ASgBEhMKC2ZpbGxCbGlua0h6GAQgASgBEhMKC2VkZ2VCbGlua0h6GAUgASgB",
             "EgwKBHNpemUYBiABKAUaVAoMTW9kZWxPdXRsaW5lEg0KBWNvbG9yGAEgASgM",
             "Eg0KBXdpZHRoGAIgASgBEg8KB2JsaW5rSHoYAyABKAESFQoNdXNlU3ByaXRl",
-            "RWRnZRgEIAEoCBrZCQoKU3BhY2VjcmFmdBIWCg5zcGFjZWNyYWZ0TmFtZRgB",
+            "RWRnZRgEIAEoCBqHCwoKU3BhY2VjcmFmdBIWCg5zcGFjZWNyYWZ0TmFtZRgB",
             "IAEoCRIQCghwb3NpdGlvbhgCIAMoARIQCgh2ZWxvY2l0eRgDIAMoARIQCghy",
             "b3RhdGlvbhgEIAMoARJHCg5yZWFjdGlvbldoZWVscxgFIAMoCzIvLnZpelBy",
             "b3RvYnVmZmVyTWVzc2FnZS5WaXpNZXNzYWdlLlJlYWN0aW9uV2hlZWwSPQoJ",
@@ -79,175 +79,180 @@ namespace VizProtobufferMessage {
             "Y2F0aW9uQ29tbUxpbmVzGBggASgFEkUKDWxvY2F0aW9uTGlua3MYGSADKAsy",
             "Li52aXpQcm90b2J1ZmZlck1lc3NhZ2UuVml6TWVzc2FnZS5Mb2NhdGlvbkxp",
             "bmsSFAoMZGlzcGxheUxhYmVsGBogASgJEhIKCnN0YXR1c1RleHQYGyABKAkS",
-            "EwoLc3RhdHVzQ29sb3IYHCABKAwSEQoJc2hvd0xhYmVsGB0gASgFGkEKDExv",
-            "Y2F0aW9uTGluaxITCgtzdGF0aW9uTmFtZRgBIAEoCRINCgVzdGF0ZRgCIAEo",
-            "BRINCgVjb2xvchgDIAEoDBqHAQoNUmVhY3Rpb25XaGVlbBIQCghwb3NpdGlv",
-            "bhgCIAMoARIWCg5zcGluQXhpc1ZlY3RvchgEIAMoARISCgp3aGVlbFNwZWVk",
-            "GAUgASgBEhMKC3doZWVsVG9ycXVlGAYgASgBEhAKCG1heFNwZWVkGAcgASgB",
-            "EhEKCW1heFRvcnF1ZRgIIAEoARqXAQoIVGhydXN0ZXISEAoIcG9zaXRpb24Y",
-            "AiADKAESFAoMdGhydXN0VmVjdG9yGAQgAygBEhUKDWN1cnJlbnRUaHJ1c3QY",
-            "BSABKAESEQoJbWF4VGhydXN0GAYgASgBEhMKC3RocnVzdGVyVGFnGAggASgJ",
-            "Eg0KBWNvbG9yGAkgAygFSgQIBxAIUg90aHJ1c3Rlckdyb3VwSUQamQEKD0Nv",
-            "YXJzZVN1blNlbnNvchIQCghwb3NpdGlvbhgCIAMoARITCgtmaWVsZE9mVmll",
-            "dxgDIAEoARIUCgxub3JtYWxWZWN0b3IYBCADKAESEwoLY3VycmVudE1zbXQY",
-            "BSABKAESDwoHbWF4TXNtdBgGIAEoARISCgpDU1NHcm91cElEGAcgASgFEg8K",
-            "B21pbk1zbXQYCCABKAEaxAEKDUdlbmVyaWNTZW5zb3ISEAoIcG9zaXRpb24Y",
-            "AiADKAESEwoLZmllbGRPZlZpZXcYAyADKAESFAoMbm9ybWFsVmVjdG9yGAQg",
-            "AygBEhAKCGlzSGlkZGVuGAUgASgIEhYKDmFjdGl2aXR5U3RhdHVzGAYgASgF",
-            "EgwKBHNpemUYByABKAESDQoFY29sb3IYCCADKAUSEgoFbGFiZWwYCSABKAlI",
-            "AIgBARIRCglzaG93TGFiZWwYCiABKAVCCAoGX2xhYmVsGn8KDkdlbmVyaWNT",
-            "dG9yYWdlEg0KBWxhYmVsGAIgASgJEhQKDGN1cnJlbnRWYWx1ZRgDIAEoARIQ",
-            "CghtYXhWYWx1ZRgEIAEoARINCgV1bml0cxgFIAEoCRINCgVjb2xvchgGIAMo",
-            "BRISCgp0aHJlc2hvbGRzGAcgAygFSgQICBAJGq8CCgVMaWdodBINCgVsYWJl",
-            "bBgBIAEoCRIQCghwb3NpdGlvbhgCIAMoARITCgtmaWVsZE9mVmlldxgDIAEo",
-            "ARIUCgxub3JtYWxWZWN0b3IYBCADKAESDwoHbGlnaHRPbhgFIAEoBRINCgVy",
-            "YW5nZRgGIAEoARIRCglpbnRlbnNpdHkYByABKAESFwoPc2hvd0xpZ2h0TWFy",
-            "a2VyGAggASgFEhYKDm1hcmtlckRpYW1ldGVyGAkgASgBEg0KBWNvbG9yGAog",
-            "AygFEhcKD2dhbW1hU2F0dXJhdGlvbhgLIAEoARIVCg1zaG93TGVuc0ZsYXJl",
-            "GAwgASgFEhsKE2xlbnNGbGFyZUJyaWdodG5lc3MYDSABKAESGgoSbGVuc0Zs",
-            "YXJlRmFkZVNwZWVkGA4gASgBGrYBCgtUcmFuc2NlaXZlchIQCghwb3NpdGlv",
-            "bhgCIAMoARITCgtmaWVsZE9mVmlldxgDIAEoARIUCgxub3JtYWxWZWN0b3IY",
-            "BCADKAESEAoIaXNIaWRkZW4YBSABKAgSFgoOdHJhbnNtaXRTdGF0dXMYBiAB",
-            "KAUSDQoFY29sb3IYCCADKAUSDQoFbGFiZWwYCSABKAkSFgoOYW5pbWF0aW9u",
-            "U3BlZWQYCiABKAVKBAgHEAhSBHNpemUapgMKDENhbWVyYUNvbmZpZxIQCghj",
-            "YW1lcmFJRBgBIAEoAxISCgpwYXJlbnROYW1lGAIgASgJEhMKC2ZpZWxkT2ZW",
-            "aWV3GAMgASgBEhIKCnJlc29sdXRpb24YBCADKAMSHgoWdXBkYXRlQ2FtZXJh",
-            "UGFyYW1ldGVycxgFIAEoCBITCgtjYW1lcmFQb3NfQhgHIAMoARITCgtjYW1l",
-            "cmFEaXJfQhgIIAMoARISCgpyZW5kZXJSYXRlGAkgASgEEg4KBnNreWJveBgK",
-            "IAEoCRIYChBwb3N0UHJvY2Vzc2luZ09uGAsgASgDEhcKD3BwRm9jdXNEaXN0",
-            "YW5jZRgMIAEoARISCgpwcEFwZXJ0dXJlGA0gASgBEhUKDXBwRm9jYWxMZW5n",
-            "dGgYDiABKAESFQoNcHBNYXhCbHVyU2l6ZRgPIAEoAxISCgpyZW5kZXJNb2Rl",
-            "GBAgASgDEh4KFmRlcHRoTWFwQ2xpcHBpbmdQbGFuZXMYESADKAESHgoWc2hv",
-            "d0hVREVsZW1lbnRzSW5JbWFnZRgSIAEoBUoECAYQB1IKc2Vuc29yU2l6ZRpI",
-            "CglQb2ludExpbmUSFAoMZnJvbUJvZHlOYW1lGAEgASgJEhIKCnRvQm9keU5h",
-            "bWUYAiABKAkSEQoJbGluZUNvbG9yGAMgAygFGsQBCg1LZWVwT3V0SW5Db25l",
-            "EhAKCGlzS2VlcEluGAEgASgIEhAKCHBvc2l0aW9uGAIgAygBEhQKDG5vcm1h",
-            "bFZlY3RvchgDIAMoARIWCg5pbmNpZGVuY2VBbmdsZRgEIAEoARISCgpjb25l",
-            "SGVpZ2h0GAUgASgBEhQKDGZyb21Cb2R5TmFtZRgGIAEoCRISCgp0b0JvZHlO",
-            "YW1lGAcgASgJEhEKCWNvbmVDb2xvchgIIAMoBRIQCghjb25lTmFtZRgJIAEo",
-            "CRrrAQoWU3RhbmRhcmRDYW1lcmFTZXR0aW5ncxIWCg5zcGFjZWNyYWZ0TmFt",
-            "ZRgBIAEoCRIPCgdzZXRNb2RlGAMgASgFEh4KFnNob3dIVURFbGVtZW50c0lu",
-            "SW1hZ2UYBCABKAUSEwoLZmllbGRPZlZpZXcYBSABKAESEgoKYm9keVRhcmdl",
-            "dBgGIAEoCRIPCgdzZXRWaWV3GAcgASgFEhYKDnBvaW50aW5nVmVjdG9yGAgg",
-            "AygBEhAKCHBvc2l0aW9uGAkgAygBEhMKC2Rpc3BsYXlOYW1lGAogASgJSgQI",
-            "AhADUgl2aWV3UGFuZWwauAEKEEFjdHVhdG9yU2V0dGluZ3MSFgoOc3BhY2Vj",
-            "cmFmdE5hbWUYASABKAkSGQoRdmlld1RocnVzdGVyUGFuZWwYAiABKAUSFwoP",
-            "dmlld1RocnVzdGVySFVEGAMgASgFEhMKC3ZpZXdSV1BhbmVsGAQgASgFEhEK",
-            "CXZpZXdSV0hVRBgFIAEoBRIaChJzaG93VGhydXN0ZXJMYWJlbHMYBiABKAUS",
-            "FAoMc2hvd1JXTGFiZWxzGAcgASgFGqsCChJJbnN0cnVtZW50U2V0dGluZ3MS",
-            "FgoOc3BhY2VjcmFmdE5hbWUYASABKAkSFAoMdmlld0NTU1BhbmVsGAIgASgF",
-            "EhcKD3ZpZXdDU1NDb3ZlcmFnZRgDIAEoBRIVCg1zaG93Q1NTTGFiZWxzGAQg",
-            "ASgFEhgKEHZpZXdDU1NCb3Jlc2lnaHQYBSABKAUSHwoXc2hvd0dlbmVyaWNT",
-            "ZW5zb3JMYWJlbHMYBiABKAUSHQoVc2hvd1RyYW5zY2VpdmVyTGFiZWxzGAcg",
-            "ASgFEh4KFnNob3dUcmFuc2NlaXZlckZydXN0dW0YCCABKAUSHwoXc2hvd0dl",
-            "bmVyaWNTdG9yYWdlUGFuZWwYCSABKAUSHAoUc2hvd011bHRpU2hhcGVMYWJl",
-            "bHMYCiABKAUavQEKC0N1c3RvbU1vZGVsEhEKCW1vZGVsUGF0aBgBIAEoCRIZ",
-            "ChFzaW1Cb2RpZXNUb01vZGlmeRgCIAMoCRIOCgZvZmZzZXQYAyADKAESEAoI",
-            "cm90YXRpb24YBCADKAESDQoFc2NhbGUYBSADKAESGQoRY3VzdG9tVGV4dHVy",
-            "ZVBhdGgYBiABKAkSFQoNbm9ybWFsTWFwUGF0aBgHIAEoCRIOCgZzaGFkZXIY",
-            "CCABKAUSDQoFY29sb3IYCSADKAUa2gEKEUxpdmVWaXpTZXR0aW5nc1BiEkAK",
-            "C3RhcmdldExpbmVzGAEgAygLMisudml6UHJvdG9idWZmZXJNZXNzYWdlLlZp",
-            "ek1lc3NhZ2UuUG9pbnRMaW5lEhoKEnJlbGF0aXZlT3JiaXRDaGllZhgCIAEo",
-            "CRIXCg90ZXJtaW5hdGVWaXphcmQYAyABKAgSFgoOcGxheWJhY2tQYXVzZWQY",
-            "BCABKAgSGgoScGxheWJhY2tJblJlYWxUaW1lGAUgASgFEhoKEnBsYXliYWNr",
-            "TXVsdGlwbGllchgGIAEoBRrKFAoNVml6U2V0dGluZ3NQYhIPCgdhbWJpZW50",
-            "GAEgASgBEhQKDG9yYml0TGluZXNPbhgCIAEoBRIWCg5zcGFjZWNyYWZ0Q1Nv",
-            "bhgDIAEoBRISCgpwbGFuZXRDU29uGAQgASgFEj8KCnBvaW50TGluZXMYBSAD",
-            "KAsyKy52aXpQcm90b2J1ZmZlck1lc3NhZ2UuVml6TWVzc2FnZS5Qb2ludExp",
-            "bmUSRwoOa2VlcE91dEluQ29uZXMYBiADKAsyLy52aXpQcm90b2J1ZmZlck1l",
-            "c3NhZ2UuVml6TWVzc2FnZS5LZWVwT3V0SW5Db25lElgKFnN0YW5kYXJkQ2Ft",
-            "ZXJhU2V0dGluZ3MYByADKAsyOC52aXpQcm90b2J1ZmZlck1lc3NhZ2UuVml6",
-            "TWVzc2FnZS5TdGFuZGFyZENhbWVyYVNldHRpbmdzEhkKEXZpZXdDYW1lcmFW",
-            "aWV3SFVEGAggASgFElAKEmluc3RydW1lbnRTZXR0aW5ncxgJIAMoCzI0LnZp",
-            "elByb3RvYnVmZmVyTWVzc2FnZS5WaXpNZXNzYWdlLkluc3RydW1lbnRTZXR0",
-            "aW5ncxJMChBhY3R1YXRvclNldHRpbmdzGAogAygLMjIudml6UHJvdG9idWZm",
-            "ZXJNZXNzYWdlLlZpek1lc3NhZ2UuQWN0dWF0b3JTZXR0aW5ncxIOCgZza3li",
-            "b3gYCyABKAkSQwoMY3VzdG9tTW9kZWxzGAwgAygLMi0udml6UHJvdG9idWZm",
-            "ZXJNZXNzYWdlLlZpek1lc3NhZ2UuQ3VzdG9tTW9kZWwSHgoWdmlld0NhbWVy",
-            "YUJvcmVzaWdodEhVRBgNIAEoBRIcChR2aWV3Q2FtZXJhRnJ1c3R1bUhVRBgO",
-            "IAEoBRIUCgxzaG93Q1NMYWJlbHMYDyABKAUSHwoXc2hvd0NlbGVzdGlhbEJv",
-            "ZHlMYWJlbHMYECABKAUSHAoUc2hvd1NwYWNlY3JhZnRMYWJlbHMYESABKAUS",
-            "GAoQc2hvd0NhbWVyYUxhYmVscxgSIAEoBRIgChhjdXN0b21HVUlSZWZlcmVu",
-            "Y2VIZWlnaHQYEyABKAESHwoXZGVmYXVsdFNwYWNlY3JhZnRTcHJpdGUYFCAB",
-            "KAkSHwoXc2hvd1NwYWNlY3JhZnRBc1Nwcml0ZXMYFSABKAUSJAocc2hvd0Nl",
-            "bGVzdGlhbEJvZGllc0FzU3ByaXRlcxgWIAEoBRIVCg1zaG93MjRockNsb2Nr",
-            "GBcgASgFEhsKE3Nob3dEYXRhUmF0ZURpc3BsYXkYGCABKAUSGwoTa2V5Ym9h",
-            "cmRBbmd1bGFyUmF0ZRgZIAEoARIYChBrZXlib2FyZFpvb21SYXRlGBogASgB",
-            "EhwKFGRlZmF1bHRUaHJ1c3RlckNvbG9yGBsgAygFEiYKHmRlZmF1bHRUaHJ1",
-            "c3RlclBsdW1lTGlmZVNjYWxhchgcIAEoARIZChFvcmJpdExpbmVTZWdtZW50",
-            "cxgdIAEoBRIaChJyZWxhdGl2ZU9yYml0UmFuZ2UYHiABKAUSFQoNc2hvd0hp",
-            "bGxGcmFtZRgfIAEoBRIZChFzaG93VmVsb2NpdHlGcmFtZRggIAEoBRIaChJy",
-            "ZWxhdGl2ZU9yYml0RnJhbWUYISABKAUSGAoQbWFpbkNhbWVyYVRhcmdldBgi",
-            "IAEoCRIiChpzcGFjZWNyYWZ0U2hhZG93QnJpZ2h0bmVzcxgjIAEoARIgChhz",
-            "cGFjZWNyYWZ0U2l6ZU11bHRpcGxpZXIYJCABKAESHQoVc2hvd0xvY2F0aW9u",
-            "Q29tbUxpbmVzGCUgASgFEhkKEXNob3dMb2NhdGlvbkNvbmVzGCYgASgFEhoK",
-            "EnNob3dMb2NhdGlvbkxhYmVscxgnIAEoBRIdChV0cnVlVHJhamVjdG9yeUxp",
-            "bmVzT24YKCABKAUSFgoOYXRtb3NwaGVyZXNPZmYYKSABKAUSLAokc2NWaWV3",
-            "VG9QbGFuZXRWaWV3Qm91bmRhcnlNdWx0aXBsaWVyGCogASgFEi8KJ3BsYW5l",
-            "dFZpZXdUb0hlbGlvVmlld0JvdW5kYXJ5TXVsdGlwbGllchgrIAEoBRIUCgxz",
-            "dW5JbnRlbnNpdHkYLCABKAESJQodYXR0ZW51YXRlU3VuTGlnaHRXaXRoRGlz",
-            "dGFuY2UYLSABKAUSFwoPc2hvd0xpZ2h0TGFiZWxzGC4gASgFEiwKJGNlbGVz",
-            "dGlhbEJvZHlIZWxpb1ZpZXdTaXplTXVsdGlwbGllchgvIAEoARIXCg9zaG93",
-            "TWlzc2lvblRpbWUYMCABKAUSKQohc3BhY2VjcmFmdEhlbGlvVmlld1NpemVN",
-            "dWx0aXBsaWVyGDEgASgBEicKH2ZvcmNlU3RhcnRBdFNwYWNlY3JhZnRMb2Nh",
-            "bFZpZXcYMiABKAUSIAoYdXNlU2ltcGxlTG9jYXRpb25NYXJrZXJzGDMgASgF",
-            "EhkKEWtleWJvYXJkTGl2ZUlucHV0GDQgASgJEhkKEW1lc3NhZ2VCdWZmZXJT",
-            "aXplGDUgASgDEhwKFHRydWVQYXRoUmVsYXRpdmVCb2R5GDYgASgJEh0KFXRy",
-            "dWVQYXRoUm90YXRpbmdGcmFtZRg3IAEoCRIaChJ0cnVlUGF0aEZpeGVkRnJh",
-            "bWUYOCABKAkSGQoRc2hvd1F1YWRNYXBMYWJlbHMYOSABKAUSIAoYc3BhY2Vj",
-            "cmFmdE9yYml0TGluZVdpZHRoGDogASgBEiMKG2NlbGVzdGlhbEJvZHlPcmJp",
-            "dExpbmVXaWR0aBg7IAEoARIfChdsaW5lc0FuZEZyYW1lc0xpbmVXaWR0aBg8",
-            "IAEoARIvCid1c2VMaW5lUmVuZGVyZXJzRm9yVGFyZ2V0TGluZXNBbmRGcmFt",
-            "ZXMYPSABKAUSJgoec2hvd09zY3VsYXRpbmdHcm91bmRUcmFja0xpbmVzGD4g",
-            "ASgFEiAKGG9zY3VsYXRpbmdPcmJpdExpbmVSYW5nZRg/IAMoBRIiChpvc2N1",
-            "bGF0aW5nR3JvdW5kVHJhY2tSYW5nZRhAIAMoBRIkChxzaG93VHJ1ZVBhdGhH",
-            "cm91bmRUcmFja0xpbmVzGEEgASgFEiQKF2hlbGlvY2VudHJpY1NoYWRvd0xp",
-            "bWl0GEIgASgFSACIAQESKAobc3BhY2VjcmFmdFJlZmxlY3Rpb25RdWFsaXR5",
-            "GEMgASgFSAGIAQESIgoVcGxhbmV0c2hpbmVNdWx0aXBsaWVyGEQgASgBSAKI",
-            "AQESSQoSZGVmYXVsdFNwcml0ZVN0eWxlGEUgASgLMi0udml6UHJvdG9idWZm",
-            "ZXJNZXNzYWdlLlZpek1lc3NhZ2UuU3ByaXRlU3R5bGUSIQoUc3BhY2VjcmFm",
-            "dFNwcml0ZVNpemUYRiABKAVIA4gBAUIaChhfaGVsaW9jZW50cmljU2hhZG93",
-            "TGltaXRCHgocX3NwYWNlY3JhZnRSZWZsZWN0aW9uUXVhbGl0eUIYChZfcGxh",
-            "bmV0c2hpbmVNdWx0aXBsaWVyQhcKFV9zcGFjZWNyYWZ0U3ByaXRlU2l6ZRrj",
-            "AQoKTXVsdGlTaGFwZRIMCgRpc09uGAEgASgFEhAKCHBvc2l0aW9uGAIgAygB",
-            "EhIKBnJhZGl1cxgDIAEoAUICGAESFAoMY3VycmVudFZhbHVlGAQgASgBEhAK",
-            "CG1heFZhbHVlGAUgASgBEhUKDXBvc2l0aXZlQ29sb3IYBiADKAUSFQoNbmVn",
-            "YXRpdmVDb2xvchgHIAMoBRIWCg5uZXV0cmFsT3BhY2l0eRgIIAEoBRINCgVz",
-            "aGFwZRgJIAEoCRISCgpkaW1lbnNpb25zGAogAygBEhAKCHJvdGF0aW9uGAsg",
-            "AygBGvUBCghMb2NhdGlvbhITCgtzdGF0aW9uTmFtZRgBIAEoCRIWCg5wYXJl",
-            "bnRCb2R5TmFtZRgCIAEoCRIOCgZyX0dQX1AYAyADKAESDgoGZ0hhdF9QGAQg",
-            "AygBEhMKC2ZpZWxkT2ZWaWV3GAUgASgBEg0KBWNvbG9yGAYgAygFEg0KBXJh",
-            "bmdlGAcgASgBEhMKC21hcmtlclNjYWxlGAggASgBEhAKCGlzSGlkZGVuGAkg",
-            "ASgIEhIKBWxhYmVsGAogASgJSACIAQESFgoJc2hvd0xhYmVsGAsgASgFSAGI",
-            "AQFCCAoGX2xhYmVsQgwKCl9zaG93TGFiZWwajQEKCUVsbGlwc29pZBIMCgRp",
-            "c09uGAEgASgFEhQKDHVzZUJvZHlGcmFtZRgCIAEoBRIQCghwb3NpdGlvbhgD",
-            "IAMoARIVCg1zZW1pTWFqb3JBeGVzGAQgAygBEg0KBWNvbG9yGAUgAygFEhUK",
-            "DXNob3dHcmlkTGluZXMYBiABKAUSDQoFdW5saXQYByABKAgabwoHUXVhZE1h",
-            "cBIKCgJJRBgBIAEoBRIWCg5wYXJlbnRCb2R5TmFtZRgCIAEoCRIQCgh2ZXJ0",
-            "aWNlcxgDIAMoARINCgVjb2xvchgGIAMoBRIQCghpc0hpZGRlbhgEIAEoCBIN",
-            "CgVsYWJlbBgFIAEoCUoECAYQB1INaW1hZ2VSZXF1ZXN0cyKHAgoIVml6SW5w",
-            "dXQSEwoLZnJhbWVOdW1iZXIYASABKAMSQAoJa2V5SW5wdXRzGAIgASgLMi0u",
-            "dml6UHJvdG9idWZmZXJNZXNzYWdlLlZpeklucHV0LktleWJvYXJkSW5wdXQS",
-            "NQoHcmVwbGllcxgDIAMoCzIkLnZpelByb3RvYnVmZmVyTWVzc2FnZS5WaXpF",
-            "dmVudFJlcGx5Ek4KFWJyb2FkY2FzdFN5bmNTZXR0aW5ncxgEIAEoCzIvLnZp",
-            "elByb3RvYnVmZmVyTWVzc2FnZS5WaXpCcm9hZGNhc3RTeW5jU2V0dGluZ3Ma",
-            "HQoNS2V5Ym9hcmRJbnB1dBIMCgRrZXlzGAEgASgJIlUKDVZpekV2ZW50UmVw",
-            "bHkSFgoOZXZlbnRIYW5kbGVySUQYASABKAkSDQoFcmVwbHkYAiABKAkSHQoV",
-            "ZXZlbnRIYW5kbGVyRGVzdHJveWVkGAMgASgIIoQCCg5WaXpFdmVudERpYWxv",
-            "ZxIWCg5ldmVudEhhbmRsZXJJRBgBIAEoCRIVCg1kaXNwbGF5U3RyaW5nGAIg",
-            "ASgJEhMKC3VzZXJPcHRpb25zGAMgAygJEiAKGGZvcmNlRXZlbnREaWFsb2dN",
-            "YXhpbWl6ZRgEIAEoCBIZChFkdXJhdGlvbk9mRGlzcGxheRgFIAEoARIkChx1",
-            "c2VTaW1FbGFwc2VkVGltZUZvckR1cmF0aW9uGAYgASgIEhwKFHVzZUNvbmZp",
-            "cm1hdGlvblBhbmVsGAcgASgFEhcKD2hpZGVPblNlbGVjdGlvbhgIIAEoBRIU",
-            "CgxkaWFsb2dGb3JtYXQYCSABKAki6AIKGFZpekJyb2FkY2FzdFN5bmNTZXR0",
-            "aW5ncxIcChRmb3JjZVRyYWluZXJTZXR0aW5ncxgBIAEoCBIUCgxvcmJpdExp",
-            "bmVzT24YAiABKAUSHQoVdHJ1ZVRyYWplY3RvcnlMaW5lc09uGAMgASgFEhYK",
-            "DnNwYWNlY3JhZnRDU29uGAQgASgFEhIKCnBsYW5ldENTb24YBSABKAUSFQoN",
-            "c2hvd0hpbGxGcmFtZRgGIAEoBRI6CgxkaWFsb2dFdmVudHMYByADKAsyJC52",
-            "aXpQcm90b2J1ZmZlck1lc3NhZ2UuVml6RXZlbnRSZXBseRJCChNjdXJyZW50",
-            "RXZlbnREaWFsb2dzGAggAygLMiUudml6UHJvdG9idWZmZXJNZXNzYWdlLlZp",
-            "ekV2ZW50RGlhbG9nEhkKEXNob3dWZWxvY2l0eUZyYW1lGAkgASgFEhsKE3Ry",
-            "dWVQYXRoQm9keVNldHRpbmcYCiADKAViBnByb3RvMw=="));
+            "EwoLc3RhdHVzQ29sb3IYHCABKAwSEQoJc2hvd0xhYmVsGB0gASgFElcKDmNl",
+            "bnRlck9mTWFzc19CGB4gASgLMj8udml6UHJvdG9idWZmZXJNZXNzYWdlLlZp",
+            "ek1lc3NhZ2UuU3BhY2VjcmFmdC5DZW50ZXJPZk1hc3NPZmZzZXQSHAoUY2Vu",
+            "dGVyT2ZNYXNzVmVsb2NpdHkYHyADKAEaNQoSQ2VudGVyT2ZNYXNzT2Zmc2V0",
+            "EgkKAXgYASABKAESCQoBeRgCIAEoARIJCgF6GAMgASgBGkEKDExvY2F0aW9u",
+            "TGluaxITCgtzdGF0aW9uTmFtZRgBIAEoCRINCgVzdGF0ZRgCIAEoBRINCgVj",
+            "b2xvchgDIAEoDBqHAQoNUmVhY3Rpb25XaGVlbBIQCghwb3NpdGlvbhgCIAMo",
+            "ARIWCg5zcGluQXhpc1ZlY3RvchgEIAMoARISCgp3aGVlbFNwZWVkGAUgASgB",
+            "EhMKC3doZWVsVG9ycXVlGAYgASgBEhAKCG1heFNwZWVkGAcgASgBEhEKCW1h",
+            "eFRvcnF1ZRgIIAEoARqXAQoIVGhydXN0ZXISEAoIcG9zaXRpb24YAiADKAES",
+            "FAoMdGhydXN0VmVjdG9yGAQgAygBEhUKDWN1cnJlbnRUaHJ1c3QYBSABKAES",
+            "EQoJbWF4VGhydXN0GAYgASgBEhMKC3RocnVzdGVyVGFnGAggASgJEg0KBWNv",
+            "bG9yGAkgAygFSgQIBxAIUg90aHJ1c3Rlckdyb3VwSUQamQEKD0NvYXJzZVN1",
+            "blNlbnNvchIQCghwb3NpdGlvbhgCIAMoARITCgtmaWVsZE9mVmlldxgDIAEo",
+            "ARIUCgxub3JtYWxWZWN0b3IYBCADKAESEwoLY3VycmVudE1zbXQYBSABKAES",
+            "DwoHbWF4TXNtdBgGIAEoARISCgpDU1NHcm91cElEGAcgASgFEg8KB21pbk1z",
+            "bXQYCCABKAEaxAEKDUdlbmVyaWNTZW5zb3ISEAoIcG9zaXRpb24YAiADKAES",
+            "EwoLZmllbGRPZlZpZXcYAyADKAESFAoMbm9ybWFsVmVjdG9yGAQgAygBEhAK",
+            "CGlzSGlkZGVuGAUgASgIEhYKDmFjdGl2aXR5U3RhdHVzGAYgASgFEgwKBHNp",
+            "emUYByABKAESDQoFY29sb3IYCCADKAUSEgoFbGFiZWwYCSABKAlIAIgBARIR",
+            "CglzaG93TGFiZWwYCiABKAVCCAoGX2xhYmVsGn8KDkdlbmVyaWNTdG9yYWdl",
+            "Eg0KBWxhYmVsGAIgASgJEhQKDGN1cnJlbnRWYWx1ZRgDIAEoARIQCghtYXhW",
+            "YWx1ZRgEIAEoARINCgV1bml0cxgFIAEoCRINCgVjb2xvchgGIAMoBRISCgp0",
+            "aHJlc2hvbGRzGAcgAygFSgQICBAJGq8CCgVMaWdodBINCgVsYWJlbBgBIAEo",
+            "CRIQCghwb3NpdGlvbhgCIAMoARITCgtmaWVsZE9mVmlldxgDIAEoARIUCgxu",
+            "b3JtYWxWZWN0b3IYBCADKAESDwoHbGlnaHRPbhgFIAEoBRINCgVyYW5nZRgG",
+            "IAEoARIRCglpbnRlbnNpdHkYByABKAESFwoPc2hvd0xpZ2h0TWFya2VyGAgg",
+            "ASgFEhYKDm1hcmtlckRpYW1ldGVyGAkgASgBEg0KBWNvbG9yGAogAygFEhcK",
+            "D2dhbW1hU2F0dXJhdGlvbhgLIAEoARIVCg1zaG93TGVuc0ZsYXJlGAwgASgF",
+            "EhsKE2xlbnNGbGFyZUJyaWdodG5lc3MYDSABKAESGgoSbGVuc0ZsYXJlRmFk",
+            "ZVNwZWVkGA4gASgBGrYBCgtUcmFuc2NlaXZlchIQCghwb3NpdGlvbhgCIAMo",
+            "ARITCgtmaWVsZE9mVmlldxgDIAEoARIUCgxub3JtYWxWZWN0b3IYBCADKAES",
+            "EAoIaXNIaWRkZW4YBSABKAgSFgoOdHJhbnNtaXRTdGF0dXMYBiABKAUSDQoF",
+            "Y29sb3IYCCADKAUSDQoFbGFiZWwYCSABKAkSFgoOYW5pbWF0aW9uU3BlZWQY",
+            "CiABKAVKBAgHEAhSBHNpemUapgMKDENhbWVyYUNvbmZpZxIQCghjYW1lcmFJ",
+            "RBgBIAEoAxISCgpwYXJlbnROYW1lGAIgASgJEhMKC2ZpZWxkT2ZWaWV3GAMg",
+            "ASgBEhIKCnJlc29sdXRpb24YBCADKAMSHgoWdXBkYXRlQ2FtZXJhUGFyYW1l",
+            "dGVycxgFIAEoCBITCgtjYW1lcmFQb3NfQhgHIAMoARITCgtjYW1lcmFEaXJf",
+            "QhgIIAMoARISCgpyZW5kZXJSYXRlGAkgASgEEg4KBnNreWJveBgKIAEoCRIY",
+            "ChBwb3N0UHJvY2Vzc2luZ09uGAsgASgDEhcKD3BwRm9jdXNEaXN0YW5jZRgM",
+            "IAEoARISCgpwcEFwZXJ0dXJlGA0gASgBEhUKDXBwRm9jYWxMZW5ndGgYDiAB",
+            "KAESFQoNcHBNYXhCbHVyU2l6ZRgPIAEoAxISCgpyZW5kZXJNb2RlGBAgASgD",
+            "Eh4KFmRlcHRoTWFwQ2xpcHBpbmdQbGFuZXMYESADKAESHgoWc2hvd0hVREVs",
+            "ZW1lbnRzSW5JbWFnZRgSIAEoBUoECAYQB1IKc2Vuc29yU2l6ZRpICglQb2lu",
+            "dExpbmUSFAoMZnJvbUJvZHlOYW1lGAEgASgJEhIKCnRvQm9keU5hbWUYAiAB",
+            "KAkSEQoJbGluZUNvbG9yGAMgAygFGsQBCg1LZWVwT3V0SW5Db25lEhAKCGlz",
+            "S2VlcEluGAEgASgIEhAKCHBvc2l0aW9uGAIgAygBEhQKDG5vcm1hbFZlY3Rv",
+            "chgDIAMoARIWCg5pbmNpZGVuY2VBbmdsZRgEIAEoARISCgpjb25lSGVpZ2h0",
+            "GAUgASgBEhQKDGZyb21Cb2R5TmFtZRgGIAEoCRISCgp0b0JvZHlOYW1lGAcg",
+            "ASgJEhEKCWNvbmVDb2xvchgIIAMoBRIQCghjb25lTmFtZRgJIAEoCRrrAQoW",
+            "U3RhbmRhcmRDYW1lcmFTZXR0aW5ncxIWCg5zcGFjZWNyYWZ0TmFtZRgBIAEo",
+            "CRIPCgdzZXRNb2RlGAMgASgFEh4KFnNob3dIVURFbGVtZW50c0luSW1hZ2UY",
+            "BCABKAUSEwoLZmllbGRPZlZpZXcYBSABKAESEgoKYm9keVRhcmdldBgGIAEo",
+            "CRIPCgdzZXRWaWV3GAcgASgFEhYKDnBvaW50aW5nVmVjdG9yGAggAygBEhAK",
+            "CHBvc2l0aW9uGAkgAygBEhMKC2Rpc3BsYXlOYW1lGAogASgJSgQIAhADUgl2",
+            "aWV3UGFuZWwauAEKEEFjdHVhdG9yU2V0dGluZ3MSFgoOc3BhY2VjcmFmdE5h",
+            "bWUYASABKAkSGQoRdmlld1RocnVzdGVyUGFuZWwYAiABKAUSFwoPdmlld1Ro",
+            "cnVzdGVySFVEGAMgASgFEhMKC3ZpZXdSV1BhbmVsGAQgASgFEhEKCXZpZXdS",
+            "V0hVRBgFIAEoBRIaChJzaG93VGhydXN0ZXJMYWJlbHMYBiABKAUSFAoMc2hv",
+            "d1JXTGFiZWxzGAcgASgFGqsCChJJbnN0cnVtZW50U2V0dGluZ3MSFgoOc3Bh",
+            "Y2VjcmFmdE5hbWUYASABKAkSFAoMdmlld0NTU1BhbmVsGAIgASgFEhcKD3Zp",
+            "ZXdDU1NDb3ZlcmFnZRgDIAEoBRIVCg1zaG93Q1NTTGFiZWxzGAQgASgFEhgK",
+            "EHZpZXdDU1NCb3Jlc2lnaHQYBSABKAUSHwoXc2hvd0dlbmVyaWNTZW5zb3JM",
+            "YWJlbHMYBiABKAUSHQoVc2hvd1RyYW5zY2VpdmVyTGFiZWxzGAcgASgFEh4K",
+            "FnNob3dUcmFuc2NlaXZlckZydXN0dW0YCCABKAUSHwoXc2hvd0dlbmVyaWNT",
+            "dG9yYWdlUGFuZWwYCSABKAUSHAoUc2hvd011bHRpU2hhcGVMYWJlbHMYCiAB",
+            "KAUavQEKC0N1c3RvbU1vZGVsEhEKCW1vZGVsUGF0aBgBIAEoCRIZChFzaW1C",
+            "b2RpZXNUb01vZGlmeRgCIAMoCRIOCgZvZmZzZXQYAyADKAESEAoIcm90YXRp",
+            "b24YBCADKAESDQoFc2NhbGUYBSADKAESGQoRY3VzdG9tVGV4dHVyZVBhdGgY",
+            "BiABKAkSFQoNbm9ybWFsTWFwUGF0aBgHIAEoCRIOCgZzaGFkZXIYCCABKAUS",
+            "DQoFY29sb3IYCSADKAUa2gEKEUxpdmVWaXpTZXR0aW5nc1BiEkAKC3Rhcmdl",
+            "dExpbmVzGAEgAygLMisudml6UHJvdG9idWZmZXJNZXNzYWdlLlZpek1lc3Nh",
+            "Z2UuUG9pbnRMaW5lEhoKEnJlbGF0aXZlT3JiaXRDaGllZhgCIAEoCRIXCg90",
+            "ZXJtaW5hdGVWaXphcmQYAyABKAgSFgoOcGxheWJhY2tQYXVzZWQYBCABKAgS",
+            "GgoScGxheWJhY2tJblJlYWxUaW1lGAUgASgFEhoKEnBsYXliYWNrTXVsdGlw",
+            "bGllchgGIAEoBRqFFQoNVml6U2V0dGluZ3NQYhIPCgdhbWJpZW50GAEgASgB",
+            "EhQKDG9yYml0TGluZXNPbhgCIAEoBRIWCg5zcGFjZWNyYWZ0Q1NvbhgDIAEo",
+            "BRISCgpwbGFuZXRDU29uGAQgASgFEj8KCnBvaW50TGluZXMYBSADKAsyKy52",
+            "aXpQcm90b2J1ZmZlck1lc3NhZ2UuVml6TWVzc2FnZS5Qb2ludExpbmUSRwoO",
+            "a2VlcE91dEluQ29uZXMYBiADKAsyLy52aXpQcm90b2J1ZmZlck1lc3NhZ2Uu",
+            "Vml6TWVzc2FnZS5LZWVwT3V0SW5Db25lElgKFnN0YW5kYXJkQ2FtZXJhU2V0",
+            "dGluZ3MYByADKAsyOC52aXpQcm90b2J1ZmZlck1lc3NhZ2UuVml6TWVzc2Fn",
+            "ZS5TdGFuZGFyZENhbWVyYVNldHRpbmdzEhkKEXZpZXdDYW1lcmFWaWV3SFVE",
+            "GAggASgFElAKEmluc3RydW1lbnRTZXR0aW5ncxgJIAMoCzI0LnZpelByb3Rv",
+            "YnVmZmVyTWVzc2FnZS5WaXpNZXNzYWdlLkluc3RydW1lbnRTZXR0aW5ncxJM",
+            "ChBhY3R1YXRvclNldHRpbmdzGAogAygLMjIudml6UHJvdG9idWZmZXJNZXNz",
+            "YWdlLlZpek1lc3NhZ2UuQWN0dWF0b3JTZXR0aW5ncxIOCgZza3lib3gYCyAB",
+            "KAkSQwoMY3VzdG9tTW9kZWxzGAwgAygLMi0udml6UHJvdG9idWZmZXJNZXNz",
+            "YWdlLlZpek1lc3NhZ2UuQ3VzdG9tTW9kZWwSHgoWdmlld0NhbWVyYUJvcmVz",
+            "aWdodEhVRBgNIAEoBRIcChR2aWV3Q2FtZXJhRnJ1c3R1bUhVRBgOIAEoBRIU",
+            "CgxzaG93Q1NMYWJlbHMYDyABKAUSHwoXc2hvd0NlbGVzdGlhbEJvZHlMYWJl",
+            "bHMYECABKAUSHAoUc2hvd1NwYWNlY3JhZnRMYWJlbHMYESABKAUSGAoQc2hv",
+            "d0NhbWVyYUxhYmVscxgSIAEoBRIgChhjdXN0b21HVUlSZWZlcmVuY2VIZWln",
+            "aHQYEyABKAESHwoXZGVmYXVsdFNwYWNlY3JhZnRTcHJpdGUYFCABKAkSHwoX",
+            "c2hvd1NwYWNlY3JhZnRBc1Nwcml0ZXMYFSABKAUSJAocc2hvd0NlbGVzdGlh",
+            "bEJvZGllc0FzU3ByaXRlcxgWIAEoBRIVCg1zaG93MjRockNsb2NrGBcgASgF",
+            "EhsKE3Nob3dEYXRhUmF0ZURpc3BsYXkYGCABKAUSGwoTa2V5Ym9hcmRBbmd1",
+            "bGFyUmF0ZRgZIAEoARIYChBrZXlib2FyZFpvb21SYXRlGBogASgBEhwKFGRl",
+            "ZmF1bHRUaHJ1c3RlckNvbG9yGBsgAygFEiYKHmRlZmF1bHRUaHJ1c3RlclBs",
+            "dW1lTGlmZVNjYWxhchgcIAEoARIZChFvcmJpdExpbmVTZWdtZW50cxgdIAEo",
+            "BRIaChJyZWxhdGl2ZU9yYml0UmFuZ2UYHiABKAUSFQoNc2hvd0hpbGxGcmFt",
+            "ZRgfIAEoBRIZChFzaG93VmVsb2NpdHlGcmFtZRggIAEoBRIaChJyZWxhdGl2",
+            "ZU9yYml0RnJhbWUYISABKAUSGAoQbWFpbkNhbWVyYVRhcmdldBgiIAEoCRIi",
+            "ChpzcGFjZWNyYWZ0U2hhZG93QnJpZ2h0bmVzcxgjIAEoARIgChhzcGFjZWNy",
+            "YWZ0U2l6ZU11bHRpcGxpZXIYJCABKAESHQoVc2hvd0xvY2F0aW9uQ29tbUxp",
+            "bmVzGCUgASgFEhkKEXNob3dMb2NhdGlvbkNvbmVzGCYgASgFEhoKEnNob3dM",
+            "b2NhdGlvbkxhYmVscxgnIAEoBRIdChV0cnVlVHJhamVjdG9yeUxpbmVzT24Y",
+            "KCABKAUSFgoOYXRtb3NwaGVyZXNPZmYYKSABKAUSLAokc2NWaWV3VG9QbGFu",
+            "ZXRWaWV3Qm91bmRhcnlNdWx0aXBsaWVyGCogASgFEi8KJ3BsYW5ldFZpZXdU",
+            "b0hlbGlvVmlld0JvdW5kYXJ5TXVsdGlwbGllchgrIAEoBRIUCgxzdW5JbnRl",
+            "bnNpdHkYLCABKAESJQodYXR0ZW51YXRlU3VuTGlnaHRXaXRoRGlzdGFuY2UY",
+            "LSABKAUSFwoPc2hvd0xpZ2h0TGFiZWxzGC4gASgFEiwKJGNlbGVzdGlhbEJv",
+            "ZHlIZWxpb1ZpZXdTaXplTXVsdGlwbGllchgvIAEoARIXCg9zaG93TWlzc2lv",
+            "blRpbWUYMCABKAUSKQohc3BhY2VjcmFmdEhlbGlvVmlld1NpemVNdWx0aXBs",
+            "aWVyGDEgASgBEicKH2ZvcmNlU3RhcnRBdFNwYWNlY3JhZnRMb2NhbFZpZXcY",
+            "MiABKAUSIAoYdXNlU2ltcGxlTG9jYXRpb25NYXJrZXJzGDMgASgFEhkKEWtl",
+            "eWJvYXJkTGl2ZUlucHV0GDQgASgJEhkKEW1lc3NhZ2VCdWZmZXJTaXplGDUg",
+            "ASgDEhwKFHRydWVQYXRoUmVsYXRpdmVCb2R5GDYgASgJEh0KFXRydWVQYXRo",
+            "Um90YXRpbmdGcmFtZRg3IAEoCRIaChJ0cnVlUGF0aEZpeGVkRnJhbWUYOCAB",
+            "KAkSGQoRc2hvd1F1YWRNYXBMYWJlbHMYOSABKAUSIAoYc3BhY2VjcmFmdE9y",
+            "Yml0TGluZVdpZHRoGDogASgBEiMKG2NlbGVzdGlhbEJvZHlPcmJpdExpbmVX",
+            "aWR0aBg7IAEoARIfChdsaW5lc0FuZEZyYW1lc0xpbmVXaWR0aBg8IAEoARIv",
+            "Cid1c2VMaW5lUmVuZGVyZXJzRm9yVGFyZ2V0TGluZXNBbmRGcmFtZXMYPSAB",
+            "KAUSJgoec2hvd09zY3VsYXRpbmdHcm91bmRUcmFja0xpbmVzGD4gASgFEiAK",
+            "GG9zY3VsYXRpbmdPcmJpdExpbmVSYW5nZRg/IAMoBRIiChpvc2N1bGF0aW5n",
+            "R3JvdW5kVHJhY2tSYW5nZRhAIAMoBRIkChxzaG93VHJ1ZVBhdGhHcm91bmRU",
+            "cmFja0xpbmVzGEEgASgFEiQKF2hlbGlvY2VudHJpY1NoYWRvd0xpbWl0GEIg",
+            "ASgFSACIAQESKAobc3BhY2VjcmFmdFJlZmxlY3Rpb25RdWFsaXR5GEMgASgF",
+            "SAGIAQESIgoVcGxhbmV0c2hpbmVNdWx0aXBsaWVyGEQgASgBSAKIAQESSQoS",
+            "ZGVmYXVsdFNwcml0ZVN0eWxlGEUgASgLMi0udml6UHJvdG9idWZmZXJNZXNz",
+            "YWdlLlZpek1lc3NhZ2UuU3ByaXRlU3R5bGUSIQoUc3BhY2VjcmFmdFNwcml0",
+            "ZVNpemUYRiABKAVIA4gBARIfChdtYWluQ2FtZXJhVHJhY2tpbmdQb2ludBhH",
+            "IAEoCRIYChBzaG93Q2VudGVyT2ZNYXNzGEggASgFQhoKGF9oZWxpb2NlbnRy",
+            "aWNTaGFkb3dMaW1pdEIeChxfc3BhY2VjcmFmdFJlZmxlY3Rpb25RdWFsaXR5",
+            "QhgKFl9wbGFuZXRzaGluZU11bHRpcGxpZXJCFwoVX3NwYWNlY3JhZnRTcHJp",
+            "dGVTaXplGuMBCgpNdWx0aVNoYXBlEgwKBGlzT24YASABKAUSEAoIcG9zaXRp",
+            "b24YAiADKAESEgoGcmFkaXVzGAMgASgBQgIYARIUCgxjdXJyZW50VmFsdWUY",
+            "BCABKAESEAoIbWF4VmFsdWUYBSABKAESFQoNcG9zaXRpdmVDb2xvchgGIAMo",
+            "BRIVCg1uZWdhdGl2ZUNvbG9yGAcgAygFEhYKDm5ldXRyYWxPcGFjaXR5GAgg",
+            "ASgFEg0KBXNoYXBlGAkgASgJEhIKCmRpbWVuc2lvbnMYCiADKAESEAoIcm90",
+            "YXRpb24YCyADKAEa9QEKCExvY2F0aW9uEhMKC3N0YXRpb25OYW1lGAEgASgJ",
+            "EhYKDnBhcmVudEJvZHlOYW1lGAIgASgJEg4KBnJfR1BfUBgDIAMoARIOCgZn",
+            "SGF0X1AYBCADKAESEwoLZmllbGRPZlZpZXcYBSABKAESDQoFY29sb3IYBiAD",
+            "KAUSDQoFcmFuZ2UYByABKAESEwoLbWFya2VyU2NhbGUYCCABKAESEAoIaXNI",
+            "aWRkZW4YCSABKAgSEgoFbGFiZWwYCiABKAlIAIgBARIWCglzaG93TGFiZWwY",
+            "CyABKAVIAYgBAUIICgZfbGFiZWxCDAoKX3Nob3dMYWJlbBqNAQoJRWxsaXBz",
+            "b2lkEgwKBGlzT24YASABKAUSFAoMdXNlQm9keUZyYW1lGAIgASgFEhAKCHBv",
+            "c2l0aW9uGAMgAygBEhUKDXNlbWlNYWpvckF4ZXMYBCADKAESDQoFY29sb3IY",
+            "BSADKAUSFQoNc2hvd0dyaWRMaW5lcxgGIAEoBRINCgV1bmxpdBgHIAEoCBpv",
+            "CgdRdWFkTWFwEgoKAklEGAEgASgFEhYKDnBhcmVudEJvZHlOYW1lGAIgASgJ",
+            "EhAKCHZlcnRpY2VzGAMgAygBEg0KBWNvbG9yGAYgAygFEhAKCGlzSGlkZGVu",
+            "GAQgASgIEg0KBWxhYmVsGAUgASgJSgQIBhAHUg1pbWFnZVJlcXVlc3RzIocC",
+            "CghWaXpJbnB1dBITCgtmcmFtZU51bWJlchgBIAEoAxJACglrZXlJbnB1dHMY",
+            "AiABKAsyLS52aXpQcm90b2J1ZmZlck1lc3NhZ2UuVml6SW5wdXQuS2V5Ym9h",
+            "cmRJbnB1dBI1CgdyZXBsaWVzGAMgAygLMiQudml6UHJvdG9idWZmZXJNZXNz",
+            "YWdlLlZpekV2ZW50UmVwbHkSTgoVYnJvYWRjYXN0U3luY1NldHRpbmdzGAQg",
+            "ASgLMi8udml6UHJvdG9idWZmZXJNZXNzYWdlLlZpekJyb2FkY2FzdFN5bmNT",
+            "ZXR0aW5ncxodCg1LZXlib2FyZElucHV0EgwKBGtleXMYASABKAkiVQoNVml6",
+            "RXZlbnRSZXBseRIWCg5ldmVudEhhbmRsZXJJRBgBIAEoCRINCgVyZXBseRgC",
+            "IAEoCRIdChVldmVudEhhbmRsZXJEZXN0cm95ZWQYAyABKAgihAIKDlZpekV2",
+            "ZW50RGlhbG9nEhYKDmV2ZW50SGFuZGxlcklEGAEgASgJEhUKDWRpc3BsYXlT",
+            "dHJpbmcYAiABKAkSEwoLdXNlck9wdGlvbnMYAyADKAkSIAoYZm9yY2VFdmVu",
+            "dERpYWxvZ01heGltaXplGAQgASgIEhkKEWR1cmF0aW9uT2ZEaXNwbGF5GAUg",
+            "ASgBEiQKHHVzZVNpbUVsYXBzZWRUaW1lRm9yRHVyYXRpb24YBiABKAgSHAoU",
+            "dXNlQ29uZmlybWF0aW9uUGFuZWwYByABKAUSFwoPaGlkZU9uU2VsZWN0aW9u",
+            "GAggASgFEhQKDGRpYWxvZ0Zvcm1hdBgJIAEoCSLoAgoYVml6QnJvYWRjYXN0",
+            "U3luY1NldHRpbmdzEhwKFGZvcmNlVHJhaW5lclNldHRpbmdzGAEgASgIEhQK",
+            "DG9yYml0TGluZXNPbhgCIAEoBRIdChV0cnVlVHJhamVjdG9yeUxpbmVzT24Y",
+            "AyABKAUSFgoOc3BhY2VjcmFmdENTb24YBCABKAUSEgoKcGxhbmV0Q1NvbhgF",
+            "IAEoBRIVCg1zaG93SGlsbEZyYW1lGAYgASgFEjoKDGRpYWxvZ0V2ZW50cxgH",
+            "IAMoCzIkLnZpelByb3RvYnVmZmVyTWVzc2FnZS5WaXpFdmVudFJlcGx5EkIK",
+            "E2N1cnJlbnRFdmVudERpYWxvZ3MYCCADKAsyJS52aXpQcm90b2J1ZmZlck1l",
+            "c3NhZ2UuVml6RXZlbnREaWFsb2cSGQoRc2hvd1ZlbG9jaXR5RnJhbWUYCSAB",
+            "KAUSGwoTdHJ1ZVBhdGhCb2R5U2V0dGluZxgKIAMoBWIGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -256,7 +261,7 @@ namespace VizProtobufferMessage {
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.CelestialBody), global::VizProtobufferMessage.VizMessage.Types.CelestialBody.Parser, new[]{ "BodyName", "Position", "Velocity", "Rotation", "Mu", "RadiusEq", "RadiusRatio", "ModelDictionaryKey" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.SpriteStyle), global::VizProtobufferMessage.VizMessage.Types.SpriteStyle.Parser, new[]{ "FillColor", "EdgeColor", "EdgeWidth", "FillBlinkHz", "EdgeBlinkHz", "Size" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.ModelOutline), global::VizProtobufferMessage.VizMessage.Types.ModelOutline.Parser, new[]{ "Color", "Width", "BlinkHz", "UseSpriteEdge" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.Spacecraft), global::VizProtobufferMessage.VizMessage.Types.Spacecraft.Parser, new[]{ "SpacecraftName", "Position", "Velocity", "Rotation", "ReactionWheels", "Thrusters", "CSS", "GenericSensors", "SpacecraftSprite", "Transceivers", "StorageDevices", "Lights", "ModelDictionaryKey", "OscOrbitLineColor", "TrueTrajectoryLineColor", "LogoTexture", "MultiShapes", "Ellipsoids", "ParentSpacecraftName", "GroundTrackLineColor", "GroundTrackBodyName", "SpriteStyle", "ModelOutline", "ShowLocationCommLines", "LocationLinks", "DisplayLabel", "StatusText", "StatusColor", "ShowLabel" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.Spacecraft), global::VizProtobufferMessage.VizMessage.Types.Spacecraft.Parser, new[]{ "SpacecraftName", "Position", "Velocity", "Rotation", "ReactionWheels", "Thrusters", "CSS", "GenericSensors", "SpacecraftSprite", "Transceivers", "StorageDevices", "Lights", "ModelDictionaryKey", "OscOrbitLineColor", "TrueTrajectoryLineColor", "LogoTexture", "MultiShapes", "Ellipsoids", "ParentSpacecraftName", "GroundTrackLineColor", "GroundTrackBodyName", "SpriteStyle", "ModelOutline", "ShowLocationCommLines", "LocationLinks", "DisplayLabel", "StatusText", "StatusColor", "ShowLabel", "CenterOfMassB", "CenterOfMassVelocity" }, null, null, null, new pbr::GeneratedClrTypeInfo[] { new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.Spacecraft.Types.CenterOfMassOffset), global::VizProtobufferMessage.VizMessage.Types.Spacecraft.Types.CenterOfMassOffset.Parser, new[]{ "X", "Y", "Z" }, null, null, null, null)}),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.LocationLink), global::VizProtobufferMessage.VizMessage.Types.LocationLink.Parser, new[]{ "StationName", "State", "Color" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.ReactionWheel), global::VizProtobufferMessage.VizMessage.Types.ReactionWheel.Parser, new[]{ "Position", "SpinAxisVector", "WheelSpeed", "WheelTorque", "MaxSpeed", "MaxTorque" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.Thruster), global::VizProtobufferMessage.VizMessage.Types.Thruster.Parser, new[]{ "Position", "ThrustVector", "CurrentThrust", "MaxThrust", "ThrusterTag", "Color" }, null, null, null, null),
@@ -273,7 +278,7 @@ namespace VizProtobufferMessage {
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.InstrumentSettings), global::VizProtobufferMessage.VizMessage.Types.InstrumentSettings.Parser, new[]{ "SpacecraftName", "ViewCSSPanel", "ViewCSSCoverage", "ShowCSSLabels", "ViewCSSBoresight", "ShowGenericSensorLabels", "ShowTransceiverLabels", "ShowTransceiverFrustum", "ShowGenericStoragePanel", "ShowMultiShapeLabels" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.CustomModel), global::VizProtobufferMessage.VizMessage.Types.CustomModel.Parser, new[]{ "ModelPath", "SimBodiesToModify", "Offset", "Rotation", "Scale", "CustomTexturePath", "NormalMapPath", "Shader", "Color" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.LiveVizSettingsPb), global::VizProtobufferMessage.VizMessage.Types.LiveVizSettingsPb.Parser, new[]{ "TargetLines", "RelativeOrbitChief", "TerminateVizard", "PlaybackPaused", "PlaybackInRealTime", "PlaybackMultiplier" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.VizSettingsPb), global::VizProtobufferMessage.VizMessage.Types.VizSettingsPb.Parser, new[]{ "Ambient", "OrbitLinesOn", "SpacecraftCSon", "PlanetCSon", "PointLines", "KeepOutInCones", "StandardCameraSettings", "ViewCameraViewHUD", "InstrumentSettings", "ActuatorSettings", "Skybox", "CustomModels", "ViewCameraBoresightHUD", "ViewCameraFrustumHUD", "ShowCSLabels", "ShowCelestialBodyLabels", "ShowSpacecraftLabels", "ShowCameraLabels", "CustomGUIReferenceHeight", "DefaultSpacecraftSprite", "ShowSpacecraftAsSprites", "ShowCelestialBodiesAsSprites", "Show24HrClock", "ShowDataRateDisplay", "KeyboardAngularRate", "KeyboardZoomRate", "DefaultThrusterColor", "DefaultThrusterPlumeLifeScalar", "OrbitLineSegments", "RelativeOrbitRange", "ShowHillFrame", "ShowVelocityFrame", "RelativeOrbitFrame", "MainCameraTarget", "SpacecraftShadowBrightness", "SpacecraftSizeMultiplier", "ShowLocationCommLines", "ShowLocationCones", "ShowLocationLabels", "TrueTrajectoryLinesOn", "AtmospheresOff", "ScViewToPlanetViewBoundaryMultiplier", "PlanetViewToHelioViewBoundaryMultiplier", "SunIntensity", "AttenuateSunLightWithDistance", "ShowLightLabels", "CelestialBodyHelioViewSizeMultiplier", "ShowMissionTime", "SpacecraftHelioViewSizeMultiplier", "ForceStartAtSpacecraftLocalView", "UseSimpleLocationMarkers", "KeyboardLiveInput", "MessageBufferSize", "TruePathRelativeBody", "TruePathRotatingFrame", "TruePathFixedFrame", "ShowQuadMapLabels", "SpacecraftOrbitLineWidth", "CelestialBodyOrbitLineWidth", "LinesAndFramesLineWidth", "UseLineRenderersForTargetLinesAndFrames", "ShowOsculatingGroundTrackLines", "OsculatingOrbitLineRange", "OsculatingGroundTrackRange", "ShowTruePathGroundTrackLines", "HeliocentricShadowLimit", "SpacecraftReflectionQuality", "PlanetshineMultiplier", "DefaultSpriteStyle", "SpacecraftSpriteSize" }, new[]{ "HeliocentricShadowLimit", "SpacecraftReflectionQuality", "PlanetshineMultiplier", "SpacecraftSpriteSize" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.VizSettingsPb), global::VizProtobufferMessage.VizMessage.Types.VizSettingsPb.Parser, new[]{ "Ambient", "OrbitLinesOn", "SpacecraftCSon", "PlanetCSon", "PointLines", "KeepOutInCones", "StandardCameraSettings", "ViewCameraViewHUD", "InstrumentSettings", "ActuatorSettings", "Skybox", "CustomModels", "ViewCameraBoresightHUD", "ViewCameraFrustumHUD", "ShowCSLabels", "ShowCelestialBodyLabels", "ShowSpacecraftLabels", "ShowCameraLabels", "CustomGUIReferenceHeight", "DefaultSpacecraftSprite", "ShowSpacecraftAsSprites", "ShowCelestialBodiesAsSprites", "Show24HrClock", "ShowDataRateDisplay", "KeyboardAngularRate", "KeyboardZoomRate", "DefaultThrusterColor", "DefaultThrusterPlumeLifeScalar", "OrbitLineSegments", "RelativeOrbitRange", "ShowHillFrame", "ShowVelocityFrame", "RelativeOrbitFrame", "MainCameraTarget", "SpacecraftShadowBrightness", "SpacecraftSizeMultiplier", "ShowLocationCommLines", "ShowLocationCones", "ShowLocationLabels", "TrueTrajectoryLinesOn", "AtmospheresOff", "ScViewToPlanetViewBoundaryMultiplier", "PlanetViewToHelioViewBoundaryMultiplier", "SunIntensity", "AttenuateSunLightWithDistance", "ShowLightLabels", "CelestialBodyHelioViewSizeMultiplier", "ShowMissionTime", "SpacecraftHelioViewSizeMultiplier", "ForceStartAtSpacecraftLocalView", "UseSimpleLocationMarkers", "KeyboardLiveInput", "MessageBufferSize", "TruePathRelativeBody", "TruePathRotatingFrame", "TruePathFixedFrame", "ShowQuadMapLabels", "SpacecraftOrbitLineWidth", "CelestialBodyOrbitLineWidth", "LinesAndFramesLineWidth", "UseLineRenderersForTargetLinesAndFrames", "ShowOsculatingGroundTrackLines", "OsculatingOrbitLineRange", "OsculatingGroundTrackRange", "ShowTruePathGroundTrackLines", "HeliocentricShadowLimit", "SpacecraftReflectionQuality", "PlanetshineMultiplier", "DefaultSpriteStyle", "SpacecraftSpriteSize", "MainCameraTrackingPoint", "ShowCenterOfMass" }, new[]{ "HeliocentricShadowLimit", "SpacecraftReflectionQuality", "PlanetshineMultiplier", "SpacecraftSpriteSize" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.MultiShape), global::VizProtobufferMessage.VizMessage.Types.MultiShape.Parser, new[]{ "IsOn", "Position", "Radius", "CurrentValue", "MaxValue", "PositiveColor", "NegativeColor", "NeutralOpacity", "Shape", "Dimensions", "Rotation" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.Location), global::VizProtobufferMessage.VizMessage.Types.Location.Parser, new[]{ "StationName", "ParentBodyName", "RGPP", "GHatP", "FieldOfView", "Color", "Range", "MarkerScale", "IsHidden", "Label", "ShowLabel" }, new[]{ "Label", "ShowLabel" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::VizProtobufferMessage.VizMessage.Types.Ellipsoid), global::VizProtobufferMessage.VizMessage.Types.Ellipsoid.Parser, new[]{ "IsOn", "UseBodyFrame", "Position", "SemiMajorAxes", "Color", "ShowGridLines", "Unlit" }, null, null, null, null),
@@ -2806,6 +2811,8 @@ namespace VizProtobufferMessage {
           statusText_ = other.statusText_;
           statusColor_ = other.statusColor_;
           showLabel_ = other.showLabel_;
+          centerOfMassB_ = other.centerOfMassB_ != null ? other.centerOfMassB_.Clone() : null;
+          centerOfMassVelocity_ = other.centerOfMassVelocity_.Clone();
           _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
         }
 
@@ -3261,6 +3268,39 @@ namespace VizProtobufferMessage {
           }
         }
 
+        /// <summary>Field number for the "centerOfMass_B" field.</summary>
+        public const int CenterOfMassBFieldNumber = 30;
+        private global::VizProtobufferMessage.VizMessage.Types.Spacecraft.Types.CenterOfMassOffset centerOfMassB_;
+        /**
+         * <summary>
+         *  [m] B to aggregate C in body axes. Absence means unknown.
+         * </summary>
+         */
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public global::VizProtobufferMessage.VizMessage.Types.Spacecraft.Types.CenterOfMassOffset CenterOfMassB {
+          get { return centerOfMassB_; }
+          set {
+            centerOfMassB_ = value;
+          }
+        }
+
+        /// <summary>Field number for the "centerOfMassVelocity" field.</summary>
+        public const int CenterOfMassVelocityFieldNumber = 31;
+        private static readonly pb::FieldCodec<double> _repeated_centerOfMassVelocity_codec
+            = pb::FieldCodec.ForDouble(250);
+        private readonly pbc::RepeatedField<double> centerOfMassVelocity_ = new pbc::RepeatedField<double>();
+        /**
+         * <summary>
+         *  [m/s] Inertial v_CN_N when different from velocity (v_BN_N).
+         * </summary>
+         */
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public pbc::RepeatedField<double> CenterOfMassVelocity {
+          get { return centerOfMassVelocity_; }
+        }
+
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public override bool Equals(object other) {
@@ -3305,6 +3345,8 @@ namespace VizProtobufferMessage {
           if (StatusText != other.StatusText) return false;
           if (StatusColor != other.StatusColor) return false;
           if (ShowLabel != other.ShowLabel) return false;
+          if (!object.Equals(CenterOfMassB, other.CenterOfMassB)) return false;
+          if(!centerOfMassVelocity_.Equals(other.centerOfMassVelocity_)) return false;
           return Equals(_unknownFields, other._unknownFields);
         }
 
@@ -3341,6 +3383,8 @@ namespace VizProtobufferMessage {
           if (StatusText.Length != 0) hash ^= StatusText.GetHashCode();
           if (StatusColor.Length != 0) hash ^= StatusColor.GetHashCode();
           if (ShowLabel != 0) hash ^= ShowLabel.GetHashCode();
+          if (centerOfMassB_ != null) hash ^= CenterOfMassB.GetHashCode();
+          hash ^= centerOfMassVelocity_.GetHashCode();
           if (_unknownFields != null) {
             hash ^= _unknownFields.GetHashCode();
           }
@@ -3427,6 +3471,11 @@ namespace VizProtobufferMessage {
             output.WriteRawTag(232, 1);
             output.WriteInt32(ShowLabel);
           }
+          if (centerOfMassB_ != null) {
+            output.WriteRawTag(242, 1);
+            output.WriteMessage(CenterOfMassB);
+          }
+          centerOfMassVelocity_.WriteTo(output, _repeated_centerOfMassVelocity_codec);
           if (_unknownFields != null) {
             _unknownFields.WriteTo(output);
           }
@@ -3505,6 +3554,11 @@ namespace VizProtobufferMessage {
             output.WriteRawTag(232, 1);
             output.WriteInt32(ShowLabel);
           }
+          if (centerOfMassB_ != null) {
+            output.WriteRawTag(242, 1);
+            output.WriteMessage(CenterOfMassB);
+          }
+          centerOfMassVelocity_.WriteTo(ref output, _repeated_centerOfMassVelocity_codec);
           if (_unknownFields != null) {
             _unknownFields.WriteTo(ref output);
           }
@@ -3570,6 +3624,10 @@ namespace VizProtobufferMessage {
           if (ShowLabel != 0) {
             size += 2 + pb::CodedOutputStream.ComputeInt32Size(ShowLabel);
           }
+          if (centerOfMassB_ != null) {
+            size += 2 + pb::CodedOutputStream.ComputeMessageSize(CenterOfMassB);
+          }
+          size += centerOfMassVelocity_.CalculateSize(_repeated_centerOfMassVelocity_codec);
           if (_unknownFields != null) {
             size += _unknownFields.CalculateSize();
           }
@@ -3643,6 +3701,13 @@ namespace VizProtobufferMessage {
           if (other.ShowLabel != 0) {
             ShowLabel = other.ShowLabel;
           }
+          if (other.centerOfMassB_ != null) {
+            if (centerOfMassB_ == null) {
+              CenterOfMassB = new global::VizProtobufferMessage.VizMessage.Types.Spacecraft.Types.CenterOfMassOffset();
+            }
+            CenterOfMassB.MergeFrom(other.CenterOfMassB);
+          }
+          centerOfMassVelocity_.Add(other.centerOfMassVelocity_);
           _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
         }
 
@@ -3788,6 +3853,18 @@ namespace VizProtobufferMessage {
               }
               case 232: {
                 ShowLabel = input.ReadInt32();
+                break;
+              }
+              case 242: {
+                if (centerOfMassB_ == null) {
+                  CenterOfMassB = new global::VizProtobufferMessage.VizMessage.Types.Spacecraft.Types.CenterOfMassOffset();
+                }
+                input.ReadMessage(CenterOfMassB);
+                break;
+              }
+              case 250:
+              case 249: {
+                centerOfMassVelocity_.AddEntriesFrom(input, _repeated_centerOfMassVelocity_codec);
                 break;
               }
             }
@@ -3937,10 +4014,302 @@ namespace VizProtobufferMessage {
                 ShowLabel = input.ReadInt32();
                 break;
               }
+              case 242: {
+                if (centerOfMassB_ == null) {
+                  CenterOfMassB = new global::VizProtobufferMessage.VizMessage.Types.Spacecraft.Types.CenterOfMassOffset();
+                }
+                input.ReadMessage(CenterOfMassB);
+                break;
+              }
+              case 250:
+              case 249: {
+                centerOfMassVelocity_.AddEntriesFrom(ref input, _repeated_centerOfMassVelocity_codec);
+                break;
+              }
             }
           }
         }
         #endif
+
+        #region Nested types
+        /// <summary>Container for nested types declared in the Spacecraft message type.</summary>
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public static partial class Types {
+          [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+          public sealed partial class CenterOfMassOffset : pb::IMessage<CenterOfMassOffset>
+          #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+              , pb::IBufferMessage
+          #endif
+          {
+            private static readonly pb::MessageParser<CenterOfMassOffset> _parser = new pb::MessageParser<CenterOfMassOffset>(() => new CenterOfMassOffset());
+            private pb::UnknownFieldSet _unknownFields;
+            [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+            [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+            public static pb::MessageParser<CenterOfMassOffset> Parser { get { return _parser; } }
+
+            [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+            [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+            public static pbr::MessageDescriptor Descriptor {
+              get { return global::VizProtobufferMessage.VizMessage.Types.Spacecraft.Descriptor.NestedTypes[0]; }
+            }
+
+            [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+            [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+            pbr::MessageDescriptor pb::IMessage.Descriptor {
+              get { return Descriptor; }
+            }
+
+            [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+            [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+            public CenterOfMassOffset() {
+              OnConstruction();
+            }
+
+            partial void OnConstruction();
+
+            [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+            [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+            public CenterOfMassOffset(CenterOfMassOffset other) : this() {
+              x_ = other.x_;
+              y_ = other.y_;
+              z_ = other.z_;
+              _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+            }
+
+            [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+            [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+            public CenterOfMassOffset Clone() {
+              return new CenterOfMassOffset(this);
+            }
+
+            /// <summary>Field number for the "x" field.</summary>
+            public const int XFieldNumber = 1;
+            private double x_;
+            [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+            [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+            public double X {
+              get { return x_; }
+              set {
+                x_ = value;
+              }
+            }
+
+            /// <summary>Field number for the "y" field.</summary>
+            public const int YFieldNumber = 2;
+            private double y_;
+            [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+            [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+            public double Y {
+              get { return y_; }
+              set {
+                y_ = value;
+              }
+            }
+
+            /// <summary>Field number for the "z" field.</summary>
+            public const int ZFieldNumber = 3;
+            private double z_;
+            [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+            [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+            public double Z {
+              get { return z_; }
+              set {
+                z_ = value;
+              }
+            }
+
+            [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+            [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+            public override bool Equals(object other) {
+              return Equals(other as CenterOfMassOffset);
+            }
+
+            [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+            [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+            public bool Equals(CenterOfMassOffset other) {
+              if (ReferenceEquals(other, null)) {
+                return false;
+              }
+              if (ReferenceEquals(other, this)) {
+                return true;
+              }
+              if (!pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.Equals(X, other.X)) return false;
+              if (!pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.Equals(Y, other.Y)) return false;
+              if (!pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.Equals(Z, other.Z)) return false;
+              return Equals(_unknownFields, other._unknownFields);
+            }
+
+            [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+            [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+            public override int GetHashCode() {
+              int hash = 1;
+              if (X != 0D) hash ^= pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.GetHashCode(X);
+              if (Y != 0D) hash ^= pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.GetHashCode(Y);
+              if (Z != 0D) hash ^= pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.GetHashCode(Z);
+              if (_unknownFields != null) {
+                hash ^= _unknownFields.GetHashCode();
+              }
+              return hash;
+            }
+
+            [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+            [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+            public override string ToString() {
+              return pb::JsonFormatter.ToDiagnosticString(this);
+            }
+
+            [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+            [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+            public void WriteTo(pb::CodedOutputStream output) {
+            #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+              output.WriteRawMessage(this);
+            #else
+              if (X != 0D) {
+                output.WriteRawTag(9);
+                output.WriteDouble(X);
+              }
+              if (Y != 0D) {
+                output.WriteRawTag(17);
+                output.WriteDouble(Y);
+              }
+              if (Z != 0D) {
+                output.WriteRawTag(25);
+                output.WriteDouble(Z);
+              }
+              if (_unknownFields != null) {
+                _unknownFields.WriteTo(output);
+              }
+            #endif
+            }
+
+            #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+            [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+            [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+            void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+              if (X != 0D) {
+                output.WriteRawTag(9);
+                output.WriteDouble(X);
+              }
+              if (Y != 0D) {
+                output.WriteRawTag(17);
+                output.WriteDouble(Y);
+              }
+              if (Z != 0D) {
+                output.WriteRawTag(25);
+                output.WriteDouble(Z);
+              }
+              if (_unknownFields != null) {
+                _unknownFields.WriteTo(ref output);
+              }
+            }
+            #endif
+
+            [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+            [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+            public int CalculateSize() {
+              int size = 0;
+              if (X != 0D) {
+                size += 1 + 8;
+              }
+              if (Y != 0D) {
+                size += 1 + 8;
+              }
+              if (Z != 0D) {
+                size += 1 + 8;
+              }
+              if (_unknownFields != null) {
+                size += _unknownFields.CalculateSize();
+              }
+              return size;
+            }
+
+            [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+            [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+            public void MergeFrom(CenterOfMassOffset other) {
+              if (other == null) {
+                return;
+              }
+              if (other.X != 0D) {
+                X = other.X;
+              }
+              if (other.Y != 0D) {
+                Y = other.Y;
+              }
+              if (other.Z != 0D) {
+                Z = other.Z;
+              }
+              _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+            }
+
+            [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+            [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+            public void MergeFrom(pb::CodedInputStream input) {
+            #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+              input.ReadRawMessage(this);
+            #else
+              uint tag;
+              while ((tag = input.ReadTag()) != 0) {
+              if ((tag & 7) == 4) {
+                // Abort on any end group tag.
+                return;
+              }
+              switch(tag) {
+                  default:
+                    _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+                    break;
+                  case 9: {
+                    X = input.ReadDouble();
+                    break;
+                  }
+                  case 17: {
+                    Y = input.ReadDouble();
+                    break;
+                  }
+                  case 25: {
+                    Z = input.ReadDouble();
+                    break;
+                  }
+                }
+              }
+            #endif
+            }
+
+            #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+            [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+            [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+            void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+              uint tag;
+              while ((tag = input.ReadTag()) != 0) {
+              if ((tag & 7) == 4) {
+                // Abort on any end group tag.
+                return;
+              }
+              switch(tag) {
+                  default:
+                    _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+                    break;
+                  case 9: {
+                    X = input.ReadDouble();
+                    break;
+                  }
+                  case 17: {
+                    Y = input.ReadDouble();
+                    break;
+                  }
+                  case 25: {
+                    Z = input.ReadDouble();
+                    break;
+                  }
+                }
+              }
+            }
+            #endif
+
+          }
+
+        }
+        #endregion
 
       }
 
@@ -11750,6 +12119,8 @@ namespace VizProtobufferMessage {
           planetshineMultiplier_ = other.planetshineMultiplier_;
           defaultSpriteStyle_ = other.defaultSpriteStyle_ != null ? other.defaultSpriteStyle_.Clone() : null;
           spacecraftSpriteSize_ = other.spacecraftSpriteSize_;
+          mainCameraTrackingPoint_ = other.mainCameraTrackingPoint_;
+          showCenterOfMass_ = other.showCenterOfMass_;
           _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
         }
 
@@ -12975,6 +13346,40 @@ namespace VizProtobufferMessage {
           _hasBits0 &= ~8;
         }
 
+        /// <summary>Field number for the "mainCameraTrackingPoint" field.</summary>
+        public const int MainCameraTrackingPointFieldNumber = 71;
+        private string mainCameraTrackingPoint_ = "";
+        /**
+         * <summary>
+         *  "B" body origin, "C" aggregate center of mass, empty uses preference.
+         * </summary>
+         */
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public string MainCameraTrackingPoint {
+          get { return mainCameraTrackingPoint_; }
+          set {
+            mainCameraTrackingPoint_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+          }
+        }
+
+        /// <summary>Field number for the "showCenterOfMass" field.</summary>
+        public const int ShowCenterOfMassFieldNumber = 72;
+        private int showCenterOfMass_;
+        /**
+         * <summary>
+         *  -1 hide, 0 use preference, 1 show.
+         * </summary>
+         */
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+        [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+        public int ShowCenterOfMass {
+          get { return showCenterOfMass_; }
+          set {
+            showCenterOfMass_ = value;
+          }
+        }
+
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
         [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
         public override bool Equals(object other) {
@@ -13060,6 +13465,8 @@ namespace VizProtobufferMessage {
           if (!pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.Equals(PlanetshineMultiplier, other.PlanetshineMultiplier)) return false;
           if (!object.Equals(DefaultSpriteStyle, other.DefaultSpriteStyle)) return false;
           if (SpacecraftSpriteSize != other.SpacecraftSpriteSize) return false;
+          if (MainCameraTrackingPoint != other.MainCameraTrackingPoint) return false;
+          if (ShowCenterOfMass != other.ShowCenterOfMass) return false;
           return Equals(_unknownFields, other._unknownFields);
         }
 
@@ -13137,6 +13544,8 @@ namespace VizProtobufferMessage {
           if (HasPlanetshineMultiplier) hash ^= pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.GetHashCode(PlanetshineMultiplier);
           if (defaultSpriteStyle_ != null) hash ^= DefaultSpriteStyle.GetHashCode();
           if (HasSpacecraftSpriteSize) hash ^= SpacecraftSpriteSize.GetHashCode();
+          if (MainCameraTrackingPoint.Length != 0) hash ^= MainCameraTrackingPoint.GetHashCode();
+          if (ShowCenterOfMass != 0) hash ^= ShowCenterOfMass.GetHashCode();
           if (_unknownFields != null) {
             hash ^= _unknownFields.GetHashCode();
           }
@@ -13408,6 +13817,14 @@ namespace VizProtobufferMessage {
             output.WriteRawTag(176, 4);
             output.WriteInt32(SpacecraftSpriteSize);
           }
+          if (MainCameraTrackingPoint.Length != 0) {
+            output.WriteRawTag(186, 4);
+            output.WriteString(MainCameraTrackingPoint);
+          }
+          if (ShowCenterOfMass != 0) {
+            output.WriteRawTag(192, 4);
+            output.WriteInt32(ShowCenterOfMass);
+          }
           if (_unknownFields != null) {
             _unknownFields.WriteTo(output);
           }
@@ -13671,6 +14088,14 @@ namespace VizProtobufferMessage {
             output.WriteRawTag(176, 4);
             output.WriteInt32(SpacecraftSpriteSize);
           }
+          if (MainCameraTrackingPoint.Length != 0) {
+            output.WriteRawTag(186, 4);
+            output.WriteString(MainCameraTrackingPoint);
+          }
+          if (ShowCenterOfMass != 0) {
+            output.WriteRawTag(192, 4);
+            output.WriteInt32(ShowCenterOfMass);
+          }
           if (_unknownFields != null) {
             _unknownFields.WriteTo(ref output);
           }
@@ -13872,6 +14297,12 @@ namespace VizProtobufferMessage {
           }
           if (HasSpacecraftSpriteSize) {
             size += 2 + pb::CodedOutputStream.ComputeInt32Size(SpacecraftSpriteSize);
+          }
+          if (MainCameraTrackingPoint.Length != 0) {
+            size += 2 + pb::CodedOutputStream.ComputeStringSize(MainCameraTrackingPoint);
+          }
+          if (ShowCenterOfMass != 0) {
+            size += 2 + pb::CodedOutputStream.ComputeInt32Size(ShowCenterOfMass);
           }
           if (_unknownFields != null) {
             size += _unknownFields.CalculateSize();
@@ -14079,6 +14510,12 @@ namespace VizProtobufferMessage {
           }
           if (other.HasSpacecraftSpriteSize) {
             SpacecraftSpriteSize = other.SpacecraftSpriteSize;
+          }
+          if (other.MainCameraTrackingPoint.Length != 0) {
+            MainCameraTrackingPoint = other.MainCameraTrackingPoint;
+          }
+          if (other.ShowCenterOfMass != 0) {
+            ShowCenterOfMass = other.ShowCenterOfMass;
           }
           _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
         }
@@ -14385,6 +14822,14 @@ namespace VizProtobufferMessage {
                 SpacecraftSpriteSize = input.ReadInt32();
                 break;
               }
+              case 570: {
+                MainCameraTrackingPoint = input.ReadString();
+                break;
+              }
+              case 576: {
+                ShowCenterOfMass = input.ReadInt32();
+                break;
+              }
             }
           }
         #endif
@@ -14688,6 +15133,14 @@ namespace VizProtobufferMessage {
               }
               case 560: {
                 SpacecraftSpriteSize = input.ReadInt32();
+                break;
+              }
+              case 570: {
+                MainCameraTrackingPoint = input.ReadString();
+                break;
+              }
+              case 576: {
+                ShowCenterOfMass = input.ReadInt32();
                 break;
               }
             }

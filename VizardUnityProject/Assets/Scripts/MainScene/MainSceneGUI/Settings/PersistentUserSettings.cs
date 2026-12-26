@@ -86,8 +86,36 @@ public static class PersistentUserSettings
             persistentSettingsFromLastSave?.SpacecraftSpriteSize ?? 0, settings?.SpacecraftSpriteSize ?? 0);
     }
 
+    // Keep a separate marker choice for each tracking point. Comparing B with C is opt-in.
+    private const string BodyMarkerKey = "Vizard.ShowCMWhileTrackingB";
+    private const string CenterMarkerKey = "Vizard.ShowCMWhileTrackingC";
+    internal static (bool body, bool center) MarkerPreferences = (false, true);
+
+    internal static void SelectTrackingPoint(bool center)
+    {
+        VizardGUISettings.TrackCenterOfMass = center;
+        currentSessionUserAppliedSettings.MainCameraTrackingPoint = center ? "C" : "B";
+    }
+
+    internal static void SetCenterOfMassVisible(bool visible)
+    {
+        VizardGUISettings.ShowCenterOfMass = visible;
+        if (VizardGUISettings.TrackCenterOfMass) MarkerPreferences.center = visible;
+        else MarkerPreferences.body = visible;
+    }
+
     internal static void ApplyScenarioCameraSettings(VizSettings settings)
     {
+        // Launch overrides never become user preferences. A later menu choice does.
+        VizardGUISettings.TrackCenterOfMass = settings?.MainCameraTrackingPoint switch
+        {
+            "B" => false,
+            "C" => true,
+            _ => currentSessionUserAppliedSettings.MainCameraTrackingPoint == "C"
+        };
+        VizardGUISettings.MarkerVisibility = MarkerPreferences;
+        if (settings?.ShowCenterOfMass is -1 or 1)
+            VizardGUISettings.ShowCenterOfMass = settings.ShowCenterOfMass == 1;
         scenarioSolarShadowLimit = null;
         scenarioReflectionQuality = null;
         scenarioPlanetshineMultiplier = null;
@@ -148,6 +176,8 @@ public static class PersistentUserSettings
     };
     public static void WritePersistentSettings()
     {
+        PlayerPrefs.SetInt(BodyMarkerKey, MarkerPreferences.body ? 1 : 0);
+        PlayerPrefs.SetInt(CenterMarkerKey, MarkerPreferences.center ? 1 : 0);
         PlayerPrefs.SetInt(SolarShadowKey, userSolarShadowLimit);
         PlayerPrefs.SetInt(ReflectionKey, (int)userReflectionQuality);
         PlayerPrefs.SetFloat(PlanetshineKey, userPlanetshineMultiplier);
@@ -166,6 +196,7 @@ public static class PersistentUserSettings
 
     public static void ReadPersistentSettings()
     {
+        MarkerPreferences = (PlayerPrefs.GetInt(BodyMarkerKey, 0) == 1, PlayerPrefs.GetInt(CenterMarkerKey, 1) == 1);
         int limit = PlayerPrefs.GetInt(SolarShadowKey, DefaultSolarShadowLimit);
         SolarShadowLimit = System.Array.IndexOf(SolarShadowLimits, limit) >= 0 ? limit : DefaultSolarShadowLimit;
         int quality = PlayerPrefs.GetInt(ReflectionKey, (int)DefaultReflectionQuality);
@@ -199,6 +230,8 @@ public static class PersistentUserSettings
         
         persistentSettingsFromLastSave = defaultSettings.Clone();
         currentSessionUserAppliedSettings = defaultSettings.Clone();
+        MarkerPreferences = (false, true);
+        ApplyScenarioCameraSettings(null);
         SetOrbitLineSegmentsPer360(persistentSettingsFromLastSave.OrbitLineSegments,false);
     }
 

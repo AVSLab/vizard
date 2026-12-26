@@ -64,6 +64,21 @@ public class ViewMenuMethods : MonoBehaviour
 	[Header("Live Sync Setting")]
 	public Toggle forceSyncSettingsToggle;
 
+	private Toggle centerOfMassToggle;
+
+	private void Awake()
+	{
+		if (DataManager.UseVR || !showVelFrameToggle) return;
+		centerOfMassToggle = TrackingPointMenu.AddMarkerToggle(showVelFrameToggle, "Show Center of Mass",
+			showVelFrameToggle.transform.GetSiblingIndex() + 1);
+	}
+
+	private void Update()
+	{
+		if (!centerOfMassToggle) return;
+		TrackingPointMenu.SyncMarker(centerOfMassToggle, MainCameraUtilities.TryGetCenterOfMass(out _));
+	}
+
 	void OnEnable()
 	{
 		CheckForPlanets();

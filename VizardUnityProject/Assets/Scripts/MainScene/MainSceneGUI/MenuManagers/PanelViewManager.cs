@@ -66,6 +66,15 @@ public class PanelViewManager : MonoBehaviour
         VizardGUISettings.ColorWheelPanel = colorWheelPanel;
         VizardGUISettings.FadingStatusTextBox = fadingStatusText;
         addCameraButton.onClick.AddListener(AddStandardCameraPanel);
+        if (!DataManager.UseVR && cameraSubPanel)
+        {
+            var range = cameraSubPanel.transform.Find("Show RangeToTargetDisplay");
+            if (range && range.TryGetComponent<Toggle>(out var template))
+            {
+                cameraSubPanel.AddComponent<TrackingPointMenu>().Initialize(template);
+                ResizePanel(cameraSubPanel);
+            }
+        }
         camsBoresightToggle.GetComponent<Toggle>().onValueChanged.AddListener(ShowCameraBoresightsHUD);
         camsFrustumToggle.GetComponent<Toggle>().onValueChanged.AddListener(ShowCameraFrustumsHUD);
         camsPreviewToggle.GetComponent<Toggle>().onValueChanged.AddListener(ShowCameraPreviewsHUD);

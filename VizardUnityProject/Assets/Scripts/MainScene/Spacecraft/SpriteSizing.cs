@@ -10,7 +10,7 @@ internal static class SpriteSizing
     internal const int MaxSize = 20;
     internal const float PointsPerStep = 3f; // [logical px]
     private static int displayFrame = -1;
-    private static float displayScale = 1f;
+    private static float displayScale;
 
     internal static bool Valid(int size) => size >= 1 && size <= MaxSize;
 
@@ -25,11 +25,16 @@ internal static class SpriteSizing
             if (displayFrame != Time.frameCount)
             {
                 displayFrame = Time.frameCount;
-                displayScale = ReadDisplayScale();
+                displayScale = ResolveDisplayScale(ReadDisplayScale(), displayScale);
             }
             return displayScale;
         }
     }
+
+    // Losing focus can temporarily remove the active window. Keep the last known scale
+    // until the OS supplies the current window's scale again, including on a new display.
+    internal static float ResolveDisplayScale(float measured, float previous) =>
+        measured > 0 && float.IsFinite(measured) ? measured : previous > 0 ? previous : 1f;
 
     private static float ReadDisplayScale()
     {
@@ -41,20 +46,15 @@ internal static class SpriteSizing
 #elif UNITY_STANDALONE_OSX
         // Retina uses backing pixels per window point, independent of a monitor's physical DPI.
         var window = Send(ApplicationInstance, MainWindow);
-        if (window != System.IntPtr.Zero)
-        {
-            double scale = WindowScale(window, BackingScale);
-            if (scale > 0) return (float)scale;
-        }
+        // A player launched in the background may never have had a main window.
+        if (window == System.IntPtr.Zero && displayScale == 0)
+            window = Send(GetClass("NSScreen"), Selector("mainScreen"));
+        return window == System.IntPtr.Zero ? 0f : (float)WindowScale(window, BackingScale);
 #elif UNITY_STANDALONE_WIN
         var window = GetActiveWindow();
-        if (window != System.IntPtr.Zero)
-        {
-            uint dpi = GetDpiForWindow(window);
-            if (dpi > 0) return dpi / 96f;
-        }
-#endif
-#if !UNITY_EDITOR
+        if (window != System.IntPtr.Zero) return GetDpiForWindow(window) / 96f;
+        return displayScale == 0 ? GetDpiForSystem() / 96f : 0f;
+#else
         // Other platforms may only report approximate DPI, or zero when unavailable.
         return Mathf.Clamp(Mathf.Round(Screen.dpi / 24f) * 0.25f, 1f, 4f);
 #endif
@@ -78,6 +78,8 @@ internal static class SpriteSizing
     private static extern System.IntPtr GetActiveWindow();
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(System.IntPtr window);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetDpiForSystem();
 #endif
 
     // Use view depth, not radial distance, so a marker keeps its size near screen edges.

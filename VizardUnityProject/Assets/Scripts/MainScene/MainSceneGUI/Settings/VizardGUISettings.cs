@@ -36,6 +36,17 @@ public static class VizardGUISettings
     public static bool AllEffectorCSOn;
     public static bool ShowHillFrame;
     public static bool ShowVelocityFrame;
+    internal static bool TrackCenterOfMass;
+    internal static (bool body, bool center) MarkerVisibility = (false, true);
+    internal static bool ShowCenterOfMass
+    {
+        get => TrackCenterOfMass ? MarkerVisibility.center : MarkerVisibility.body;
+        set
+        {
+            if (TrackCenterOfMass) MarkerVisibility.center = value;
+            else MarkerVisibility.body = value;
+        }
+    }
 
     //Orbit Lines	
     public static bool OsculatingOrbitLinesVisible = true;
@@ -618,6 +629,8 @@ public static class VizardGUISettings
         AllEffectorCSOn = false;
         ShowHillFrame = false;
         ShowVelocityFrame = false;
+        TrackCenterOfMass = false;
+        MarkerVisibility = (false, true);
 
         OsculatingOrbitLinesVisible = true;
 

@@ -190,6 +190,40 @@ public class TruePathProjectionTests : PlaybackTestFixture
         Assert.That(Vector3.Distance(far, farRay * ratio), Is.LessThan(0.05f), "Projected position along the camera ray");
     }
 
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    public void ActualOrbitUsesEachSamplesCenterAndAttitude(int mode)
+    {
+        Settings.TruePathLineMode = mode;
+        Settings.SpacecraftRelativeOrbitMode = 3;
+        Bodies.SpacecraftLocalViewScale = 1; // [Unity units/m]
+        Cameras.DistanceToProjectionWallUnityUnits = Wall;
+        Cameras.MainCamera.gameObject.AddComponent<ZoomController>().PlaceCamera(30); // [m]
+        if (mode == 2) PlaceMovingChief(20); // [m]
+        // The fixture parents both stand-in vehicles to the moving camera.
+        Cameras.CameraTarget.transform.position = Vector3.zero;
+        for (int i = 1; i < 3; i++)
+        {
+            var craft = MessageList.GetMessageAtIndex(i).Spacecraft[0];
+            craft.Rotation.Add(new[] { 0d, 0d, i == 1 ? 1d : 0d });
+            craft.CenterOfMassB = new VizMessage.Types.Spacecraft.Types.CenterOfMassOffset { Y = i }; // [m]
+        }
+        planet.UpdateCelestialBody();
+        line.CallTruePathUpdate();
+        var history = line.Sample_mySpacecraftPositionHistoryBSK(0, 3);
+        Assert.AreEqual(MessageList.GetMessageAtIndex(0).Spacecraft[0].Position[1], history[0][1]);
+        Assert.AreEqual(MessageList.GetMessageAtIndex(1).Spacecraft[0].Position[1] - 1, history[1][1]);
+        Assert.AreEqual(MessageList.GetMessageAtIndex(2).Spacecraft[0].Position[1] + 2, history[2][1]);
+        Assert.That(Vector3.Distance(line.Sample_pointToDrawOnscreen(2), 2 * Vector3.right), Is.LessThan(0.001f));
+        Settings.TrackCenterOfMass = true;
+        Cameras.CameraTarget.transform.position = 2 * Vector3.left;
+        planet.UpdateCelestialBody();
+        line.CallTruePathUpdate();
+        Assert.Less(line.Sample_pointToDrawOnscreen(2).magnitude, 0.001f);
+        AllocationAssert.NoManagedAllocations(line.CallTruePathUpdate);
+    }
+
     [Test]
     public void LiveAppendProjectsOnlyNewPointsAcrossTheWall()
     {
@@ -215,6 +249,40 @@ public class TruePathProjectionTests : PlaybackTestFixture
         MessageList.VisibleHistoryUpdateCount++;
         line.CallTruePathUpdate();
         Assert.AreEqual(appended, line.truePathLinePlotter.pointsToDrawOnscreen[4]);
+    }
+
+    [TestCase(5, 0f, TestName = "BodyFixedFrameStaysAtBWhileChiefMassMoves")]
+    [TestCase(2, 1f, TestName = "ChiefRelativeFrameFollowsMovingCenter")]
+    public void MovingMassDistinguishesBodyFixedAndChiefRelativeTrajectories(int mode, float expectedMotion)
+    {
+        Settings.TruePathLineMode = mode;
+        Settings.FixedBodyIsSpacecraft = true;
+        Settings.FixedBodyIndex = Settings.ChiefSpacecraftIndex = 1;
+        Settings.SpacecraftRelativeOrbitMode = 3; // inertial axes
+        Bodies.SpacecraftLocalViewScale = 1; // [Unity units/m]
+        Cameras.DistanceToProjectionWallUnityUnits = Wall;
+        Cameras.MainCamera.gameObject.AddComponent<ZoomController>().PlaceCamera(30); // [m]
+
+        // Both bodies remain stationary. Only the reference spacecraft's C moves.
+        for (int i = 0; i < 3; i++)
+        {
+            var vehicles = MessageList.GetMessageAtIndex(i).Spacecraft;
+            vehicles[0].Position[0] = Center + Radius;
+            vehicles[0].Position[1] = 0;
+            vehicles[0].Rotation.Add(new[] { 0d, 0d, 0d });
+            vehicles[0].CenterOfMassB = new VizMessage.Types.Spacecraft.Types.CenterOfMassOffset { Y = 0.25 }; // [m]
+            vehicles[1].Position[0] = Center + Radius + 10; // [m]
+            vehicles[1].Rotation.Add(new[] { 0d, 0d, 0d });
+            vehicles[1].CenterOfMassB = new VizMessage.Types.Spacecraft.Types.CenterOfMassOffset { Y = i * 0.5 }; // [m]
+        }
+        Cameras.CameraTarget.transform.position = Vector3.zero;
+        Craft.SpacecraftList[1].transform.position = Vector3.back * 10; // [Unity units]
+        planet.UpdateCelestialBody();
+        line.CallTruePathUpdate();
+        var current = line.Sample_pointToDrawOnscreen(2);
+        var start = line.Sample_pointToDrawOnscreen(0);
+        Assert.AreEqual(0.25f, current.x, 0.001f, "The plotted spacecraft follows its own C");
+        Assert.AreEqual(expectedMotion, start.x - current.x, 0.001f);
     }
 
     [Test]

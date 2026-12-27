@@ -110,7 +110,8 @@ public class ObjectLabel : MonoBehaviour
 #else
 		Vector3 screen = cameraToUse.WorldToScreenPoint(targetTransform.position);
 		Vector2 anchor = new Vector2(screen.x, screen.y) + screenOffset;
-		float scale = mainCanvasRect.localScale.x;
+		// The label layer can compensate for an independent menu and panel zoom.
+		float scale = labelRect.lossyScale.x;
 		if (spacecraft)
 		{
 			// Axis and sensor labels have their own anchors on the same spacecraft.

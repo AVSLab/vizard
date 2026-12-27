@@ -207,8 +207,13 @@ public class SettingsPanelMethods : MonoBehaviour
 		ambientLightingSlider.onValueChanged.AddListener(UpdateBrightness);
 		emissiveSlider.onValueChanged.AddListener(UpdateSpacecraftShaderEmissive);
 
-		GUIReferenceResolutionHeight.onEndEdit.AddListener(ChangeGUIReferenceResolution);
-		resetGUIReferenceResolution.onClick.AddListener(ResetGUIReferenceResolution);
+		if (GetComponentInParent<DesktopInterface>() is { } desktop)
+			CreateInterfaceSizeControl(desktop);
+		else
+		{
+			GUIReferenceResolutionHeight.onEndEdit.AddListener(ChangeGUIReferenceResolution);
+			resetGUIReferenceResolution.onClick.AddListener(ResetGUIReferenceResolution);
+		}
 		
 		sunIntensity.onEndEdit.AddListener(UpdateSunOrMainLightIntensitySetting);
 		attenuateSunWithDistanceToggle.onValueChanged.AddListener(UpdateLightAttenuation);
@@ -258,7 +263,7 @@ public class SettingsPanelMethods : MonoBehaviour
 		ambientLightingSlider.value = RenderSettings.ambientIntensity;
 		emissiveSlider.value = (float) PersistentUserSettings.persistentSettingsFromLastSave.SpacecraftShadowBrightness;
 		
-		ShowCurrentGUIReferenceResolution();
+		if (!GetComponentInParent<DesktopInterface>()) ShowCurrentGUIReferenceResolution();
 		refreshSizeFields?.Invoke();
 		UpdateScalesText();
 		
@@ -513,6 +518,30 @@ public class SettingsPanelMethods : MonoBehaviour
 		{
 			VizInputUtilities.ForceBroadcastSyncSettings = isOn;
 		}
+	}
+
+	internal void CreateInterfaceSizeControl(DesktopInterface desktop)
+	{
+		var row = GUIReferenceResolutionHeight.transform.parent;
+		row.parent.Find("GUIScalingText").GetComponent<TextMeshProUGUI>().text = "Interface";
+		row.GetComponent<TextMeshProUGUI>().text = "Menu and panel size";
+		GUIReferenceResolutionHeight.gameObject.SetActive(false);
+		var dropdown = Instantiate(Resources.Load<TMP_Dropdown>("Prefabs/GUIGenerics/GenericDropdown"), row);
+		dropdown.name = "InterfaceSize";
+		var background = dropdown.template.GetComponent<Image>();
+		background.color = new Color32(55, 57, 71, 246);
+		var box = (RectTransform)dropdown.transform;
+		box.anchorMin = box.anchorMax = box.pivot = new Vector2(0, .5f);
+		box.anchoredPosition = new Vector2(155, 0);
+		box.sizeDelta = new Vector2(160, 24);
+		desktop.Bind(dropdown);
+
+		var reset = (RectTransform)resetGUIReferenceResolution.transform;
+		reset.anchorMin = reset.anchorMax = reset.pivot = new Vector2(0, .5f);
+		reset.anchoredPosition = new Vector2(340, 0);
+		reset.sizeDelta = new Vector2(54, 21);
+		reset.GetComponentInChildren<TextMeshProUGUI>(true).text = "Reset";
+		resetGUIReferenceResolution.onClick.AddListener(() => desktop.Choose(100));
 	}
 
 	private void ShowCurrentGUIReferenceResolution()

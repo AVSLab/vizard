@@ -62,6 +62,14 @@ public class AspectRatioMethods : UIBehaviour
         base.OnRectTransformDimensionsChange();
         ForceAspectRatio();
     }
+    // A square window at minimum height also has to satisfy the minimum width.
+    internal static Vector2Int WindowSize(float aspect, int height, float pointsToPixels)
+    {
+        height = Mathf.Max(height, Mathf.CeilToInt(pointsToPixels *
+            Mathf.Max(DesktopDisplay.MinimumHeight, DesktopDisplay.MinimumWidth / aspect)));
+        return new Vector2Int(Mathf.RoundToInt(aspect * height), height);
+    }
+
     /// <summary>
     /// Forces the width of the Vizard window to the desired aspect ratio for the Vizard window's height
     /// </summary>
@@ -73,7 +81,13 @@ public class AspectRatioMethods : UIBehaviour
             {
                 if (forceAspectRatio) //Calculate new width if user has chosen a specific aspect ratio
                 {
-                    Screen.SetResolution(Mathf.RoundToInt(widthToHeightRatio * Screen.height), Screen.height, false);
+                    float minimumScale = 0f;
+#if UNITY_STANDALONE_OSX && !UNITY_EDITOR
+                    if (TryGetComponent<DesktopInterface>(out _)) minimumScale = DesktopDisplay.Scale;
+#endif
+                    var size = WindowSize(widthToHeightRatio, Screen.height, minimumScale);
+                    if (size.x != Screen.width || size.y != Screen.height)
+                        Screen.SetResolution(size.x, size.y, false);
                 }
             }
             else //If in full screen mode, turn off forceAspectRatio

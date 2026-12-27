@@ -906,6 +906,8 @@ public static class MessageList
         filepath = filename;
         if (!InBufferLoad)
         {
+            // A missing or inaccessible file must leave the startup screen ready to retry.
+            using var msgFile = File.Open(filepath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             ResetMessageListVariables();
             InBufferLoad = true;
             ClearBuffer();
@@ -915,7 +917,7 @@ public static class MessageList
             
             int messageReadAttempt = 0; // frames are indexed at 0
 
-            using (FileStream msgFile = File.Open(filepath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            try
             {
                 bool firstMsg = true;
                 while (msgFile.Position < msgFile.Length)
@@ -959,8 +961,11 @@ public static class MessageList
                     }
                 }
             }
-        }        
-        InBufferLoad = false;
+            finally
+            {
+                InBufferLoad = false;
+            }
+        }
         if (timestepsTotal == 0)
         {
             return false;

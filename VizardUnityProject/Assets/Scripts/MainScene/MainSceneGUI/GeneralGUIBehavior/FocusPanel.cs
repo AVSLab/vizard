@@ -29,6 +29,20 @@ public class FocusPanel : MonoBehaviour, IPointerDownHandler {
 		panel = GetComponent <RectTransform> ();  
 	}
 
+	void OnEnable()
+	{
+		OnRectTransformDimensionsChange();
+		if (panel) GetComponentInParent<DesktopInterface>()?.PanelOpened(panel);
+	}
+
+	// Some panels change height when the selected tab changes.
+	private void OnRectTransformDimensionsChange()
+	{
+		if (panel && isActiveAndEnabled && panel.parent is RectTransform container && container.TryGetComponent<GUIPanelLayout>(out _)
+		    && container.GetComponentInParent<DesktopInterface>())
+			DesktopLayout.KeepVisible(panel, container);
+	}
+
 	public void OnPointerDown (PointerEventData data) {
 		panel.SetAsLastSibling ();
 	}

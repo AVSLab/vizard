@@ -19,6 +19,7 @@
 #if UNITY_INCLUDE_TESTS
 using System.Collections;
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
 using TMPro;
 using UnityEngine;
@@ -94,8 +95,6 @@ public class LiveSimulationStartupTests : PlaybackTestFixture
         screen.enabled = false; // Skip Start's command-line parsing and global resets.
         screen.filepathText = Control<TextMeshProUGUI>();
         screen.errorText = Control<TextMeshProUGUI>();
-        screen.connectionText = Control<TextMeshProUGUI>();
-        screen.modeText = Control<TextMeshProUGUI>();
         screen.selectFileButton = Control<Button>();
         screen.socketAddressInput = Control<TMP_InputField>();
         screen.socketAddressInput.textComponent = Control<TextMeshProUGUI>();
@@ -105,6 +104,23 @@ public class LiveSimulationStartupTests : PlaybackTestFixture
         screen.liveStreamingToggle = Control<Toggle>();
         screen.noDisplayToggle = Control<Toggle>();
         screen.rxOnlyToggle.isOn = false;
+
+        var tabs = screen.sourceTabs = Control<StartupSourceTabs>();
+        tabs.enabled = false;
+        tabs.playbackTab = Control<Toggle>();
+        tabs.liveTab = Control<Toggle>();
+        tabs.playbackTab.group = tabs.liveTab.group = Control<ToggleGroup>();
+        tabs.playback = Control<Image>().rectTransform;
+        tabs.live = Control<Image>().rectTransform;
+        tabs.playback.sizeDelta = new Vector2(358, 56);
+        tabs.live.sizeDelta = new Vector2(358, 140);
+        tabs.startButton = Control<Button>();
+        tabs.fileField = Control<Button>();
+        tabs.actionLabel = Control<TextMeshProUGUI>();
+        tabs.filename = Control<TextMeshProUGUI>();
+        tabs.version = Control<TextMeshProUGUI>();
+        tabs.liveTab.isOn = true;
+        tabs.Initialize(screen);
     }
 
     private T Control<T>() where T : Component
@@ -112,7 +128,6 @@ public class LiveSimulationStartupTests : PlaybackTestFixture
         var child = new GameObject(typeof(T).Name, typeof(RectTransform));
         child.transform.SetParent(screen.transform, false);
         var control = child.AddComponent<T>();
-        if (control is Toggle) child.AddComponent<TextMeshProUGUI>();
         return control;
     }
 
@@ -138,6 +153,181 @@ public class LiveSimulationStartupTests : PlaybackTestFixture
         Assert.AreEqual(enabled, screen.rxTxToggle.interactable);
         Assert.AreEqual(enabled, screen.liveStreamingToggle.interactable);
         Assert.AreEqual(enabled, screen.noDisplayToggle.interactable);
+        Assert.AreEqual(enabled, screen.sourceTabs.playbackTab.interactable);
+        Assert.AreEqual(enabled, screen.sourceTabs.liveTab.interactable);
+        Assert.AreEqual(enabled, screen.sourceTabs.startButton.interactable);
+        Assert.AreEqual(enabled, screen.sourceTabs.fileField.interactable);
+    }
+
+    [Test]
+    public void DamagedPreferencesAllowCommandLineStartupAndCanBeReplaced()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "truncated");
+            var preferences = DataManager.LoadUserData(path);
+            Assert.IsNull(preferences);
+            screen.RestoreOptions(preferences);
+            screen.ConfigureStartupScreen(new[] { "-directComm", "tcp://localhost:5556" });
+            Assert.AreEqual(1, screen.Starts);
+
+            var saved = new Save { lastCommMode = "RxOnly", lastDisplayMode = "NoDisplay" };
+            DataManager.WriteUserData(path, saved);
+            var restored = DataManager.LoadUserData(path);
+            Assert.AreEqual(saved.lastCommMode, restored.lastCommMode);
+            Assert.AreEqual(saved.lastDisplayMode, restored.lastDisplayMode);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Test]
+    public void UnwritablePreferencesDoNotInterruptStartup()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            using var locked = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None);
+            Assert.DoesNotThrow(() => DataManager.WriteUserData(path, new Save()));
+            Assert.IsNull(DataManager.LoadUserData(path));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Test]
+    public void PlaybackOpensFirstEvenWithSavedBroadcastAndDisplayChoices()
+    {
+        screen.RestoreOptions(new Save { lastFilePath = "previous.bin", lastCommMode = "RxOnly",
+            lastDisplayMode = "NoDisplay" });
+        screen.ConfigureStartupScreen(new[] { "Vizard" });
+        var tabs = screen.sourceTabs;
+        Assert.IsTrue(tabs.playbackTab.isOn);
+        Assert.AreEqual("previous.bin", DataManager.LastDirectory);
+        Assert.Zero(screen.Starts);
+        Assert.Zero(screen.Loads);
+        tabs.liveTab.isOn = true;
+        Assert.IsTrue(screen.rxOnlyToggle.isOn);
+        Assert.IsTrue(screen.noDisplayToggle.isOn);
+        Assert.IsFalse(screen.rxTxToggle.isOn);
+        Assert.IsFalse(screen.liveStreamingToggle.isOn);
+    }
+
+#if UNITY_EDITOR
+    [Test]
+    public void StartupSceneUsesExclusiveTabsAndIgnoresSimulationZoom()
+    {
+        var scene = UnityEditor.SceneManagement.EditorSceneManager.OpenPreviewScene(
+            "Assets/Scenes/VizardStartupScene.unity");
+        try
+        {
+            var original = scene.GetRootGameObjects()
+                .SelectMany(root => root.GetComponentsInChildren<StartUpScreenManager>(true)).Single();
+            Assert.AreSame(original, original.sourceTabs.startButton.onClick.GetPersistentTarget(0));
+            Assert.IsTrue(original.selectFileButton.transform.IsChildOf(original.sourceTabs.playback));
+            Assert.IsTrue(original.socketAddressInput.transform.IsChildOf(original.sourceTabs.live));
+            Assert.AreSame(original.rxOnlyToggle.group, original.rxTxToggle.group);
+            Assert.AreSame(original.noDisplayToggle.group, original.liveStreamingToggle.group);
+            Assert.AreNotSame(original.rxOnlyToggle.group, original.noDisplayToggle.group);
+
+            var canvas = Control<CanvasScaler>();
+            ((RectTransform)canvas.transform).sizeDelta = new Vector2(640, 480);
+            var tabs = Object.Instantiate(original.sourceTabs, canvas.transform);
+            tabs.Initialize(screen);
+            var desktop = canvas.gameObject.AddComponent<DesktopInterface>();
+            desktop.Configure(canvas, 200, 0);
+            Assert.AreEqual(DesktopDisplay.Scale, canvas.scaleFactor);
+            Assert.IsTrue(tabs.playbackTab.isOn);
+            Assert.IsTrue(tabs.playback.gameObject.activeSelf);
+            var panel = (RectTransform)tabs.transform;
+            float top = panel.anchoredPosition.y + panel.rect.yMax;
+            tabs.liveTab.OnSubmit(null);
+            Assert.IsTrue(tabs.live.gameObject.activeSelf);
+            Assert.IsFalse(tabs.playbackTab.isOn);
+            Assert.IsFalse(tabs.playback.gameObject.activeSelf);
+            Assert.AreEqual(top, panel.anchoredPosition.y + panel.rect.yMax);
+            Assert.AreEqual(Vector3.one, panel.localScale);
+            Assert.AreEqual("Connect", tabs.actionLabel.text);
+            tabs.playbackTab.OnSubmit(null);
+            Assert.AreEqual("Start visualization", tabs.actionLabel.text);
+            Assert.IsFalse(tabs.live.gameObject.activeSelf);
+        }
+        finally
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(scene);
+        }
+    }
+#endif
+
+    [Test]
+    public void SwitchingSourcesPreservesEntriesAndFitsBothViews()
+    {
+        var tabs = screen.sourceTabs;
+        var panel = (RectTransform)tabs.transform;
+        ((RectTransform)screen.transform).sizeDelta = new Vector2(400, 180);
+        screen.socketAddressInput.text = "tcp://localhost:5556";
+        screen.filepathText.text = Path.Combine("run", "example.bin");
+        screen.noDisplayToggle.isOn = true;
+        tabs.playbackTab.isOn = true;
+        tabs.Refresh();
+        Assert.IsTrue(tabs.playback.gameObject.activeSelf);
+        Assert.IsFalse(tabs.live.gameObject.activeSelf);
+        Assert.AreEqual("Start visualization", tabs.actionLabel.text);
+        Assert.AreEqual("example.bin", tabs.filename.text);
+        float height = panel.rect.height;
+        Assert.AreEqual(1, panel.localScale.y);
+
+        tabs.liveTab.isOn = true;
+        Assert.IsFalse(tabs.playback.gameObject.activeSelf);
+        Assert.IsTrue(tabs.live.gameObject.activeSelf);
+        Assert.AreEqual("Connect", tabs.actionLabel.text);
+        Assert.AreEqual("tcp://localhost:5556", screen.socketAddressInput.text);
+        Assert.IsTrue(screen.noDisplayToggle.isOn);
+        Assert.Greater(panel.rect.height, height);
+        Assert.LessOrEqual(panel.rect.height * panel.localScale.y, 180.001f);
+        screen.StartVisualizationButtonClicked();
+        Assert.AreEqual(1, screen.Starts);
+        Assert.IsTrue(DataManager.InNoDisplayMode);
+        Assert.AreEqual(Path.Combine("run", "example.bin"), screen.filepathText.text);
+    }
+
+    [Test]
+    public void EmptySourceDoesNotFallBackToTheOtherTab()
+    {
+        var tabs = screen.sourceTabs;
+        screen.socketAddressInput.text = "   ";
+        screen.filepathText.text = Path.Combine(Application.dataPath, "Tests", "TestMessageFiles", BufferRecording);
+        screen.StartVisualizationButtonClicked();
+        StringAssert.Contains("socket", screen.errorText.text);
+        screen.socketAddressInput.text = "tcp://localhost:5556";
+        tabs.playbackTab.isOn = true;
+        Assert.IsEmpty(screen.errorText.text);
+        screen.filepathText.text = "";
+        screen.StartVisualizationButtonClicked();
+        StringAssert.Contains("file", screen.errorText.text);
+        Assert.Zero(screen.Starts);
+        Assert.Zero(screen.Loads);
+    }
+
+    [Test]
+    public void FailedCommandLineFileCanBeReplacedWithoutRestarting()
+    {
+        var tabs = screen.sourceTabs;
+        string missing = Path.Combine(Application.temporaryCachePath, System.Guid.NewGuid() + ".bin");
+        screen.ConfigureStartupScreen(new[] { "-loadFile", missing });
+        tabs.Refresh();
+        Assert.IsTrue(tabs.playbackTab.isOn);
+        Assert.IsFalse(MessageList.InBufferLoad);
+        Assert.Zero(screen.Loads);
+        StringAssert.Contains("Cannot open", screen.errorText.text);
+        float withError = ((RectTransform)tabs.transform).rect.height;
+        tabs.liveTab.isOn = true;
+        tabs.playbackTab.isOn = true;
+        Assert.IsEmpty(screen.errorText.text);
+        Assert.Less(((RectTransform)tabs.transform).rect.height, withError);
+        screen.filepathText.text = Path.Combine(Application.dataPath, "Tests", "TestMessageFiles", BufferRecording);
+        screen.StartVisualizationButtonClicked();
+        Assert.AreEqual(1, screen.Loads);
+        Assert.Zero(screen.Starts);
     }
 
     [Test]
@@ -178,7 +368,10 @@ public class LiveSimulationStartupTests : PlaybackTestFixture
     public void CommandLineKeepsOneListenerUntilTheFirstFrame(string mode, bool noDisplay)
     {
         const string address = "tcp://127.0.0.1:5556";
+        screen.sourceTabs.playbackTab.isOn = true;
         screen.ConfigureStartupScreen(new[] { "Vizard", "-batchmode", mode, address });
+        Assert.IsTrue(screen.sourceTabs.liveTab.isOn);
+        Assert.AreEqual(!noDisplay, screen.liveStreamingToggle.isOn);
         Assert.AreEqual(address, DataManager.SocketAddress);
         Assert.AreEqual(noDisplay, DataManager.InNoDisplayMode);
         Assert.IsFalse(DataManager.SocketIsReceiveOnly);
@@ -204,11 +397,12 @@ public class LiveSimulationStartupTests : PlaybackTestFixture
         screen.CanConnect = false;
         screen.ConfigureStartupScreen(new[] { "-directComm", "bad-address" });
         Assert.AreEqual(1, screen.Starts);
-        Assert.AreEqual(Color.red, screen.errorText.color);
+        Assert.AreEqual(StartUpScreenManager.ErrorColor, screen.errorText.color);
         CheckControls(true);
 
         screen.socketAddressInput.text = "";
-        Assert.IsFalse(screen.rxTxToggle.interactable);
+        Assert.IsTrue(screen.rxTxToggle.interactable);
+        Assert.IsEmpty(screen.errorText.text);
         const string corrected = "tcp://127.0.0.1:5556";
         screen.socketAddressInput.text = corrected;
         CheckControls(true);
@@ -235,7 +429,7 @@ public class LiveSimulationStartupTests : PlaybackTestFixture
         Assert.AreEqual(1, screen.Stops);
         Assert.Zero(screen.Loads);
         CheckControls(true);
-        Assert.AreEqual(Color.red, screen.errorText.color);
+        Assert.AreEqual(StartUpScreenManager.ErrorColor, screen.errorText.color);
         StringAssert.Contains("Timed out", screen.errorText.text);
 
         screen.StartVisualizationButtonClicked();
@@ -296,7 +490,7 @@ public class LiveSimulationStartupTests : PlaybackTestFixture
         Assert.AreEqual(1, screen.Starts);
         Assert.Zero(screen.Loads);
         Assert.Zero(screen.Stops);
-        Assert.AreEqual(Color.red, screen.errorText.color);
+        Assert.AreEqual(StartUpScreenManager.ErrorColor, screen.errorText.color);
         CheckControls(true);
     }
 
@@ -304,7 +498,8 @@ public class LiveSimulationStartupTests : PlaybackTestFixture
     [TestCase(true)]
     public void RecordingLoadsImmediatelyWithoutOpeningASocket(bool commandLine)
     {
-        screen.socketAddressInput.text = "";
+        screen.rxOnlyToggle.isOn = true;
+        screen.noDisplayToggle.isOn = true;
         string path = Path.Combine(Application.dataPath, "Tests", "TestMessageFiles", BufferRecording);
         if (commandLine)
         {
@@ -312,10 +507,17 @@ public class LiveSimulationStartupTests : PlaybackTestFixture
         }
         else
         {
+            screen.sourceTabs.playbackTab.isOn = true;
             screen.filepathText.text = path;
             screen.StartVisualizationButtonClicked();
         }
         Assert.AreEqual(595, MessageList.TimestepsTotal);
+        Assert.IsFalse(DataManager.IsLiveSim);
+        Assert.IsFalse(DataManager.SocketIsReceiveOnly);
+        Assert.IsFalse(DataManager.InNoDisplayMode);
+        Assert.IsEmpty(DataManager.SocketAddress);
+        Assert.AreEqual("test", screen.socketAddressInput.text);
+        Assert.AreEqual(path, DataManager.FilePath);
         Assert.Zero(screen.Starts);
         Assert.AreEqual(1, screen.Loads);
     }

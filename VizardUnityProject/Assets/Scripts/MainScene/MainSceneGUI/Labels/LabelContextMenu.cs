@@ -64,6 +64,8 @@ internal sealed class LabelContextMenu
             if (!choices[selected].Target || Input.GetKeyDown(KeyCode.Escape) || open ||
                 (Input.GetMouseButtonDown(0) && !RectTransformUtility.RectangleContainsScreenPoint(panel, pointer)))
                 Close();
+            else if (panel.parent is RectTransform container && container.TryGetComponent<DesktopInterface>(out _))
+                DesktopLayout.KeepVisible(panel, container);
             if (!open) return;
         }
 

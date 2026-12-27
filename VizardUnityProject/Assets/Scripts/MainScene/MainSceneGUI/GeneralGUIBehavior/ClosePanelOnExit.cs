@@ -24,13 +24,28 @@ using UnityEngine.EventSystems;
 /// </summary>
 public class ClosePanelOnExit : MonoBehaviour, IPointerExitHandler{
 
-	private RectTransform panel;
+	private ClosePanelOnExit owner, submenu;
 
-	void Awake () {
-		panel = GetComponent <RectTransform> ();  
+	internal void SetSubmenu(ClosePanelOnExit child)
+	{
+		if (submenu && submenu != child) submenu.gameObject.SetActive(false);
+		submenu = child;
+		if (child) child.owner = this;
 	}
 
-	public void OnPointerExit(PointerEventData data){
-		panel.gameObject.SetActive (false);
+	private void OnDisable()
+	{
+		SetSubmenu(null);
+		if (owner) owner.submenu = null;
+		owner = null;
+	}
+
+	public void OnPointerExit(PointerEventData data)
+	{
+		var next = data.pointerCurrentRaycast.gameObject;
+		if (submenu && next && next.transform.IsChildOf(submenu.transform)) return;
+		if (owner && (!next || !next.transform.IsChildOf(owner.transform)))
+			owner.gameObject.SetActive(false);
+		gameObject.SetActive(false);
 	}
 }

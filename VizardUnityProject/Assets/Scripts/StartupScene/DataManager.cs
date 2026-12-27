@@ -20,6 +20,7 @@
 using System;
 using UnityEngine;
 using System.IO;
+using System.Runtime.Serialization;
 using System.Runtime.Serialization.Formatters.Binary;
 using UnityEngine.SceneManagement;
 
@@ -149,47 +150,55 @@ public static class DataManager
 
         VizInputUtilities.ResetVizInputUtilities();
     }
-/// <summary>
-/// Writes the last used Vizard configuration (playback vs. streaming, streaming options) to Save file.
-/// </summary>
-/// <param name="path"></param>
+
+    private static string UserDataPath => Path.Combine(Application.persistentDataPath, "userData.save");
+
+    /// <summary>Changing recordings in the main scene preserves the user's Live tab preferences.</summary>
     public static void CreateUserSaveData(string path)
     {
-        Save save = new Save
-        {
-            lastFilePath = path
-        };
-
-        if (SocketIsReceiveOnly)
-        {
-            save.lastCommMode = "RxOnly";
-        }
-        else
-        {
-            save.lastCommMode = "RxTx";
-            save.lastDisplayMode = InNoDisplayMode ? "NoDisplay" : "LiveDisplay";
-        }
-
-        BinaryFormatter bf = new BinaryFormatter();
-        FileStream userDataFile = File.Create(Application.persistentDataPath + "/userData.save");
-        bf.Serialize(userDataFile, save);
-        userDataFile.Close();
+        Save previous = LoadUserData();
+        CreateUserSaveData(path, previous?.lastCommMode == "RxOnly", previous?.lastDisplayMode == "NoDisplay");
     }
-/// <summary>
-/// Reads save data from previous Vizard use
-/// </summary>
-/// <returns></returns>
-    public static Save LoadUserData()
-    {
-        if (File.Exists(Application.persistentDataPath + "/userData.save"))
-        {
-            BinaryFormatter bf = new BinaryFormatter();
-            FileStream userDataFile = File.Open(Application.persistentDataPath + "/userData.save", FileMode.Open);
-            Save save = (Save) bf.Deserialize(userDataFile);
-            userDataFile.Close();
-            return save;
-        }
 
-        return null;
+    /// <summary>Save both independent live choices, including the display mode of a broadcast viewer.</summary>
+    internal static void CreateUserSaveData(string path, bool receiveOnly, bool noDisplay)
+    {
+        WriteUserData(UserDataPath, new Save
+        {
+            lastFilePath = path,
+            lastCommMode = receiveOnly ? "RxOnly" : "RxTx",
+            lastDisplayMode = noDisplay ? "NoDisplay" : "LiveDisplay"
+        });
+    }
+
+    // Preferences are optional, including when a command-line launch has already opened a socket.
+    internal static void WriteUserData(string path, Save save)
+    {
+        try
+        {
+            using var file = File.Create(path);
+            new BinaryFormatter().Serialize(file, save);
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException)
+        {
+            Debug.LogWarning($"Could not save startup preferences. {ex.Message}");
+        }
+    }
+
+    public static Save LoadUserData() => LoadUserData(UserDataPath);
+
+    internal static Save LoadUserData(string path)
+    {
+        if (!File.Exists(path)) return null;
+        try
+        {
+            using var file = File.OpenRead(path);
+            return new BinaryFormatter().Deserialize(file) as Save;
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException)
+        {
+            Debug.LogWarning($"Using default startup preferences. {ex.Message}");
+            return null;
+        }
     }
 }

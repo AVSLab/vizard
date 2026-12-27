@@ -19,6 +19,7 @@
 
 using System;
 using System.Collections;
+using System.IO;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.SceneManagement;
@@ -33,18 +34,18 @@ using Crosstales.FB;
 /// </summary>
 public class StartUpScreenManager : MonoBehaviour
 {
+    public StartupSourceTabs sourceTabs;
+
     [Header("Panel GUI - File Playback")]
-    public TextMeshProUGUI filepathText; // Displays user selected file for playback
+    public TextMeshProUGUI filepathText; // Full path, also shown on hover
 
     public Button selectFileButton; // Enables the file browser to select file
 
     [Header("Panel GUI - Streaming Options")]
     public TMP_InputField socketAddressInput; // Input field for tcp address for live connection
 
-    public TextMeshProUGUI connectionText; // Connection toggle text
     public Toggle rxOnlyToggle; // Receive Only (Broadcast) when toggle enabled
     public Toggle rxTxToggle; // Receive and Reply (Two-Way) when toggle enabled
-    public TextMeshProUGUI modeText; // Display mode toggle text
     public Toggle liveStreamingToggle; // Render Vizard Main Scene to screen
     public Toggle noDisplayToggle; // Do not render Vizard Main Scene to screen (reduces rendering cost/time)
     public TextMeshProUGUI errorText; // Display any connection or file errors
@@ -59,14 +60,9 @@ public class StartUpScreenManager : MonoBehaviour
     private const double BroadcastSettingsTimeoutSeconds = 3.0; // [s]
     private const double GuiFirstFrameTimeoutSeconds = 10.0; // [s]
     private bool waitingForLiveData;
-    private Save lastSave; // Vizard Configuration data from last use (used to set up Startup Screen GUI)
 
-    private readonly Color
-        inactiveTextColor = new Color(0.3962f, 0.3868f, 0.3868f, 1f); //Text color for inactive GUI components
-
-    private readonly Color
-        activeTextColor = new Color(0.1960784f, 0.1960784f, 0.1960784f, 1f); //Text color for active GUI components
-
+    internal static readonly Color ErrorColor = new Color32(255, 159, 151, 255);
+    private static readonly Color ProgressColor = new Color32(147, 204, 255, 255);
 
 #if VIZARD_OPENXR
     // Sets up use of controllers for input to VizardVR_StartupScene
@@ -94,6 +90,9 @@ public class StartUpScreenManager : MonoBehaviour
         DataManager.FirstMessageDisplayed = false;
         Debug.Log("Resetting from Startup Scene Manager.");
         DataManager.ResetAllUtilities();
+        DesktopInterface.Install(selectFileButton.GetComponentInParent<CanvasScaler>());
+        sourceTabs.Initialize(this);
+        RestoreOptions(DataManager.LoadUserData());
         GoodEnoughAddressables.InitializeAddressables();
 
 
@@ -128,7 +127,6 @@ public class StartUpScreenManager : MonoBehaviour
     internal void ConfigureStartupScreen(string[] args)
     {
         // A failed command-line launch leaves this screen available for a manual retry.
-        socketAddressInput.onValueChanged.AddListener(SocketAddressFieldChange);
         selectFileButton.onClick.AddListener(SelectFileButtonClicked);
 
         for (int i = 0; i + 1 < args.Length; i++)
@@ -138,27 +136,22 @@ public class StartUpScreenManager : MonoBehaviour
             {
                 string socketAddress = args[i + 1];
                 socketAddressInput.SetTextWithoutNotify(socketAddress);
-                DataManager.SocketAddress = socketAddress;
-                Debug.Log("Connecting to SocketAddress: " + DataManager.SocketAddress);
-                SetDataManagerSettingsAndUpdateToggles(true, false, noDisplay);
+                sourceTabs.liveTab.isOn = true;
+                SetLiveOptions(false, noDisplay);
                 StartVisualization(waitIndefinitely: true);
                 return;
             }
 
             if (args[i] == "-loadFile")
             {
-                string filepathArg = args[i + 1];
-                filepathText.text = filepathArg;
-                SetDataManagerSettingsAndUpdateToggles(false, false, false);
-                DataManager.FilePath = filepathArg;
+                sourceTabs.playbackTab.isOn = true;
+                filepathText.text = args[i + 1];
                 StartVisualization(waitIndefinitely: false);
                 return;
             }
         }
 
-        lastSave = DataManager.LoadUserData();
-        SetLastCommMethod();
-        LiveConnectionTogglesInteractable(false);
+        sourceTabs.playbackTab.isOn = true;
     }
 #if VIZARD_OPENXR
 ///<summary>
@@ -170,36 +163,12 @@ public class StartUpScreenManager : MonoBehaviour
     //     leftRaycast.SetActive(_leftTrigger.inProgress);
     // }
 #endif
-    /// <summary>
-    /// Called when socket address input field text is changed.
-    /// If this field is not empty or whitespace, the Connection Type
-    /// and Display mode toggles are enabled.
-    /// </summary>
-    /// <param name="newText">New string in input field</param>
-    public void SocketAddressFieldChange(string newText)
+    private void SetLiveOptions(bool receiveOnly, bool noDisplay)
     {
-        DataManager.SocketAddress = newText;
-        bool isLive = !String.IsNullOrWhiteSpace(socketAddressInput.transform.GetComponent<TMP_InputField>().text);
-        DataManager.IsLiveSim = isLive;
-        LiveConnectionTogglesInteractable(isLive);
-    }
-
-    /// <summary>
-    /// Applies command line arguments or last save data to set StartupScene GUI components
-    /// </summary>
-    /// <param name="useLiveSim">True if streaming is enabled</param>
-    /// <param name="rxOnly">True if broadcast streaming is enabled</param>
-    /// <param name="useNoDisplay">True if Vizard main scene will not render to display</param>
-    private void SetDataManagerSettingsAndUpdateToggles(bool useLiveSim, bool rxOnly, bool useNoDisplay)
-    {
-        DataManager.IsLiveSim = useLiveSim;
-        DataManager.SocketIsReceiveOnly = rxOnly;
-        DataManager.InNoDisplayMode = useNoDisplay;
-
-        rxOnlyToggle.isOn = DataManager.SocketIsReceiveOnly;
-        rxTxToggle.isOn = !DataManager.SocketIsReceiveOnly;
-        liveStreamingToggle.isOn = !DataManager.IsLiveSim;
-        noDisplayToggle.isOn = DataManager.InNoDisplayMode;
+        rxOnlyToggle.isOn = receiveOnly;
+        rxTxToggle.isOn = !receiveOnly;
+        liveStreamingToggle.isOn = !noDisplay;
+        noDisplayToggle.isOn = noDisplay;
     }
 
     /// <summary>
@@ -209,7 +178,6 @@ public class StartUpScreenManager : MonoBehaviour
     /// </summary>
     public void SelectFileButtonClicked()
     {
-        errorText.color = Color.blue;
         errorText.text = "";
         #if USE_NATIVE_FILE_BROWSER
         if (Application.platform == RuntimePlatform.LinuxPlayer)
@@ -237,51 +205,11 @@ public class StartUpScreenManager : MonoBehaviour
         string singleFile = FileBrowser.Instance.OpenSingleFile("Choose playback file", DataManager.LastDirectory,
             string.Empty, "bin");
 #endif
+        if (string.IsNullOrEmpty(singleFile)) return;
         filepathText.text = singleFile;
-        DataManager.FilePath = singleFile;
+        DataManager.LastDirectory = singleFile;
     }
 #endif
-
-    /// <summary>
-    /// Update DataManager for user playback/streaming selections
-    /// </summary>
-    private void UpdateDataManagerSettings()
-    {
-        MessageList.ResetFirstMessage();
-        if (socketAddressInput.text != "")
-        {
-            DataManager.IsLiveSim = true;
-            LiveConnectionTogglesInteractable(true);
-            DataManager.SocketIsReceiveOnly = rxOnlyToggle.isOn;
-            DataManager.InNoDisplayMode = noDisplayToggle.isOn;
-        }
-        else
-        {
-            DataManager.IsLiveSim = false;
-            DataManager.InNoDisplayMode = false;
-        }
-    }
-
-    /// <summary>
-    /// Make live connection toggles interactable when streaming address provided, inactive if empty
-    /// </summary>
-    /// <param name="togglesInteractive">True if streaming address provided</param>
-    private void LiveConnectionTogglesInteractable(bool togglesInteractive)
-    {
-        Color textColor = togglesInteractive ? activeTextColor : inactiveTextColor;
-
-        connectionText.color = textColor;
-        rxOnlyToggle.interactable = togglesInteractive;
-        rxOnlyToggle.transform.GetComponentInChildren<TextMeshProUGUI>().color = textColor;
-        rxTxToggle.interactable = togglesInteractive;
-        rxTxToggle.transform.GetComponentInChildren<TextMeshProUGUI>().color = textColor;
-
-        modeText.color = textColor;
-        liveStreamingToggle.interactable = togglesInteractive;
-        liveStreamingToggle.transform.GetComponentInChildren<TextMeshProUGUI>().color = textColor;
-        noDisplayToggle.interactable = togglesInteractive;
-        noDisplayToggle.transform.GetComponentInChildren<TextMeshProUGUI>().color = textColor;
-    }
 
     // Keep the startup decisions independent of the clock, socket and scene transition.
     internal virtual double RealtimeSeconds => Time.realtimeSinceStartupAsDouble;
@@ -310,46 +238,58 @@ public class StartUpScreenManager : MonoBehaviour
             return;
         }
 
-        UpdateDataManagerSettings();
-        SaveUserData();
-        errorText.color = Color.blue;
-
-        if (DataManager.IsLiveSim)
+        bool live = sourceTabs.liveTab.isOn;
+        string address = live ? socketAddressInput.text.Trim() : "";
+        if (live ? address.Length == 0 : string.IsNullOrWhiteSpace(filepathText.text))
         {
-            errorText.text = "Please stand by. Establishing communication...";
+            ShowError(live ? "Enter a socket address to connect." : "Choose a Basilisk message file to start.");
+            return;
+        }
+
+        MessageList.ResetFirstMessage();
+        DataManager.IsLiveSim = live;
+        DataManager.SocketAddress = address;
+        DataManager.SocketIsReceiveOnly = live && rxOnlyToggle.isOn;
+        DataManager.InNoDisplayMode = live && noDisplayToggle.isOn;
+        errorText.color = ProgressColor;
+
+        if (live)
+        {
+            errorText.text = "Waiting for the first simulation message…";
             if (!StartLiveConnection())
             {
-                errorText.color = Color.red;
-                errorText.text = "Socket failed. Please check connection address.";
+                ShowError("Could not connect. Check the socket address and try again.");
                 return;
             }
 
+            SaveUserData();
             RunStartupCoroutine(WaitForLiveData(waitIndefinitely));
             return;
         }
 
-        if (!string.IsNullOrEmpty(filepathText.text))
+        errorText.text = "Loading recording…";
+        try
         {
-            errorText.text = "Please stand by. Loading scenario...";
-            DataManager.FilePath = filepathText.text;
-            
-            // Read the binary data file
-            bool readSuccess = MessageList.FirstMessageBuffersReadFromFile(DataManager.FilePath);
-            if (!readSuccess)
+            if (!MessageList.FirstMessageBuffersReadFromFile(filepathText.text))
             {
-                errorText.color = Color.red;
-                errorText.text = "Parsing file failed. The selected file may be corrupted.";
+                ShowError("No simulation messages found. Choose another recording.");
                 return;
             }
         }
-        else
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
         {
-            errorText.color = Color.red;
-            errorText.text = "You must specify a message file or socket address.";
+            ShowError("Cannot open the recording. Check the file and its permissions.");
             return;
         }
-
+        DataManager.FilePath = filepathText.text;
+        SaveUserData();
         LoadMainScene();
+    }
+
+    private void ShowError(string message)
+    {
+        errorText.color = ErrorColor;
+        errorText.text = message;
     }
 
     private void SetWaitingForLiveData(bool waiting)
@@ -357,7 +297,9 @@ public class StartUpScreenManager : MonoBehaviour
         waitingForLiveData = waiting;
         socketAddressInput.interactable = !waiting;
         selectFileButton.interactable = !waiting;
-        LiveConnectionTogglesInteractable(!waiting);
+        sourceTabs.SetBusy(waiting);
+        rxOnlyToggle.interactable = rxTxToggle.interactable = !waiting;
+        liveStreamingToggle.interactable = noDisplayToggle.interactable = !waiting;
     }
 
     private IEnumerator WaitForLiveData(bool waitIndefinitely)
@@ -373,8 +315,7 @@ public class StartUpScreenManager : MonoBehaviour
             if (!waitIndefinitely && RealtimeSeconds - startTime >= GuiFirstFrameTimeoutSeconds)
             {
                 Debug.Log("Timed out waiting for messages to load.");
-                errorText.color = Color.red;
-                errorText.text = "Timed out waiting for connection. Please check address and try again.";
+                ShowError("Timed out. Check the address and that Basilisk is streaming, then try again.");
                 StopLiveConnection();
                 SetWaitingForLiveData(false);
                 yield break;
@@ -409,24 +350,17 @@ public class StartUpScreenManager : MonoBehaviour
     /// </summary>
     public virtual void SaveUserData()
     {
-        string savePath = filepathText.text;
-        if (savePath == "")
-        {
-            savePath = DataManager.LastDirectory;
-        }
-
-        DataManager.CreateUserSaveData(savePath);
+        DataManager.CreateUserSaveData(DataManager.LastDirectory, rxOnlyToggle.isOn, noDisplayToggle.isOn);
     }
 
     /// <summary>
-    /// Configure DataManager and StartupScene toggles for communication method used last by user
+    /// Restore the file browser location and live options without starting a connection.
     /// </summary>
-    public void SetLastCommMethod()
+    internal void RestoreOptions(Save lastSave)
     {
         if (lastSave != null)
         {
-            SetDataManagerSettingsAndUpdateToggles(false, (lastSave.lastCommMode == "RxOnly"),
-                (lastSave.lastDisplayMode == "NoDisplay"));
+            SetLiveOptions(lastSave.lastCommMode == "RxOnly", lastSave.lastDisplayMode == "NoDisplay");
             DataManager.LastDirectory = lastSave.lastFilePath;
         }
     }

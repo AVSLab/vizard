@@ -20,6 +20,7 @@ public sealed partial class AcceptanceProbe
         }
         yield return Wait();
         string[] args = Environment.GetCommandLineArgs();
+        startup.sourceTabs.liveTab.isOn = true;
         startup.socketAddressInput.text = args[Array.IndexOf(args, "-acceptPublisher") + 1];
         startup.rxOnlyToggle.isOn = true;
         startup.noDisplayToggle.isOn = false;

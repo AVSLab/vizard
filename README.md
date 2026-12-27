@@ -29,8 +29,8 @@ Cloning Vizard
 6. **Import TextMesh Pro resources if prompted.** Select **Import TMP Essentials**.
    You can skip **TMP Examples & Extras**. If text resources are missing, select
    **StartUpCanvas > Panel > VersionText** in the Hierarchy to open the importer.
-7. **Test playback.** Press **Play** and use **Select** in the Game window to open
-   a Basilisk scenario `.bin` file.
+7. **Test playback.** Press **Play**. In the Game window, choose **Playback**,
+   click **Browse…**, select a Basilisk `.bin` recording and click **Start visualization**.
 8. **Optional C# tools.** Visual Studio and JetBrains Rider offer Unity integration.
 
 Spacecraft reflections
@@ -203,12 +203,55 @@ outline is off by default and excluded from sensor and reflection cameras.
 Try `scenarioSpriteObservation.run(showModels=True)` with recording enabled
 to compare bskSat and Aura at 1, 2 and 4 pixels.
 
+Choosing a data source
+---------------------------------
+Vizard opens on **Playback**. Click **Browse…** or the filename field to
+choose a Basilisk `.bin` recording. Hover over the name to check the full
+path, then click **Start visualization**.
+
+For a running simulation, switch to **Live**. On the same computer, use
+`tcp://localhost:5556` with **Receive & reply** for two-way communication
+or `tcp://localhost:5570` with **Receive only** for a broadcast. Change the
+host and port if your simulation uses different settings. Select **Live
+display** to see the scene or **No display** to run without drawing it.
+Click **Connect**.
+
+Switching tabs keeps your entries. Only the visible tab is used to start.
+Use **Tab** and **Shift+Tab** to move between controls and **Return** to
+activate the focused control. From the socket field, **Return** connects.
+
+Desktop interface size
+---------------------------------
+Resize the window or move it between displays. Vizard uses the display's
+scale to keep the menus at a consistent size. On Linux the scale is an
+estimate based on the reported display density.
+
+Open **File > Settings > General > Interface** and choose **Menu and panel size**.
+Try **125%** for larger text. Vizard remembers the percentage for future
+simulations. Use **Reset** to return to **100%**. The startup panel always
+uses **100%** and follows the display's scale.
+On macOS, use **Command +**, **Command −** and **Command 0** to enlarge,
+reduce or reset the interface. Use **Ctrl** on Windows and Linux.
+These shortcuts work in the simulation and leave the startup panel,
+camera, spacecraft sprites and scene label sizes alone.
+
+In a narrow window, open **More…** for items such as **Skybox**. Scroll
+inside a long menu to reach the last commands. Submenus open beside the
+selected row, on the right when space allows. If neither side has room,
+the submenu replaces the menu. Playback controls can wrap to two rows.
+A dialog that cannot fit shrinks until it fits. The macOS minimum window
+size is 640 × 480 points.
+
+A recording with an explicit `customGUIReferenceHeight` above 300 still
+uses window-relative sizing. Choose a percentage to override it for that
+session. Select **Script** to restore the recording's setting.
+
 Starting a live simulation
 ---------------------------------
 When launched with `-directComm` or `-opNavMode` (also `-opNav` or `-noDisplay`), Vizard keeps
 the socket open until the first simulation frame arrives or you quit. You can start Vizard
 before Basilisk. A connection started from the GUI waits ten seconds for the first frame,
-including when **No Display** is selected. If it times out, you can retry from the startup screen.
+including when **No display** is selected. If it times out, you can retry from the startup screen.
 
 Reusing a live scene
 ---------------------------------
@@ -274,7 +317,8 @@ test or suite. No scene setup or running Basilisk process is needed.
 - `TestTruePathTrajectory` covers all five trajectory modes, including the Hill, velocity, and inertial frames.
 - `OsculatingOrbitLineTests` checks projected curvature, spacing, and the past and future arcs across views and open orbits.
 - `GroundTrackOsculatingTests` checks live startup and ground tracks on rotating and stationary bodies.
-- `LiveSimulationStartupTests` checks delayed command-line startup, GUI timeouts and retries, broadcast settings, and file playback.
+- `LiveSimulationStartupTests` checks the startup scene, fixed startup size, tab selection, saved live options, file and socket retries, command-line startup and broadcast settings.
+- `DesktopInterfaceTests` checks display changes, zoom, legacy recordings, the Settings prefab, Skybox selection under More, submenu placement and playback layout. For a hardware check, move the same window from a Retina display to a standard one and back. Check that text stays sharp, menus remain reachable and the selected percentage stays the same.
 - `LiveSceneCompatibilityTests` checks live scene reuse, rejected updates, console warnings and broadcast recovery.
 - `LiveSocketTests` checks idle waits, delivery after a timeout, reply retries and DirectComm shutdown.
 - `SpriteStyleTests` covers playback history, overrides, rendering and outline thickness.

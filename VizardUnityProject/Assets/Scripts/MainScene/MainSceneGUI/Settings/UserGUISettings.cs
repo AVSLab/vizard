@@ -39,6 +39,8 @@ public class UserGUISettings : MonoBehaviour
 
 	public void ApplyUserSettings()
 	{
+		if (!DataManager.InNoDisplayMode)
+			DesktopInterface.Install(GetComponent<CanvasScaler>(), MessageList.FirstMessage.Settings?.CustomGUIReferenceHeight ?? 0);
 		ApplyMessageGUISettings(PersistentUserSettings.persistentSettingsFromLastSave, false);
 		VizMessage.Types.VizSettingsPb msgSettings = MessageList.FirstMessage.Settings;
 		PersistentUserSettings.ApplyScenarioCameraSettings(msgSettings);
@@ -56,6 +58,7 @@ public class UserGUISettings : MonoBehaviour
 
 	public void ResetUserSettings()
 	{
+		if (TryGetComponent<DesktopInterface>(out var desktop)) desktop.Choose(100);
 		PersistentUserSettings.RestoreVizDefaultSettings();
 		PersistentUserSettings.ApplyScenarioSprites(MessageList.FirstMessage.Settings, resetOverrides: true);
 		ApplyMessageGUISettings(PersistentUserSettings.persistentSettingsFromLastSave, false);
@@ -68,8 +71,7 @@ public class UserGUISettings : MonoBehaviour
 			ApplyAmbientSetting(mySettings);
 			ApplySpacecraftShadowBrightnessSetting(mySettings);
 			ApplyMainLightSettings(mySettings);
-			ApplyGUIResolutionSetting(mySettings);
-			ApplyGUIResolutionSetting(mySettings);
+			if (!TryGetComponent<DesktopInterface>(out _)) ApplyGUIResolutionSetting(mySettings);
 			if (currentScenarioSettings)
 			{
 				CreateUserRequestedPointLines(mySettings);

@@ -208,12 +208,12 @@ public class SpacecraftTransformTests : PlaybackTestFixture
     [Test]
     public void MarkerScaleSurvivesFocusLossAndChangesOnAnotherDisplay()
     {
-        float scale = SpriteSizing.ResolveDisplayScale(2f, 0f);
-        scale = SpriteSizing.ResolveDisplayScale(0f, scale); // No active window.
+        float scale = DesktopDisplay.Resolve(2f, 0f);
+        scale = DesktopDisplay.Resolve(0f, scale); // No active window.
         Assert.AreEqual(28f, 16f * CenterOfMassMarker.PixelsPerUnit(scale));
-        scale = SpriteSizing.ResolveDisplayScale(1f, scale);
+        scale = DesktopDisplay.Resolve(1f, scale);
         Assert.AreEqual(14f, 16f * CenterOfMassMarker.PixelsPerUnit(scale));
-        Assert.AreEqual(1f, SpriteSizing.ResolveDisplayScale(0f, 0f));
+        Assert.AreEqual(1f, DesktopDisplay.Resolve(0f, 0f));
     }
 
     [TestCase(20f)]

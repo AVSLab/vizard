@@ -14,6 +14,8 @@ public class GroundTrackTruePath : MonoBehaviour
     private int bodyIndex = -1;
     private string lastParentBodySetting;
     private Transform parentBody;
+    private PlanetController planet;
+    private GroundTrackSurface surface;
     private int visibleHistoryUpdateCount = -1;
     private int firstIndex;
     private int lastPlottedIndex = -1;
@@ -61,7 +63,10 @@ public class GroundTrackTruePath : MonoBehaviour
 
         // Camera motion can move or rescale the projected body while playback is paused.
         transform.position = parentBody.position;
-        transform.localScale = parentBody.localScale;
+        var scale = parentBody.localScale;
+        transform.localScale = scale;
+        if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
+            truePathLinePlotter.UpdateLineThickness(SpacecraftStateUtilities.GetCurrentGroundTrackLineWidth(scale.x));
 
         int version = MessageList.VisibleHistoryUpdateCount;
         if (NeedsRebuild(first, last, version))
@@ -77,7 +82,8 @@ public class GroundTrackTruePath : MonoBehaviour
                 var sample = MessageList.GetMessageAtIndex(index);
                 var sampleFrame = new GroundTrackFrame(sample, bodyIndex);
                 var craft = sampleFrame.Spacecraft[scIndex];
-                truePathLinePlotter.AppendGroundTrackPoint(index, sampleFrame.BodyFixedPoint(craft), craft);
+                var point = sampleFrame.BodyFixedPoint(craft, surface);
+                truePathLinePlotter.AppendGroundTrackPoint(index, point, craft, surface);
                 lastPlottedIndex = index;
             }
             if (markerIndex == current) return;
@@ -86,7 +92,7 @@ public class GroundTrackTruePath : MonoBehaviour
         // Derive the marker directly from its message so seeks need no second copy of the rendered history.
         var frame = new GroundTrackFrame(message, bodyIndex);
         transform.localRotation = frame.BodyRotation();
-        markerSphere.transform.localPosition = frame.BodyFixedPoint(frame.Spacecraft[scIndex]);
+        markerSphere.transform.localPosition = frame.BodyFixedPoint(frame.Spacecraft[scIndex], surface);
         markerIndex = current;
     }
 
@@ -107,12 +113,14 @@ public class GroundTrackTruePath : MonoBehaviour
 
         bodyIndex = selected;
         parentBody = CelestialBodyStateUtilities.GetCelestialBodyObject(bodyIndex).transform;
+        parentBody.TryGetComponent(out planet);
         visibleHistoryUpdateCount = -1;
     }
 
     private bool NeedsRebuild(int first, int last, int version)
     {
-        return version != visibleHistoryUpdateCount || first != firstIndex || last < lastPlottedIndex;
+        return version != visibleHistoryUpdateCount || first != firstIndex || last < lastPlottedIndex ||
+               surface != (planet ? planet.TrackSurface : null);
     }
 
     private struct PendingTrack
@@ -153,6 +161,7 @@ public class GroundTrackTruePath : MonoBehaviour
 
     private void RebuildTracks(VizMessage message, int first, int last, int version)
     {
+        var currentSurface = planet ? planet.TrackSurface : null;
         var frames = MessageList.GetGroundTrackFrames(bodyIndex, first, last, version);
         var group = ArrayPool<PendingTrack>.Shared.Rent(MaxGroupSize);
         int rented = 0;
@@ -176,7 +185,7 @@ public class GroundTrackTruePath : MonoBehaviour
                 {
                     var track = group[j].Track;
                     var craft = frame.Spacecraft[track.scIndex];
-                    group[j].Points[i] = frame.BodyFixedPoint(craft);
+                    group[j].Points[i] = frame.BodyFixedPoint(craft, currentSurface);
                     track.truePathLinePlotter.RecordLineColor(first + i, craft);
                 }
             }
@@ -184,7 +193,9 @@ public class GroundTrackTruePath : MonoBehaviour
             for (int j = 0; j < size; j++)
             {
                 var track = group[j].Track;
-                track.truePathLinePlotter.PlotPointsTruePathLineRenderers(group[j].Points, first, frames.Length);
+                track.truePathLinePlotter.PlotPointsTruePathLineRenderers(
+                    group[j].Points, first, frames.Length, currentSurface);
+                track.surface = currentSurface;
                 track.visibleHistoryUpdateCount = version;
                 track.firstIndex = first;
                 track.lastPlottedIndex = last;
@@ -222,7 +233,6 @@ public class GroundTrackTruePath : MonoBehaviour
 /// <summary>Body state and spacecraft at one instant of the visible ground-track history.</summary>
 internal readonly struct GroundTrackFrame
 {
-    private const float BodyOffsetFactor = 1.001f; // body radii
     internal readonly Google.Protobuf.Collections.RepeatedField<VizMessage.Types.Spacecraft> Spacecraft;
     private readonly double originX, originY, originZ;
     private readonly double r00, r01, r02, r10, r11, r12, r20, r21, r22;
@@ -258,7 +268,7 @@ internal readonly struct GroundTrackFrame
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal Vector3 BodyFixedPoint(VizMessage.Types.Spacecraft craft)
+    internal Vector3 BodyFixedPoint(VizMessage.Types.Spacecraft craft, GroundTrackSurface surface = null)
     {
         // Keep the inertial subtraction and rotation in double precision before mapping (x, y, z) to (y, z, -x).
         var position = OrbitState.Position(craft);
@@ -268,6 +278,7 @@ internal readonly struct GroundTrackFrame
         double fixedX = r00 * x + r01 * y + r02 * z;
         double fixedY = r10 * x + r11 * y + r12 * z;
         double fixedZ = r20 * x + r21 * y + r22 * z;
-        return BodyOffsetFactor * new Vector3((float)fixedY, (float)fixedZ, (float)-fixedX).normalized;
+        var direction = new Vector3((float)fixedY, (float)fixedZ, (float)-fixedX).normalized;
+        return surface != null ? surface.Project(direction) : GroundTrackSurface.SphereRadius * direction;
     }
 }

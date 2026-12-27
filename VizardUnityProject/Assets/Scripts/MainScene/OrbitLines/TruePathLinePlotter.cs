@@ -85,7 +85,7 @@ public class TruePathLinePlotter : MonoBehaviour
     {
         return isOrbitLine
             ? SpacecraftStateUtilities.GetCurrentSpacecraftOrbitLineWidth()
-            : SpacecraftStateUtilities.GetCurrentGroundTrackLineWidth();
+            : SpacecraftStateUtilities.GetCurrentGroundTrackLineWidth(transform.localScale.x);
     }
     
     public void BuildTrajectoryColorHistory(int spacecraftIndex)
@@ -181,16 +181,21 @@ public class TruePathLinePlotter : MonoBehaviour
         return true;
     }
 
-    internal void AppendGroundTrackPoint(int index, Vector3 point, VizMessage.Types.Spacecraft craft)
+    internal void AppendGroundTrackPoint(int index, Vector3 point, VizMessage.Types.Spacecraft craft,
+        GroundTrackSurface surface = null)
     {
         int piece = lineColors.Count - 1;
         // A color change shares a vertex. A restart has no connecting segment.
         if (!MessageList.IsRunStart(index))
         {
             var line = truePathLinePieces[piece];
-            int offset = index - colorChangeIndices[piece];
-            line.positionCount = offset + 1;
-            line.SetPosition(offset, point);
+            if (surface != null) surface.Append(line, point);
+            else
+            {
+                int offset = index - colorChangeIndices[piece];
+                line.positionCount = offset + 1;
+                line.SetPosition(offset, point);
+            }
         }
         if (!RecordLineColor(index, craft)) return;
         EnsureLineRenderers();
@@ -266,7 +271,8 @@ public class TruePathLinePlotter : MonoBehaviour
             PointCount);
     }
 
-    internal void PlotPointsTruePathLineRenderers(Vector3[] points, int first, int count)
+    internal void PlotPointsTruePathLineRenderers(Vector3[] points, int first, int count,
+        GroundTrackSurface surface = null)
     {
         if (!plotWithLineRenderers) return;
         if (count == 0)
@@ -282,19 +288,22 @@ public class TruePathLinePlotter : MonoBehaviour
         {
             int end = LastVertex(piece, first, count);
             if (end < start || end >= count) break;
-            SetCurrentLineRenderer(piece, points, start, end - start + 1);
+            SetCurrentLineRenderer(piece, points, start, end - start + 1, surface);
             piece++;
             start = colorChangeIndices[piece] - first;
         }
-        SetCurrentLineRenderer(piece, points, start, count - start);
+        SetCurrentLineRenderer(piece, points, start, count - start, surface);
         DisableExcessLineRenderers(piece);
     }
 
-    private void SetCurrentLineRenderer(int piece, Vector3[] points, int start, int count)
+    private void SetCurrentLineRenderer(int piece, Vector3[] points, int start, int count,
+        GroundTrackSurface surface = null)
     {
         var line = truePathLinePieces[piece];
         line.startColor = line.endColor = lineColors[piece];
-        line.SetPositionRange(points, start, count);
+        // Split at message boundaries before adding terrain vertices so colors and restarts stay aligned.
+        if (surface != null) surface.Draw(line, points, start, count);
+        else line.SetPositionRange(points, start, count);
     }
 
     private void DisableExcessLineRenderers(int lastUsedIndex)
@@ -307,6 +316,7 @@ public class TruePathLinePlotter : MonoBehaviour
 
     public void UpdateLineThickness(float newWidth)
     {
+        if (!isOrbitLine && truePathLinePieces.Count > 0 && truePathLinePieces[0].startWidth == newWidth) return;
         foreach (LineRenderer line in truePathLinePieces)
         {
             line.startWidth = newWidth;

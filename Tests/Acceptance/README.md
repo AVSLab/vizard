@@ -215,6 +215,12 @@ local paths and scenario data.
   sections of the existing actual and osculating lines in both spacecraft and
   planet views. Render each section with and without Bennu to count occluded
   pixels. The center of the disk must hide the far arc and show the near arc.
+  Repeat for both ground tracks and check that the markers coincide about
+  264.1 m from Bennu's center. Ground-track vertices include extra samples
+  over rough terrain, so the test selects the near and far arcs by direction.
+  At message 6114, zoom in and out while paused in spacecraft view. As the
+  camera crosses 1 km from Bennu, both strokes must stay at 1% of the
+  displayed radius.
   A separate 6U circular orbit checks 201 points along the first two degrees
   against an analytic projection with a half-pixel tolerance. With playback paused,
   the camera then pans at a range of 1,800 m. The point where the past and

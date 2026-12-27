@@ -268,6 +268,70 @@ public class GroundTrackTruePathTests : PlaybackTestFixture
     }
 
     [Test]
+    public void DelayedSurfaceRebuildsPausedTrackAndKeepsLiveColorsAndRunBreaks()
+    {
+        var planet = Bodies.CelestialBodiesList[1].AddComponent<PlanetController>();
+        MessageList.AddLiveMessage(Frame());
+        MessageList.AddLiveMessage(Frame(Math.PI / 2));
+        StartTrack(0);
+        MessageList.PlaybackPaused = true;
+        Assert.AreEqual(Radius, track.markerSphere.transform.localPosition.magnitude, 1e-5f);
+        GroundTrackSurfaceTests.Box(planet);
+        draw();
+        Assert.AreEqual(2, line.positionCount);
+        UnityEngine.Rendering.AsyncGPUReadback.WaitAllRequests();
+        draw();
+        Assert.Greater(line.positionCount, 2);
+        Assert.AreEqual(.751f, track.markerSphere.transform.localPosition.magnitude, 1e-5f);
+        Assert.AreEqual(track.markerSphere.transform.localPosition, line.GetPosition(0));
+        // Zoom while paused must leave the submitted geometry untouched.
+        var original = line.GetPosition(1);
+        line.SetPosition(1, Vector3.up);
+        planet.transform.localScale = 2 * Vector3.one;
+        AllocationAssert.NoManagedAllocations(draw);
+        Assert.AreEqual(Vector3.up, line.GetPosition(1));
+        line.SetPosition(1, original);
+        planet.transform.localScale = Vector3.one;
+        for (int i = 1; i < line.positionCount; ++i)
+        {
+            Vector3 mid = .5f * (line.GetPosition(i - 1) + line.GetPosition(i));
+            Assert.GreaterOrEqual(Mathf.Max(Mathf.Abs(mid.x), Mathf.Abs(mid.z) / .75f), .998f);
+        }
+        int initial = line.positionCount;
+        var red = Frame();
+        red.Spacecraft[0].GroundTrackLineColor.Add(new[] { 255, 0, 0 });
+        MessageList.AddLiveMessage(red);
+        var end = Frame(Math.PI / 2);
+        end.CurrentTime = new VizMessage.Types.TimeStamp { FrameNumber = 4 };
+        MessageList.AddLiveMessage(end);
+        MessageList.SetNextIndex(3);
+        draw();
+        var pieces = track.GetComponentsInChildren<LineRenderer>(true);
+        Assert.Greater(line.positionCount, initial);
+        Assert.AreEqual(Color.red, pieces[1].startColor);
+        Assert.AreEqual(line.GetPosition(line.positionCount - 1), pieces[1].GetPosition(0));
+        Assert.AreEqual(track.markerSphere.transform.localPosition, pieces[1].GetPosition(pieces[1].positionCount - 1));
+        int count = line.positionCount;
+        int redCount = pieces[1].positionCount;
+        var restart = Frame();
+        restart.Settings = new VizMessage.Types.VizSettingsPb();
+        restart.CurrentTime = new VizMessage.Types.TimeStamp { FrameNumber = 1 };
+        MessageList.AddLiveMessage(restart);
+        MessageList.SetNextIndex(4);
+        draw();
+        Assert.AreEqual(redCount, pieces[1].positionCount, "Do not interpolate across a simulation restart");
+        Assert.AreEqual(1, track.GetComponentsInChildren<LineRenderer>(true)[2].positionCount);
+        MessageList.VisibleHistoryUpdateCount++;
+        draw();
+        Assert.AreEqual(count, line.positionCount);
+        Assert.AreEqual(redCount, pieces[1].positionCount);
+        planet.FinalizeAppliedModel(GameObject.CreatePrimitive(PrimitiveType.Sphere), true);
+        draw();
+        Assert.AreEqual(3, line.positionCount);
+        Assert.AreEqual(Radius, track.markerSphere.transform.localPosition.magnitude, 1e-5f);
+    }
+
+    [Test]
     public void GroundTrackPreservesColorBoundariesOnAppendAndRebuild()
     {
         MessageList.AddLiveMessage(Frame());
@@ -342,6 +406,43 @@ public class GroundTrackTruePathTests : PlaybackTestFixture
         draw();
         Assert.AreEqual(5, line.positionCount);
         CheckPoint(line, 4, Radius * Vector3.forward);
+    }
+
+    [Test]
+    public void PausedSpacecraftViewRescalesAllTrackColorsAcrossProjectionWall()
+    {
+        var view = (Bodies.ViewIsLocal, Bodies.ViewIsSpacecraftLocal);
+        try
+        {
+            Bodies.ViewIsLocal = Bodies.ViewIsSpacecraftLocal = true;
+            MessageList.AddLiveMessage(Frame());
+            var red = Frame(Math.PI / 2);
+            red.Spacecraft[0].GroundTrackLineColor.Add(new[] { 255, 0, 0 });
+            MessageList.AddLiveMessage(red);
+            MessageList.AddLiveMessage(Frame(Math.PI));
+            var body = Bodies.CelestialBodiesList[1].transform;
+            body.localScale = 5000f * Vector3.one; // [Unity units] projected Bennu
+            StartTrack(1);
+            MessageList.PlaybackPaused = true;
+            var pieces = track.GetComponentsInChildren<LineRenderer>();
+            Assert.AreEqual(2, pieces.Length);
+            var point = line.GetPosition(1);
+            foreach (float radius in new[] { 5000f, 282.5f, 5000f }) // [Unity units]
+            {
+                body.localScale = radius * Vector3.one;
+                AllocationAssert.NoManagedAllocations(draw);
+                foreach (var piece in pieces)
+                {
+                    Assert.AreEqual(.01f, piece.startWidth / radius, 1e-6f);
+                    Assert.AreEqual(piece.startWidth, piece.endWidth);
+                }
+                Assert.AreEqual(point, line.GetPosition(1));
+            }
+        }
+        finally
+        {
+            (Bodies.ViewIsLocal, Bodies.ViewIsSpacecraftLocal) = view;
+        }
     }
 
     [Test]

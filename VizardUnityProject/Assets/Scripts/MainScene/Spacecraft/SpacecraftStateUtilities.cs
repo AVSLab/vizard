@@ -45,9 +45,8 @@ public static class SpacecraftStateUtilities{
     private static float planetLocalSpacecraftOrbitLineWidth = 0.25f;
     private static float helioViewSpacecraftOrbitLineWidth = 1f; //2f
 
-    private static float spacecraftLocalGroundTrackLineWidth = 100f;
-    private static float planetLocalGroundTrackLineWidth = 1f;
-    private static float helioViewGroundTrackLineWidth = 0.1f;
+    private const float MaxSpacecraftGroundTrackWidth = 100f; // [Unity units]
+    private const float GroundTrackRadiusFraction = 0.01f;
 	
     public static bool SpacecraftMsgOnly; //True if the only object in the current sim is a spacecraft
 
@@ -414,12 +413,14 @@ public static class SpacecraftStateUtilities{
     public static void UpdateSpacecraftOrbitLineWidth()
     {
         float newOrbitLineWidth = GetCurrentSpacecraftOrbitLineWidth();
-        float newGroundTrackLineWidth = GetCurrentGroundTrackLineWidth();
         foreach (GameObject line in SpacecraftOrbitLinesList)
         {
             line.GetComponent<OsculatingOrbitLinePlotter>().UpdateLineRendererLineThickness(newOrbitLineWidth, true);
-            line.GetComponentInChildren<GroundTrackOsculating>().UpdateMarkerAndLineRendererLineThickness(newGroundTrackLineWidth);
-            line.GetComponentInChildren<GroundTrackTruePath>().UpdateMarkerAndLineRendererLineThickness(newGroundTrackLineWidth);
+            var orbit = line.GetComponent<OsculatingOrbitLine>();
+            var osculating = orbit.groundTrackOsculating;
+            var recorded = orbit.groundTrackLineTruePath;
+            osculating.UpdateMarkerAndLineRendererLineThickness(GetCurrentGroundTrackLineWidth(osculating.transform.localScale.x));
+            recorded.UpdateMarkerAndLineRendererLineThickness(GetCurrentGroundTrackLineWidth(recorded.transform.localScale.x));
         }
     }
 
@@ -442,16 +443,15 @@ public static class SpacecraftStateUtilities{
         return constant;
     }
 
-    public static float GetCurrentGroundTrackLineWidth()
+    public static float GetCurrentGroundTrackLineWidth(float displayedRadius)
     {
-        float newWidth = helioViewGroundTrackLineWidth;
-	    
-        if (CelestialBodyStateUtilities.ViewIsLocal)
-        {
-            newWidth = CelestialBodyStateUtilities.ViewIsSpacecraftLocal? (spacecraftLocalGroundTrackLineWidth): planetLocalGroundTrackLineWidth; 
-        }
+        if (!CelestialBodyStateUtilities.ViewIsLocal) return 0.1f; // [Unity units]
+        if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal) return 1f; // [Unity units]
 
-        return newWidth;
+        // The projection wall rescales the body and local vertices together. Unity keeps
+        // the stroke in world units. Match the planet view's 1% of radius on small bodies
+        // and retain the existing upper limit when a nearby planet fills the view.
+        return Mathf.Min(MaxSpacecraftGroundTrackWidth, displayedRadius * GroundTrackRadiusFraction);
     }
     
     public static void UpdateThrusterGeometry()

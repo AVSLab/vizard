@@ -373,6 +373,7 @@ public sealed partial class AcceptanceProbe : MonoBehaviour
         yield return Wait();
         Check(view.isActiveAndEnabled, "view menu started");
         yield return Seek(748); // 14,960 s in both asteroid recordings
+        view.truePathGroundTracksToggle.isOn = view.oscGroundTracksToggle.isOn = false;
         view.truePathLinesToggle.isOn = false;
         view.orbitLinesToggle.isOn = true;
         yield return Wait();
@@ -385,6 +386,7 @@ public sealed partial class AcceptanceProbe : MonoBehaviour
         Check(!Settings.OsculatingOrbitLinesVisible && Settings.TruePathLinesVisible, "actual only");
         Shot("actual");
         if (bennu) CheckBennu(false);
+        if (bennu) yield return BennuGroundTracks(view, "local");
         var manager = All<MainCameraViewManager>().First();
         var target = CameraState.CameraTarget;
         if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
@@ -403,6 +405,7 @@ public sealed partial class AcceptanceProbe : MonoBehaviour
             view.orbitLinesToggle.isOn = true;
             yield return Wait();
             CheckBennu(true);
+            yield return BennuGroundTracks(view, "planet");
         }
         manager.SetupChangeOfMainCameraTarget(target);
         yield return Wait(.75f);
@@ -411,6 +414,7 @@ public sealed partial class AcceptanceProbe : MonoBehaviour
                   change < 2,
               "return to spacecraft rotation delta (degrees) " + change);
         Shot("restored");
+        if (bennu) yield return BennuCloseApproach(view, manager);
     }
 
     IEnumerator DepthTest()

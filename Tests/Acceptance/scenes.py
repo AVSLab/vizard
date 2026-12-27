@@ -43,7 +43,7 @@ PREPARED = {
 EXAMPLES = {
     "scenarioSimpleDocking_UnityViz": ("mujoco/_VizFiles", 27),
     "scenarioAsteroidLanding_UnityViz": ("mujoco/_VizFiles", 10),
-    "scenarioAsteroidArrival_UnityViz": ("_VizFiles", 19),
+    "scenarioAsteroidArrival_UnityViz": ("_VizFiles", 49),
     "scenarioBasicOrbit_UnityViz": ("_VizFiles", 2),
 }
 

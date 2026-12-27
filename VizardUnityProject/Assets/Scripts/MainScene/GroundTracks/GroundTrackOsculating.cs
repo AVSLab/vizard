@@ -25,7 +25,6 @@ using VizProtobufferMessage;
 /// <summary>
 /// Calculates the instantaneous osculating orbit
 /// ground track in the fixed frame
-/// <remarks>Only works for spherical bodies (not irregular bodies, like asteroids</remarks>
 /// </summary>
 public class GroundTrackOsculating : MonoBehaviour
 {
@@ -36,7 +35,8 @@ public class GroundTrackOsculating : MonoBehaviour
     private int spacecraftIndex;
     private double parentBodyMu;
     private LineRenderer groundTrackLine;
-    private readonly float bodyOffsetFactor = 1.001f;
+    private PlanetController planet;
+    private GroundTrackSurface surface;
     private readonly float helioMarkerScale = 0.02f;
     private readonly float planetMarkerScale = 0.01f;
     private readonly float scMarkerScale = 0.005f;
@@ -95,7 +95,13 @@ public class GroundTrackOsculating : MonoBehaviour
     {
 	    if (parentBody == null) return;
 	    transform.position = parentBody.transform.position;
-	    transform.localScale = parentBody.transform.localScale;
+	    var scale = parentBody.transform.localScale;
+	    transform.localScale = scale;
+	    if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
+	    {
+		    float width = SpacecraftStateUtilities.GetCurrentGroundTrackLineWidth(scale.x);
+		    if (groundTrackLine.startWidth != width) groundTrackLine.startWidth = groundTrackLine.endWidth = width;
+	    }
     }
 
     internal void RefreshFromOrbit()
@@ -126,6 +132,12 @@ public class GroundTrackOsculating : MonoBehaviour
 		    MatchParentTransform();
 	    }
 
+	    var currentSurface = planet ? planet.TrackSurface : null;
+	    if (surface != currentSurface)
+	    {
+		    surface = currentSurface;
+		    forceGroundTrackUpdate = true;
+	    }
 	    UpdateColor();
 
 	    // Even at the same index an arriving live sample can supply the next distinct
@@ -154,6 +166,10 @@ public class GroundTrackOsculating : MonoBehaviour
 
     private void UpdateGroundTrack()
     {
+	    // Irregular tracks share the history's body frame. Leave spherical geometry
+	    // in its original inertial axes, including the stationary-body fast path.
+	    transform.localRotation = surface == null ? Quaternion.identity :
+		    new GroundTrackFrame(MessageList.CurrentMessage, parentBodyIndex).BodyRotation();
 	    if (!oscOrbitLine.HasOrbit)
 	    {
 		    ClearTrack();
@@ -162,7 +178,10 @@ public class GroundTrackOsculating : MonoBehaviour
 			    var offset = OrbitState.Position(MessageList.CurrentMessage.Spacecraft[spacecraftIndex]) -
 			                 MainCameraUtilities.ObjectPositionBSK(parentBodyIndex, false);
 			    var direction = math.normalizesafe(OrbitVectorMath.TransformFromBSKCStoUnity(offset));
-			    markerSphere.transform.localPosition = bodyOffsetFactor * (Vector3)(float3)direction;
+			    var unit = (Vector3)(float3)direction;
+			    markerSphere.transform.localPosition = surface == null
+				    ? GroundTrackSurface.SphereRadius * unit
+				    : surface.Project(Quaternion.Inverse(transform.localRotation) * unit);
 		    }
 		    return;
 	    }
@@ -185,6 +204,7 @@ public class GroundTrackOsculating : MonoBehaviour
     private void SetParentBody()
     {
 	    parentBody = CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex);
+	    parentBody.TryGetComponent(out planet);
 	    parentBodyMu = CelestialBodyStateUtilities.GetMu(parentBody.name);
 	    forceGroundTrackUpdate = true;
 	    ResetRotationHistory();
@@ -437,20 +457,29 @@ public class GroundTrackOsculating : MonoBehaviour
 			    double ry = by * c + (bz * axis.x - bx * axis.z) * s + axis.y * parallel;
 			    double rz = bz * c + (bx * axis.y - by * axis.x) * s + axis.z * parallel;
 
+			    if (surface != null)
+			    {
+				    // The spin correction already put this sample in body-fixed axes.
+				    groundTrackPoints[i] = surface.Project(new Vector3((float)ry, (float)rz, (float)-rx).normalized);
+				    continue;
+			    }
 			    // Return through the transpose of the current attitude, in Unity axes.
 			    var position = new Vector3(
 				    (float)(y.x * rx + y.y * ry + y.z * rz),
 				    (float)(z.x * rx + z.y * ry + z.z * rz),
 				    (float)-(x.x * rx + x.y * ry + x.z * rz));
-			    groundTrackPoints[i] = bodyOffsetFactor * position.normalized;
+			    groundTrackPoints[i] = GroundTrackSurface.SphereRadius * position.normalized;
 		    }
 	    }
 	    else
 	    {
+		    var toBody = surface == null ? Quaternion.identity : Quaternion.Inverse(transform.localRotation);
 		    for (int i = 0; i < groundTrackPoints.Length; i++)
 		    {
 			    var point = groundTrackPoints[i];
-			    groundTrackPoints[i] = bodyOffsetFactor * new Vector3(point.y, point.z, -point.x).normalized;
+			    var unit = new Vector3(point.y, point.z, -point.x).normalized;
+			    groundTrackPoints[i] = surface == null ? GroundTrackSurface.SphereRadius * unit :
+				    surface.Project(toBody * unit);
 		    }
 	    }
     }
@@ -458,8 +487,8 @@ public class GroundTrackOsculating : MonoBehaviour
     private void PlotGroundTrack(int currentTAIndex)
     {
 	    markerSphere.transform.localPosition = currentTAIndex >= 0 ? groundTrackPoints[currentTAIndex] : Vector3.zero;
-	    groundTrackLine.positionCount = groundTrackPoints.Length;
-	    groundTrackLine.SetPositions(groundTrackPoints);
+	    if (surface != null) surface.Draw(groundTrackLine, groundTrackPoints, 0, groundTrackPoints.Length);
+	    else groundTrackLine.SetPositionRange(groundTrackPoints, 0, groundTrackPoints.Length);
     }
 
     public void UpdateOrbitLineSegmentCountAndGroundTrackRange()
@@ -511,7 +540,7 @@ public class GroundTrackOsculating : MonoBehaviour
 			// The track may have been hidden during the last camera move.
 			MatchParentTransform();
 			UpdateOrbitLineSegmentCountAndGroundTrackRange();
-			UpdateMarkerAndLineRendererLineThickness(SpacecraftStateUtilities.GetCurrentGroundTrackLineWidth());
+			UpdateMarkerAndLineRendererLineThickness(SpacecraftStateUtilities.GetCurrentGroundTrackLineWidth(transform.localScale.x));
 		}
 		groundTrackLine.enabled = isOn;
 		markerSphere.SetActive(isOn);

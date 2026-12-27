@@ -842,6 +842,92 @@ public class GroundTrackOsculatingTests : PlaybackTestFixture
         Assert.AreEqual(Color.white, line.startColor);
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void PausedOrbitChangesSurfaceWithoutChangingItsInertialSubpoint(bool rotating)
+    {
+        AddFrame(rotating ? 0 : Math.PI / 2);
+        AddFrame(Math.PI / 2);
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        MessageList.PlaybackPaused = true;
+        Draw();
+        var expected = track.markerSphere.transform.position.normalized;
+        var planet = earth.GetComponent<PlanetController>();
+        GroundTrackSurfaceTests.Box(planet);
+        Draw();
+        CheckTrack();
+        UnityEngine.Rendering.AsyncGPUReadback.WaitAllRequests();
+        Draw();
+        Assert.Greater(line.positionCount, Segments + 1);
+        var marker = track.markerSphere.transform;
+        Assert.Less(Vector3.Distance(expected, marker.position.normalized), 1e-5f);
+        Assert.AreEqual(planet.TrackSurface.Project(marker.localPosition.normalized).magnitude,
+            marker.localPosition.magnitude, 1e-5f);
+        bool found = false;
+        for (int i = 0; i < line.positionCount; i++)
+            found |= line.GetPosition(i) == marker.localPosition;
+        Assert.IsTrue(found, "The marker must stay on its original orbit sample after refinement");
+        earth.transform.localScale = Vector3.one * 10;
+        AssertProfilerSamples("Vizard.RedrawOsculatingGroundTrack", 0, () => Draw());
+        earth.transform.localScale = Vector3.one;
+        planet.FinalizeAppliedModel(GameObject.CreatePrimitive(PrimitiveType.Sphere), true);
+        Draw();
+        CheckTrack();
+        Assert.AreEqual(Quaternion.identity, line.transform.localRotation);
+    }
+
+    [Test]
+    public void RadialFlightUsesTerrainForTheMarkerWithNoOrbit()
+    {
+        AddFrame(Math.PI / 2);
+        AddFrame(Math.PI / 2);
+        var craft = MessageList.CurrentMessage.Spacecraft[0];
+        craft.Position[0] = 0;
+        craft.Position[1] = 7000000; // [m]
+        craft.Velocity[0] = 0;
+        craft.Velocity[1] = 1; // [m/s]
+        track.InitializeGroundTrackLine(0, 0, orbit);
+        GroundTrackSurfaceTests.Box(earth.GetComponent<PlanetController>());
+        Draw();
+        UnityEngine.Rendering.AsyncGPUReadback.WaitAllRequests();
+        Draw();
+        Assert.Zero(line.positionCount);
+        Assert.Less(Vector3.Distance(.751f * Vector3.back, track.markerSphere.transform.localPosition), 1e-5f);
+        Assert.Less(Vector3.Distance(.751f * Vector3.right, track.markerSphere.transform.position), 1e-5f);
+    }
+
+    [Test]
+    public void SpacecraftViewRescalesOsculatingStrokeWithoutRebuildingPausedOrbit()
+    {
+        var view = (Bodies.ViewIsLocal, Bodies.ViewIsSpacecraftLocal);
+        try
+        {
+            Bodies.ViewIsLocal = Bodies.ViewIsSpacecraftLocal = true;
+            AddFrame();
+            AddFrame(meanMotion * SampleInterval / 4);
+            earth.transform.localScale = 60000f * Vector3.one; // [Unity units]
+            track.InitializeGroundTrackLine(0, 0, orbit);
+            MessageList.PlaybackPaused = true;
+            Draw();
+            Assert.AreEqual(100f, line.startWidth, "Preserve the existing width for large planets");
+            earth.transform.localScale = 282.5f * Vector3.one; // [Unity units]
+            AssertProfilerSamples("Vizard.RedrawOsculatingGroundTrack", 0, () => Draw(trackFirst: true));
+            Assert.AreEqual(2.825f, line.startWidth, 1e-5f);
+            Assert.AreEqual(line.startWidth, line.endWidth);
+            track.ToggleOsculatingGroundTrackLine(false);
+            earth.transform.localScale = 5000f * Vector3.one; // [Unity units]
+            track.ToggleOsculatingGroundTrackLine(true);
+            Assert.AreEqual(50f, line.startWidth, 1e-5f);
+            earth.transform.localScale = 60000f * Vector3.one; // [Unity units]
+            Draw();
+            Assert.AreEqual(100f, line.startWidth);
+        }
+        finally
+        {
+            (Bodies.ViewIsLocal, Bodies.ViewIsSpacecraftLocal) = view;
+        }
+    }
+
     [Test]
     public void PausedTrackFollowsZoomAndStyleWithoutRebuildingVertices()
     {

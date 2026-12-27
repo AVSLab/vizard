@@ -41,6 +41,8 @@ public class PlanetController : MonoBehaviour {
 	
     public GameObject orbitLine;
     public GameObject planetModel;
+    private GroundTrackSurface groundTrackSurface;
+    internal GroundTrackSurface TrackSurface => groundTrackSurface?.GetReady(planetModel);
     public GameObject clickableCollider;
     public GameObject coordinateAxes;
     public GameObject keepOutCollider;
@@ -605,6 +607,7 @@ public class PlanetController : MonoBehaviour {
         waitingForAtmosphereMaterial = false;
         atmosphereMatAvailable = atmosphereMatAvailable && newModel.TryGetComponent<AtmosphereShaderHelper>(out _);
         planetModel = newModel;
+        groundTrackSurface = isSphere ? null : new GroundTrackSurface();
         planetModel.transform.localPosition = newModelLocalPosition;
         if (isSphere)
         {

@@ -127,6 +127,21 @@ just the selected spacecraft. The fleet settings still choose the reference
 frames. In `scenarioOrbitLineVisibility.py`, seek past 15 minutes to watch
 two 3D imaging satellites swap line types among 100 gray markers.
 
+For a surface view, try Basilisk's `scenarioAsteroidArrival.py` with the
+asteroid bundle installed. Pause at **04:09:20** and switch between
+**View > True Trajectory Ground Tracks** and **View > Osculating Ground Tracks**.
+The first shows the recorded path over Bennu. The second predicts the path
+from the current orbit. Both markers follow the terrain as the body rotates.
+For a close pass, go to **01:09:58:00.0** in spacecraft view and zoom in.
+Both lines scale with Bennu so you can still see the terrain between passes.
+
+Vizard uses the reference sphere until a usable shape loads. For irregular
+models, the first visible track requests a single radial map shared by all
+spacecraft. It uses the outermost intersection along each body-fixed ray,
+so overhangs can hide recessed surfaces. The map is independent of the
+camera and is replaced when you change the model. Devices without floating
+point blending or asynchronous GPU readback keep the spherical projection.
+
 Live object labels
 ---------------------------------
 Right-click a spacecraft, sprite or ground marker. Open **Label** if the menu
@@ -316,7 +331,7 @@ test or suite. No scene setup or running Basilisk process is needed.
 - `TestOrbitVectorMath` covers coordinate transformations, orbital calculations, and osculating orbit sampling.
 - `TestTruePathTrajectory` covers all five trajectory modes, including the Hill, velocity, and inertial frames.
 - `OsculatingOrbitLineTests` checks projected curvature, spacing, and the past and future arcs across views and open orbits.
-- `GroundTrackOsculatingTests` checks live startup and ground tracks on rotating and stationary bodies.
+- `GroundTrackOsculatingTests` and `GroundTrackTruePathTests` check rotating and stationary bodies, paused model changes, live appends and run boundaries. `GroundTrackSurfaceTests` checks GPU projection, nested transforms, face seams and missing surfaces.
 - `LiveSimulationStartupTests` checks the startup scene, fixed startup size, tab selection, saved live options, file and socket retries, command-line startup and broadcast settings.
 - `DesktopInterfaceTests` checks display changes, zoom, legacy recordings, the Settings prefab, Skybox selection under More, submenu placement and playback layout. For a hardware check, move the same window from a Retina display to a standard one and back. Check that text stays sharp, menus remain reachable and the selected percentage stays the same.
 - `LiveSceneCompatibilityTests` checks live scene reuse, rejected updates, console warnings and broadcast recovery.

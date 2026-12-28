@@ -196,6 +196,35 @@ class AtmosphereTests(TemporaryCase):
             with self.assertRaisesRegex(RuntimeError, error):
                 rc.compare_atmosphere("earth", standard, first, settled, scheduled)
 
+    def test_failed_earth_does_not_skip_mars_and_venus_or_pass_job(self):
+        models = self.folder / "CustomModels"
+        hd = self.folder / "assets"
+        hd.mkdir()
+        (hd / "test.bundle").write_bytes(b"data")
+        with patch.object(rc, "playback"), patch.object(rc, "live"), \
+                patch.object(rc, "planet_live", side_effect=lambda *args: (b"a", b"b") if args[-1] else b"c"), \
+                patch.object(rc, "scheduled_image", return_value=b"d"), \
+                patch.object(rc, "compare_atmosphere", side_effect=[RuntimeError("black"), None, None]) as compare, \
+                self.assertRaises(ExceptionGroup) as failure:
+            rc.exercise(None, "Linux", self.folder, models, hd)
+        self.assertEqual([call.args[0] for call in compare.call_args_list], ["earth", "mars", "venus"])
+        self.assertEqual(str(failure.exception.exceptions[0]), "black")
+        self.assertFalse(list(models.iterdir()))
+
+    def test_comparison_preserves_linux_failures_and_restores_flags(self):
+        modes = []
+
+        def exercise(exe, target, out, models, hd):
+            modes.append((out.name, rc.FLAGS[target]))
+            if out.name == "OpenGL":
+                raise RuntimeError("failed render")
+
+        with patch.object(rc, "exercise", side_effect=exercise), self.assertRaises(ExceptionGroup) as failure:
+            rc.compare_linux_graphics(None, self.folder, None, None)
+        self.assertEqual(modes, [("OpenGL", ["-force-glcore"]), ("Automatic", []), ("Vulkan", ["-force-vulkan"])])
+        self.assertEqual(rc.FLAGS["Linux"], ["-force-glcore"])
+        self.assertEqual(str(failure.exception.exceptions[0]), "failed render")
+
     def test_every_planet_has_live_and_scheduled_frames(self):
         planets = json.loads((rc.HERE / "scene.json").read_text())["planets"]
         self.assertEqual(set(rc.PLANETS), {"earth", "mars", "venus"})

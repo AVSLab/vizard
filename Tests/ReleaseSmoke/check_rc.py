@@ -51,6 +51,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def download(name, destination):
     opener = urllib.request.build_opener(NoRedirect)
+    # The download host rejects Python's default urllib client identifier.
+    opener.addheaders = [("User-Agent", "AVSLab-Vizard-ReleaseSmoke/1.0 (+https://github.com/AVSLab/vizard)")]
     with opener.open(BASE + name, timeout=60) as response, destination.open("xb") as dst:
         require(response.status == 200, f"Unexpected HTTP status {response.status}")
         while chunk := response.read(1024 * 1024):

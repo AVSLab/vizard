@@ -36,6 +36,9 @@ class PackageTests(TemporaryCase):
         build.return_value.open.assert_called_once_with(
             "https://hanspeterschaub.info/bskFiles/Vizard_Windows64-rc.zip", timeout=60)
         self.assertIs(build.call_args.args[0], rc.NoRedirect)
+        headers = dict(build.return_value.addheaders)
+        self.assertIn("AVSLab-Vizard-ReleaseSmoke/", headers["User-Agent"])
+        self.assertIn("https://github.com/AVSLab/vizard", headers["User-Agent"])
         self.assertEqual((self.folder / "candidate.zip").read_bytes(), b"test")
 
     def test_redirect_does_not_follow_a_release_link(self):

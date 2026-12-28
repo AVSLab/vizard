@@ -205,8 +205,12 @@ def compare_atmosphere(first, settled, fallback):
     radius = np.hypot(x - 127.5, y - 127.5)
     limb = (radius > 62) & (radius < 74)
     for image in (first, settled, fallback):
-        if image[radius < 50].mean() - image[radius > 85].mean() < 20:
+        disk = image[radius < 50]
+        if disk.mean() - image[radius > 85].mean() < 20:
             raise ValueError("Missing centered planet against dark sky")
+        # The rear atmosphere can erase the surface while leaving a bright rim.
+        if disk.std(axis=0).max() < 2 or np.median(disk, axis=0).min() >= 250:
+            raise ValueError("Missing planet surface detail")
     reference = settled[limb].astype(float)
     drift = np.abs(first[limb] - reference).mean()
     contrast = np.abs(fallback[limb] - reference).mean()

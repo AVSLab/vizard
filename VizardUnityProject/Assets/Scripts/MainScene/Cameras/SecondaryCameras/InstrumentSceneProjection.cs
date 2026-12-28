@@ -47,7 +47,9 @@ internal sealed class InstrumentSceneProjection
 
     private double farthest; // [m]
 
-    internal void Apply(Transform camera, bool depth)
+    private InstrumentColorRange colorRange;
+
+    internal void Apply(Transform camera, bool depth, bool? reversedZ = null)
     {
         var host = camera.GetComponentInParent<SpacecraftController>();
         if (!host && DataManager.InNoDisplayMode && MainCameraUtilities.CameraTarget)
@@ -85,7 +87,8 @@ internal sealed class InstrumentSceneProjection
                         ApplySun(sun, delta);
                 }
             }
-            if (!depth && camera.TryGetComponent<Camera>(out var instrument))
+            var instrument = depth ? null : camera.GetComponent<Camera>();
+            if (instrument)
             {
                 float far = (float)(farthest * scale * 1.05 + camera.position.magnitude); // [Unity units]
                 if (far > instrument.farClipPlane) instrument.farClipPlane = far;
@@ -93,6 +96,11 @@ internal sealed class InstrumentSceneProjection
             if (source)
                 ApplyEclipses(origin, MainCameraUtilities.ObjectPositionBSK(source.msgIndex, false) - origin);
             RefreshAtmospheres();
+            if (instrument && !(reversedZ ?? SystemInfo.usesReversedZBuffer))
+            {
+                colorRange ??= new InstrumentColorRange();
+                colorRange.Begin(instrument);
+            }
         }
         catch
         {
@@ -190,8 +198,11 @@ internal sealed class InstrumentSceneProjection
             if (state.atmosphere) state.atmosphere.RefreshAtmosphere();
     }
 
+    internal void Dispose() => colorRange?.Dispose();
+
     internal void RestoreDisplay()
     {
+        colorRange?.Restore();
         foreach (var mesh in temporaryMapMeshes)
             if (mesh) mesh.SetActive(false);
         temporaryMapMeshes.Clear();

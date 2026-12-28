@@ -336,7 +336,11 @@ public class InstrumentCameraMethods : MonoBehaviour {
 		importedTexture = null;
 	}
 
-	private void OnDestroy() => ReleaseSkybox();
+	private void OnDestroy()
+	{
+		colorProjection.Dispose();
+		ReleaseSkybox();
+	}
 
 	private void ApplyPostProcessingSettings(VizProtobufferMessage.VizMessage.Types.CameraConfig thisConfigMessage)
 	{

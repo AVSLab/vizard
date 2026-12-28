@@ -67,6 +67,10 @@ each platform. They need no Unity Editor, Basilisk build or private test data.
   RGB difference from the settled image must be at most 2 levels for both
   first captures and at least 8 for the standard image, on a 0–255 scale.
   Comparing on the same runner avoids relying on identical graphics drivers.
+  Inside a 50-pixel radius, at least one color channel must have a standard
+  deviation of 2 levels or more and at least one channel must have a median
+  below 250. This rejects white disks even if the rim or a foreground object
+  adds contrast.
   A failed planet check leaves the other planets enabled for diagnosis.
 - The harness checks for crashes, missing replies and selected shader and
   plug-in errors. It stops only the player it launched. The jobs use

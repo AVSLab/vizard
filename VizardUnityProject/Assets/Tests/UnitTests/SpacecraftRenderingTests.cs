@@ -734,6 +734,173 @@ public class SpacecraftRenderingTests : PlaybackTestFixture
         finally { projection.RestoreDisplay(); }
     }
 
+    // Exercise conventional depth even on the Metal test host. The camera looks
+    // down -X in Basilisk, which is +Z after conversion to Unity coordinates.
+    private Camera PlanetCamera(float scale, double distance)
+    {
+        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+            Assert.Ignore("Camera rendering requires a graphics device.");
+
+        Bodies.SpacecraftLocalViewScale = scale;
+        var camera = new GameObject("Color instrument").AddComponent<Camera>();
+        camera.enabled = false;
+        camera.transform.SetParent(chaser.transform, false);
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.backgroundColor = Color.black;
+        camera.fieldOfView = 50; // [deg]
+        camera.cullingMask = 1 << 30;
+        output = RenderTexture.GetTemporary(64, 64, 24);
+        camera.targetTexture = output;
+        CameraMessageUtilities.SetLocalColorClippingPlanes(camera);
+        var planet = new GameObject("Earth").AddComponent<PlanetController>();
+        planet.transform.SetParent(root.transform);
+        planet.planetRadius = 6378137; // [m]
+        planet.planetModel = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        planet.planetModel.layer = 30;
+        planet.planetModel.transform.SetParent(planet.transform, false);
+        planet.planetModel.transform.localScale = Vector3.one * 2;
+        Bodies.CelestialBodiesList.Add(planet.gameObject);
+        MessageList.AddLiveMessage(new VizMessage
+        {
+            Spacecraft = { new VizMessage.Types.Spacecraft { Position = { 0, 0, 0 } } },
+            CelestialBodies = { new VizMessage.Types.CelestialBody { Position = { -distance, 0, 0 } } }
+        });
+        return camera;
+    }
+
+    [TestCase(1f, 6378137f)]
+    [TestCase(4f, 3396190f)]
+    [TestCase(2000f, 6051800f)]
+    public void ColorDepthSeparatesPlanetAndRearAtmosphere(float scale, float radius)
+    {
+        var camera = PlanetCamera(scale, 4.0 * radius);
+        Bodies.CelestialBodiesList[0].GetComponent<PlanetController>().planetRadius = radius;
+        float originalNear = camera.nearClipPlane;
+        var projection = new InstrumentSceneProjection();
+        try
+        {
+            projection.Apply(camera.transform, depth: false, reversedZ: false);
+            // Count depth codes between the sub-camera surface and the far
+            // atmosphere. The old 1 mm plane collapses both to the last code.
+            double separation = camera.nearClipPlane / scale * (1.0 / (3 * radius) - 1.0 / (5.015 * radius));
+            Assert.Greater(separation * 16777215, 8);
+            Assert.Less(camera.nearClipPlane, 3 * radius * scale);
+            Assert.Greater(camera.farClipPlane, 5.015 * radius * scale);
+            Assert.AreEqual(CameraClearFlags.SolidColor, camera.clearFlags);
+        }
+        finally { projection.RestoreDisplay(); }
+        Assert.AreEqual(originalNear, camera.nearClipPlane);
+    }
+
+    [TestCase(90f)]
+    [TestCase(180f)]
+    public void OffAxisPlanetLeavesLocalRangeAlone(float angle)
+    {
+        var camera = PlanetCamera(1, 25512548); // [m]
+        camera.transform.localRotation = Quaternion.Euler(0, angle, 0);
+        float near = camera.nearClipPlane;
+        var projection = new InstrumentSceneProjection();
+        try
+        {
+            projection.Apply(camera.transform, depth: false, reversedZ: false);
+            Assert.AreEqual(near, camera.nearClipPlane);
+            Assert.AreEqual(CameraClearFlags.SolidColor, camera.clearFlags);
+        }
+        finally { projection.RestoreDisplay(); }
+    }
+
+    [Test]
+    public void BackgroundPlanetDoesNotMoveNearSurfaceIntoLowPrecisionPass()
+    {
+        var camera = PlanetCamera(1, 6700000); // [m]
+        var other = new GameObject("Mars").AddComponent<PlanetController>();
+        other.transform.SetParent(root.transform);
+        other.planetRadius = 3396190; // [m]
+        other.planetIndex = 1;
+        other.planetModel = new GameObject("Mars model");
+        other.planetModel.transform.SetParent(other.transform, false);
+        Bodies.CelestialBodiesList.Add(other.gameObject);
+        MessageList.CurrentMessage.CelestialBodies.Add(
+            new VizMessage.Types.CelestialBody { Position = { -2e11, 0, 0 } }); // [m]
+        var projection = new InstrumentSceneProjection();
+        try
+        {
+            projection.Apply(camera.transform, depth: false, reversedZ: false);
+            Assert.Greater(camera.nearClipPlane, 100f); // [m]
+            Assert.Less(camera.nearClipPlane, 6700000 - 6378137); // [m]
+            Assert.Greater(camera.farClipPlane, 2e11); // [m]
+        }
+        finally { projection.RestoreDisplay(); projection.Dispose(); }
+    }
+
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void ReversedColorAndMetricDepthKeepTheirNearPlane(bool reversed, bool depth)
+    {
+        var camera = PlanetCamera(4, 25512548); // [m]
+        if (depth) CameraMessageUtilities.SetDepthClippingPlanes(camera, 0.01f, 50f);
+        float near = camera.nearClipPlane, far = camera.farClipPlane;
+        var projection = new InstrumentSceneProjection();
+        try
+        {
+            projection.Apply(camera.transform, depth, reversed);
+            Assert.AreEqual(near, camera.nearClipPlane);
+            if (depth) Assert.AreEqual(far, camera.farClipPlane);
+            Assert.AreEqual(CameraClearFlags.SolidColor, camera.clearFlags);
+        }
+        finally { projection.RestoreDisplay(); }
+    }
+
+    [TestCase(0.01f, 1f)]
+    [TestCase(24f, 4f)]
+    public void SplitColorPreservesDistantAndNearbyPixels(float meters, float scale)
+    {
+        var camera = PlanetCamera(scale, 25512548); // [m]
+        var planet = Bodies.CelestialBodiesList[0].GetComponent<PlanetController>();
+        var target = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        target.layer = 30;
+        target.transform.SetParent(chaser.transform, false);
+        target.transform.localPosition = Vector3.forward * meters;
+        target.transform.localScale = Vector3.one * (0.1f * meters);
+        var surface = new Material(Shader.Find("Unlit/Color")) { color = Color.red };
+        var nearby = new Material(Shader.Find("Unlit/Color")) { color = Color.green };
+        var image = new Texture2D(64, 64);
+        var projection = new InstrumentSceneProjection();
+        try
+        {
+            planet.planetModel.GetComponent<Renderer>().sharedMaterial = surface;
+            target.GetComponent<Renderer>().sharedMaterial = nearby;
+            projection.Apply(camera.transform, depth: false, reversedZ: false);
+            Assert.Greater(camera.farClipPlane, meters * scale);
+            Assert.Less(camera.farClipPlane, 3 * planet.planetRadius * scale);
+            Assert.Less(camera.nearClipPlane, meters * scale);
+            camera.Render();
+            RenderTexture.active = output;
+            image.ReadPixels(new Rect(0, 0, 64, 64), 0, 0);
+            Assert.Greater(image.GetPixel(32, 32).g, 0.9f, "Near target clipped");
+            Assert.Greater(image.GetPixel(42, 32).r, 0.9f, "Distant color lost");
+            Assert.Less(image.GetPixel(2, 2).maxColorComponent, 0.1f, "Background changed");
+            projection.RestoreDisplay();
+            Assert.AreEqual(CameraClearFlags.SolidColor, camera.clearFlags);
+            Assert.AreSame(output, camera.targetTexture);
+
+            // A target behind the camera must not force the second pass.
+            target.transform.localPosition = Vector3.back * meters;
+            projection.Apply(camera.transform, depth: false, reversedZ: false);
+            Assert.Greater(camera.farClipPlane, 5 * planet.planetRadius * scale);
+            Assert.Greater(camera.nearClipPlane, meters * scale);
+        }
+        finally
+        {
+            projection.RestoreDisplay();
+            projection.Dispose();
+            Object.DestroyImmediate(surface);
+            Object.DestroyImmediate(nearby);
+            Object.DestroyImmediate(image);
+        }
+    }
+
+
     [TestCase(1f)]
     [TestCase(4f)]
     [TestCase(2000f)]

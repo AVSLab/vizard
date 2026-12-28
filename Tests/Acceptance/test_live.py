@@ -32,13 +32,28 @@ class LiveTests(unittest.TestCase):
         y, x = np.indices((256, 256))
         disk = np.hypot(x - 127.5, y - 127.5) < 71
         hd = np.zeros((256, 256, 3), dtype=np.uint8)
-        hd[disk] = 140
+        hd[disk] = np.where(x[disk, None] < 128, 130, 150)
         fallback = hd // 2
         live.compare_atmosphere(hd, hd, fallback)
         for first, later, standard in ((fallback, hd, fallback), (hd, hd, hd),
                                        (hd, hd, np.zeros_like(hd))):
             with self.assertRaises(ValueError):
                 live.compare_atmosphere(first, later, standard)
+
+    def test_white_planet_cannot_pass_as_stable_hd(self):
+        y, x = np.indices((256, 256))
+        radius = np.hypot(x - 127.5, y - 127.5)
+        standard = np.zeros((256, 256, 3), dtype=np.uint8)
+        standard[radius < 71] = np.where(x[radius < 71, None] < 128, 65, 80)
+        white = standard.copy()
+        # Retain a contrasting limb so the old limb-only comparison passes.
+        white[radius < 71] = 255
+        with self.assertRaisesRegex(ValueError, "surface detail"):
+            live.compare_atmosphere(white, white, standard)
+        # A foreground target adds variation even when the surface is gone.
+        white[120:136, 120:136] = 0
+        with self.assertRaisesRegex(ValueError, "surface detail"):
+            live.compare_atmosphere(white, white, standard)
 
     def test_target_must_be_visible(self):
         image = np.zeros((256, 256, 3))

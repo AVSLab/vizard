@@ -237,6 +237,7 @@ public class OpNavMainCameraController : MonoBehaviour
 
     private void OnDestroy()
     {
+        colorProjection.Dispose();
         if (cameraRenderTexture == null) return;
         if (mainCamera != null && mainCamera.targetTexture == cameraRenderTexture)
         {

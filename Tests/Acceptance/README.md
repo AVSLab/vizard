@@ -221,6 +221,10 @@ local paths and scenario data.
   recording. Compare the first planet limb with a settled exposure and a
   separate run without catalogs. The initial limits are at most 2 RGB levels
   of drift and at least 8 levels of HD-to-standard contrast on the reference Mac.
+  Inside a 50-pixel radius, at least one color channel must have a standard
+  deviation of 2 levels or more and at least one channel must have a median
+  below 250. This rejects white disks even if the rim or a foreground object
+  adds contrast.
 - **Live OpNav.** Use Basilisk's own stop-time, camera ID, timestamp and PNG checks
   against the supplied player. Two cameras at ten exposures in each of nine
   scenarios give 180 images. This checks valid delivery and decoding. It does

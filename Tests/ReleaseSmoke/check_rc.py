@@ -361,8 +361,11 @@ def compare_atmosphere(planet, standard, first, settled, scheduled):
         brightness = mean(rgb, disk) - mean(rgb, sky)
         require(brightness >= 20, f"Missing centered {planet} in {label}. Disk minus sky: {brightness:.2f}")
         # Unity's magenta shader error can also produce a bright, stable disk.
-        r, g, b = ImageStat.Stat(rgb, disk).mean
+        surface = ImageStat.Stat(rgb, disk)
+        r, g, b = surface.mean
         require(not (min(r, b) > 200 and g < 30), f"Magenta shader error on {planet}")
+        require(max(surface.stddev) >= 2 and min(surface.median) < 250,
+                f"Missing {planet} surface detail in {label}")
         return rgb
 
     reference = decode(settled, "settled HD")

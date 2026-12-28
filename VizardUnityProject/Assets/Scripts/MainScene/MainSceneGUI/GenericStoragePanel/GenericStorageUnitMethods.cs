@@ -85,7 +85,9 @@ public class GenericStorageUnitMethods : MonoBehaviour
         VizProtobufferMessage.VizMessage.Types.GenericStorage myMsg = MessageList.CurrentMessage
             .Spacecraft[spacecraftIndex].StorageDevices[deviceIndex];
 
-        deviceName.text = myMsg.Label;
+        // Older recordings may repeat a label. Compact samples inherit the setup name.
+        deviceName.text = myMsg.Label.Length > 0 ? myMsg.Label :
+            MessageList.FirstMessage.Spacecraft[spacecraftIndex].StorageDevices[deviceIndex].Label;
 
         float value = (float) myMsg.CurrentValue;
         float maxValue = (float) myMsg.MaxValue;

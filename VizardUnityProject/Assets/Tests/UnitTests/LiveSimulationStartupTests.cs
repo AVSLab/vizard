@@ -461,6 +461,45 @@ public class LiveSimulationStartupTests : PlaybackTestFixture
     }
 
     [Test]
+    public void CompactBroadcastCanBindAfterLegacyTimeout()
+    {
+        screen.rxOnlyToggle.isOn = true;
+        screen.StartVisualizationButtonClicked();
+        screen.Advance(0.25); // [s]
+        MessageList.AddLiveMessage(new VizMessage { RequiresSetup = true });
+        screen.Advance(0.25); // [s]
+        screen.Advance(4.0); // [s]
+        Assert.Zero(screen.Loads);
+        Assert.Zero(screen.Stops);
+        Assert.IsFalse(MessageList.BroadcastSettingsExpired);
+        MessageList.AddSettingsMessageToFirstMessage(new VizMessage { Settings = new VizMessage.Types.VizSettingsPb() });
+        screen.Advance(0.25); // [s]
+        Assert.AreEqual(1, screen.Loads);
+    }
+
+    [Test]
+    public void IncompleteBroadcastCannotLoadAMissingWheelMount()
+    {
+        screen.rxOnlyToggle.isOn = true;
+        screen.StartVisualizationButtonClicked();
+        screen.Advance(0.25); // [s]
+        var frame = new VizMessage { CurrentTime = new VizMessage.Types.TimeStamp() };
+        frame.Spacecraft.Add(new VizMessage.Types.Spacecraft {
+            Position = { 0, 0, 0 }, Velocity = { 0, 0, 0 }, Rotation = { 0, 0, 0 },
+            ReactionWheels = { new VizMessage.Types.ReactionWheel() }
+        });
+        MessageList.AddLiveMessage(frame);
+        screen.Advance(0.25); // [s]
+        screen.Advance(3.0); // [s]
+        Assert.Zero(screen.Loads);
+        Assert.Zero(screen.Stops);
+        screen.Advance(7.0); // [s]
+        Assert.Zero(screen.Loads);
+        Assert.AreEqual(1, screen.Stops);
+        StringAssert.Contains("scene setup", screen.errorText.text);
+    }
+
+    [Test]
     public void MissingBroadcastSettingsExpireWithoutReportingReceipt()
     {
         screen.rxOnlyToggle.isOn = true;

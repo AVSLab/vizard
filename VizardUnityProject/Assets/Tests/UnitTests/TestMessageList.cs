@@ -82,6 +82,50 @@ public class TestMessageList : PlaybackTestFixture
         Assert.AreEqual(count, MessageList.NumberOfMessagesInBuffer());
     }
 
+    // legacyOrbit2018.bin is the first 20 complete, unmodified frames of
+    // Basilisk f29815f9e6, src/tests/scenarios/scenarioBasicOrbit_UnityViz.bin.
+    // The two larger fixtures shipped with Vizard 2.4.
+    [TestCase("legacyOrbit2018.bin", 20, "inertial", false)]
+    [TestCase(BufferRecording, 595, "Servicer", true)]
+    [TestCase("orbitVectorMathTestFile.bin", 951, "Satellite", true)]
+    public void HistoricalRecordingSurvivesSeekTrimAndReopen(string name, int count, string craft, bool hasSettings)
+    {
+        bool wasLive = DataManager.IsLiveSim;
+        string clip = null;
+        try
+        {
+            DataManager.IsLiveSim = false;
+            LoadRecording(name, 1);
+            Assert.AreEqual(count, MessageList.TimestepsTotal);
+            Assert.AreEqual(hasSettings, MessageList.FirstMessage.Settings != null);
+            Seek(17);
+            Assert.AreEqual(craft, MessageList.CurrentMessage.Spacecraft[0].SpacecraftName);
+            var expected = MessageList.CurrentMessage.Clone();
+            if (name == BufferRecording)
+            {
+                var wheels = expected.Spacecraft[0].ReactionWheels;
+                Assert.AreEqual(3, wheels.Count);
+                CollectionAssert.AreEqual(new double[] { 1, 0, 0 }, wheels[0].SpinAxisVector);
+                Assert.AreEqual(14.744917433701142, wheels[0].WheelSpeed, 1e-12); // [rad/s]
+            }
+            Seek(0);
+            clip = MessageList.SaveMessageSubset($"historical-{System.Guid.NewGuid():N}.bin", 17, 19);
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(clip));
+            Assert.AreEqual(3, MessageList.TimestepsTotal);
+            var reopened = MessageList.FirstMessage;
+            Assert.AreEqual(hasSettings, reopened.Settings != null);
+            Assert.IsFalse(reopened.RequiresSetup);
+            Assert.AreEqual(expected.CurrentTime, reopened.CurrentTime);
+            Assert.AreEqual(expected.Spacecraft, reopened.Spacecraft);
+            Assert.AreEqual(expected.CelestialBodies, reopened.CelestialBodies);
+        }
+        finally
+        {
+            DataManager.IsLiveSim = wasLive;
+            if (clip != null) File.Delete(clip);
+        }
+    }
+
     private static void MoveSlider(int index)
     {
         // SetArchiveFraction requests the same index twice to finish any pending buffer load.

@@ -361,6 +361,121 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
     }
 
     [Test]
+    public void CompactBroadcastWaitsForModelEvenWithoutDevices()
+    {
+        MessageList.SettingsMessageReceived = false;
+        var sample = Frame(1);
+        sample.Settings = null;
+        sample.RequiresSetup = true;
+        Broadcast(sample);
+        Assert.IsFalse(MessageList.TryExpireBroadcastSettings());
+        Assert.IsFalse(MessageList.BroadcastSettingsExpired);
+
+        var setup = Frame(1);
+        setup.CurrentTime.FrameNumber = 2;
+        setup.Spacecraft[0].ModelDictionaryKey = "3USat";
+        Broadcast(setup);
+        sample.CurrentTime.FrameNumber = 3;
+        Broadcast(sample);
+        Assert.IsTrue(MessageList.SettingsMessageReceived);
+        Assert.AreEqual(3, MessageList.TimestepsTotal);
+        Assert.AreEqual("3USat", MessageList.FirstMessage.Spacecraft[0].ModelDictionaryKey);
+        Assert.IsFalse(MessageList.FirstMessage.RequiresSetup);
+        var first = MessageList.MessageForRecording(0, 0);
+        Assert.IsFalse(first.RequiresSetup);
+        Assert.IsNotNull(first.Settings);
+        Assert.AreEqual("3USat", first.Spacecraft[0].ModelDictionaryKey);
+    }
+
+    [TestCase(0)]
+    [TestCase(1)]
+    public void LateJoinRestoresSceneBeforeSetupAndSurvivesExport(int start)
+    {
+        var old = (DataManager.IsLiveSim, VizardGUISettings.UseSimpleMarkersForLocations,
+            VizardGUISettings.ShowStationCommunicationLines, VizardGUISettings.ShowStationCone);
+        var locations = new GameObject("Broadcast locations");
+        string clip = null;
+        try
+        {
+            DataManager.IsLiveSim = true;
+            MessageList.SettingsMessageReceived = false;
+            var sample = Frame(1);
+            sample.Settings = null;
+            sample.RequiresSetup = true;
+            Broadcast(sample);
+            sample.CurrentTime.FrameNumber = 2;
+            Broadcast(sample);
+
+            var setup = Frame(1);
+            setup.CurrentTime.FrameNumber = 3;
+            setup.Spacecraft[0].SpriteStyle = new Types.SpriteStyle { Size = 8 };
+            setup.Spacecraft[0].ModelOutline = new Types.ModelOutline { Width = 2, UseSpriteEdge = true };
+            for (int i = 0; i < 101; i++)
+                setup.Locations.Add(new Types.Location { StationName = $"Site {i}", ParentBodyName = "sat0",
+                    RGPP = { 1, 2, 3 }, GHatP = { 0, 0, 1 } });
+            setup.QuadMaps.Add(new Types.QuadMap { ID = 4, ParentBodyName = "sat0", Color = { 1, 2, 3 },
+                Vertices = { 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0 } });
+            setup.VizEventDialogs.Add(new VizEventDialog { DisplayString = "Ready" });
+            Broadcast(setup);
+            Assert.IsTrue(MessageList.SettingsMessageReceived);
+            Assert.AreEqual(101, MessageList.FirstMessage.Locations.Count);
+            locations.AddComponent<LocationManager>().SendMessage("Start");
+            Assert.IsTrue(VizardGUISettings.UseSimpleMarkersForLocations);
+            MessageList.CurrentIndex = start;
+            Assert.AreEqual(8, MessageList.CurrentSpriteStyle(0, false).Size);
+            Assert.AreEqual(2, MessageList.CurrentModelOutline(0).Width);
+            Assert.AreEqual(setup.QuadMaps, MessageList.GetMessageAtIndex(0).QuadMaps);
+            Assert.AreEqual(1, MessageList.GetMessageAtIndex(2).VizEventDialogs.Count);
+
+            clip = MessageList.SaveMessageSubset($"late-join-{System.Guid.NewGuid():N}.bin", start, 1);
+            DataManager.IsLiveSim = false;
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(clip));
+            var first = MessageList.FirstMessage;
+            Assert.AreEqual(start + 1, first.CurrentTime.FrameNumber);
+            Assert.AreEqual(setup.Locations, first.Locations);
+            Assert.AreEqual(setup.QuadMaps, first.QuadMaps);
+            Assert.AreEqual(setup.Spacecraft[0].SpriteStyle, first.Spacecraft[0].SpriteStyle);
+            Assert.AreEqual(setup.Spacecraft[0].ModelOutline, first.Spacecraft[0].ModelOutline);
+            Assert.IsEmpty(first.VizEventDialogs);
+            Assert.IsFalse(MessageList.GetMessageAtIndex(1 - start).RequiresSetup);
+        }
+        finally
+        {
+            Object.DestroyImmediate(locations);
+            (DataManager.IsLiveSim, VizardGUISettings.UseSimpleMarkersForLocations,
+                VizardGUISettings.ShowStationCommunicationLines, VizardGUISettings.ShowStationCone) = old;
+            if (clip != null) System.IO.File.Delete(clip);
+        }
+    }
+
+    [Test]
+    public void LateSetupPreservesEarlierCommandsAndReadings()
+    {
+        MessageList.SettingsMessageReceived = false;
+        var sample = Frame(1);
+        sample.Settings = null;
+        sample.RequiresSetup = true;
+        sample.Spacecraft[0].SpriteStyle = new Types.SpriteStyle { Size = 5 };
+        sample.QuadMaps.Add(new Types.QuadMap { ID = 4, IsHidden = true });
+        Broadcast(sample);
+        var setup = Frame(1);
+        setup.CurrentTime.FrameNumber = 2;
+        setup.Spacecraft[0].Position[0] += 100; // [m]
+        setup.Spacecraft[0].SpriteStyle = new Types.SpriteStyle { Size = 12 };
+        setup.QuadMaps.Add(new Types.QuadMap { ID = 4, ParentBodyName = "sat0", Color = { 1, 2, 3 },
+            Vertices = { 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0 } });
+        Broadcast(setup);
+        var first = MessageList.MessageForRecording(0, 0);
+        Assert.AreEqual(sample.Spacecraft[0].Position, first.Spacecraft[0].Position);
+        Assert.AreEqual(5, first.Spacecraft[0].SpriteStyle.Size);
+        Assert.IsTrue(first.QuadMaps[0].IsHidden);
+        Assert.AreEqual(setup.QuadMaps[0].Vertices, first.QuadMaps[0].Vertices);
+        Assert.IsFalse(MessageList.GetMessageAtIndex(1).QuadMaps[0].IsHidden);
+        MessageList.CurrentIndex = 1;
+        Assert.AreEqual(12, MessageList.CurrentSpriteStyle(0, false).Size);
+    }
+
+    [Test]
     public void ExpiredBroadcastCannotIntroduceGeometryAfterSceneLoad()
     {
         MessageList.SettingsMessageReceived = false;
@@ -1032,9 +1147,145 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         Assert.NotNull(first.Settings);
         Assert.AreEqual(4200, first.Spacecraft[0].Position[0]);
         Assert.IsEmpty(MessageList.GetMessageAtIndex(1).Spacecraft[0].ModelDictionaryKey);
+        Assert.AreEqual("sat0", MessageList.GetMessageAtIndex(1).Spacecraft[1].ParentSpacecraftName);
         if (field == "model") Assert.AreEqual("3USat", first.Spacecraft[0].ModelDictionaryKey);
         if (field == "parent") Assert.AreEqual("sat0", first.Spacecraft[1].ParentSpacecraftName);
         if (field == "body") Assert.AreEqual(1, first.CelestialBodies[0].Mu);
+    }
+
+    [Test]
+    public void LateBroadcastPreservesParentsBeforeAndAfterSetup()
+    {
+        MessageList.SettingsMessageReceived = false;
+        for (int i = 0; i < 4; i++)
+        {
+            var frame = Frame(2);
+            frame.CurrentTime.FrameNumber = i + 1;
+            if (i == 2) frame.Spacecraft[1].ParentSpacecraftName = "sat0";
+            else frame.Settings = null;
+            Broadcast(frame);
+        }
+        Assert.IsTrue(MessageList.SettingsMessageReceived);
+        Assert.AreEqual(4, MessageList.TimestepsTotal);
+        for (int i = 0; i < 4; i++)
+            Assert.AreEqual("sat0", MessageList.GetMessageAtIndex(i).Spacecraft[1].ParentSpacecraftName);
+    }
+
+    [TestCase(1, false)]
+    [TestCase(1, true)]
+    [TestCase(10000000, false)]
+    [TestCase(10000000, true)]
+    public void TrimAfterLateWheelSetupUsesTheNewSlotOrder(long bytes, bool hasExistingWheel)
+    {
+        string path = System.IO.Path.GetTempFileName();
+        string clip = null;
+        bool live = DataManager.IsLiveSim;
+        try
+        {
+            DataManager.IsLiveSim = false;
+            using (var output = System.IO.File.Create(path))
+            {
+                for (int i = 0; i < 100; i++)
+                {
+                    var frame = Frame(1);
+                    frame.CurrentTime.FrameNumber = i + 1;
+                    frame.CurrentTime.SimTimeElapsed = i * 1e9; // [ns]
+                    if (i != 0 && i != 1) frame.Settings = null;
+                    var wheels = frame.Spacecraft[0].ReactionWheels;
+                    if (i != 0)
+                    {
+                        var added = new Types.ReactionWheel { WheelSpeed = i }; // [rad/s]
+                        if (i == 1) added.SpinAxisVector.Add(new double[] { 0, 1, 0 });
+                        wheels.Add(added);
+                    }
+                    if (hasExistingWheel)
+                    {
+                        var existing = new Types.ReactionWheel { WheelSpeed = 2 }; // [rad/s]
+                        if (i <= 1) existing.SpinAxisVector.Add(new double[] { 1, 0, 0 });
+                        wheels.Add(existing);
+                    }
+                    frame.WriteDelimitedTo(output);
+                }
+            }
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(path, bytes));
+            int originalCount = hasExistingWheel ? 1 : 0;
+            Assert.AreEqual(originalCount, MessageList.MessageForRecording(0, 0).Spacecraft[0].ReactionWheels.Count);
+            clip = MessageList.SaveMessageSubset($"late-wheel-{System.Guid.NewGuid():N}.bin", 90, 92);
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(clip));
+            Assert.AreEqual(3, MessageList.TimestepsTotal);
+            Assert.IsNull(LiveSceneCompatibility.CheckState(MessageList.FirstMessage, true));
+            var wheelsAtStart = MessageList.FirstMessage.Spacecraft[0].ReactionWheels;
+            Assert.AreEqual(originalCount + 1, wheelsAtStart.Count);
+            CollectionAssert.AreEqual(new double[] { 0, 1, 0 }, wheelsAtStart[0].SpinAxisVector);
+            Assert.AreEqual(90, wheelsAtStart[0].WheelSpeed);
+            if (hasExistingWheel)
+            {
+                CollectionAssert.AreEqual(new double[] { 1, 0, 0 }, wheelsAtStart[1].SpinAxisVector);
+                Assert.AreEqual(2, wheelsAtStart[1].WheelSpeed);
+            }
+            var next = MessageList.GetMessageAtIndex(1).Spacecraft[0].ReactionWheels;
+            Assert.AreEqual(91, next[0].WheelSpeed);
+            Assert.IsEmpty(next[0].SpinAxisVector);
+        }
+        finally
+        {
+            DataManager.IsLiveSim = live;
+            System.IO.File.Delete(path);
+            if (clip != null) System.IO.File.Delete(clip);
+        }
+    }
+
+    [Test]
+    public void DenseLegacySamplePreservesMountsWhenDeviceCountsChange()
+    {
+        var first = DeviceSetup();
+        var next = first.Clone();
+        next.CurrentTime.FrameNumber++;
+        next.Settings = null;
+        var craft = next.Spacecraft[0];
+        craft.ReactionWheels.Insert(0, new Types.ReactionWheel { SpinAxisVector = { 1, 0, 0 } });
+        craft.Thrusters.Insert(0, new Types.Thruster { ThrustVector = { 0, 1, 0 }, Position = { 0, 1, 0 } });
+        craft.CSS.Insert(0, new Types.CoarseSunSensor { NormalVector = { 0, 1, 0 }, Position = { 1, 1, 0 } });
+        MessageList.AddLiveMessage(first);
+        MessageList.AddLiveMessage(next);
+        Assert.AreEqual(craft, MessageList.MessageForRecording(1, 1).Spacecraft[0]);
+    }
+
+    [TestCase(1)]
+    [TestCase(10000000)]
+    public void SparseRecordingRetainsParentAndDeviceReadingsAcrossSeeks(long bytes)
+    {
+        bool live = DataManager.IsLiveSim;
+        string path = System.IO.Path.GetTempFileName();
+        try
+        {
+            DataManager.IsLiveSim = false;
+            using (var output = System.IO.File.Create(path))
+            {
+                for (int i = 0; i < 101; i++)
+                {
+                    var frame = i == 0 ? DeviceSetup() : DeviceTelemetry();
+                    frame.CurrentTime.FrameNumber = i + 1;
+                    frame.CurrentTime.SimTimeElapsed = i * 1e9; // [ns]
+                    var panel = Frame(2).Spacecraft[1];
+                    if (i == 0) panel.ParentSpacecraftName = "sat0";
+                    frame.Spacecraft.Add(panel);
+                    frame.WriteDelimitedTo(output);
+                }
+            }
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(path, bytes));
+            foreach (int i in new[] { 90, 1 })
+            {
+                MessageList.SetNextIndex(i, true);
+                if (MessageList.DesiredNextIndex != -1) MessageList.SetNextIndex(i, true);
+                var sample = MessageList.CurrentMessage;
+                Assert.AreEqual(i + 1, sample.CurrentTime.FrameNumber);
+                Assert.AreEqual("sat0", sample.Spacecraft[1].ParentSpacecraftName);
+                Assert.IsEmpty(sample.Spacecraft[0].ReactionWheels[0].SpinAxisVector);
+                CheckDeviceSnapshot(MessageList.MessageForRecording(i, i).Spacecraft[0]);
+            }
+        }
+        finally { DataManager.IsLiveSim = live; System.IO.File.Delete(path); }
     }
 
     [TestCase(1)]
@@ -1670,6 +1921,7 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
         MessageList.SettingsMessageReceived = false;
         Broadcast(DeviceTelemetry());
         var setup = DeviceSetup();
+        Assert.IsFalse(MessageList.TryExpireBroadcastSettings(), "Missing mounts require a full setup.");
         setup.CurrentTime.FrameNumber = 2;
         Broadcast(setup);
         Assert.IsTrue(MessageList.SettingsMessageReceived);
@@ -2112,6 +2364,28 @@ public class LiveSceneCompatibilityTests : PlaybackTestFixture
             break;
         }
         Assert.AreEqual(what == "telemetry" ? "OK" : "SCENE_MISMATCH", Send(next)[0].ConvertToString());
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void StoragePanelKeepsNameAndUnitsOnTelemetry(bool repeatLabel)
+    {
+        CheckReply(Send(DeviceSetup()));
+        var sample = DeviceTelemetry();
+        sample.CurrentTime.FrameNumber = 2;
+        if (repeatLabel) sample.Spacecraft[0].StorageDevices[0].Label = "battery";
+        CheckReply(Send(sample));
+        MessageList.SetNextIndex(1);
+        var obj = Object.Instantiate(Resources.Load<GameObject>("Prefabs/SpacecraftPanels/GenericStoragePanelUnit"));
+        try
+        {
+            var bar = obj.GetComponent<GenericStorageUnitMethods>();
+            bar.verboseText.gameObject.SetActive(true);
+            bar.InitializeStorageUnit(0, 0, MessageList.FirstMessage.Spacecraft[0].StorageDevices[0]);
+            Assert.AreEqual("battery", bar.deviceName.text);
+            StringAssert.Contains("42 / 100 J", bar.verboseText.text);
+        }
+        finally { Object.DestroyImmediate(obj); }
     }
 
     [TestCase(false)]

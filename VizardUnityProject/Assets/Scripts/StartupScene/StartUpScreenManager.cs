@@ -329,13 +329,21 @@ public class StartUpScreenManager : MonoBehaviour
             double firstFrameTime = RealtimeSeconds;
             while (!MessageList.SettingsMessageReceived)
             {
-                if (RealtimeSeconds - firstFrameTime >= BroadcastSettingsTimeoutSeconds &&
+                double elapsed = RealtimeSeconds - firstFrameTime; // [s]
+                if (elapsed >= BroadcastSettingsTimeoutSeconds &&
                     MessageList.TryExpireBroadcastSettings())
                 {
                     VizardGUISettings.UpdateErrorMessages(
                         "Broadcast settings did not arrive in time and could not be applied.",
                         true);
                     break;
+                }
+                if (!waitIndefinitely && elapsed >= GuiFirstFrameTimeoutSeconds && !MessageList.SettingsMessageReceived)
+                {
+                    ShowError("Received telemetry without scene setup. Check the broadcast settings interval and try again.");
+                    StopLiveConnection();
+                    SetWaitingForLiveData(false);
+                    yield break;
                 }
 
                 yield return null;

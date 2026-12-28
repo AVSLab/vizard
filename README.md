@@ -268,6 +268,34 @@ the socket open until the first simulation frame arrives or you quit. You can st
 before Basilisk. A connection started from the GUI waits ten seconds for the first frame,
 including when **No display** is selected. If it times out, you can retry from the startup screen.
 
+Recordings and late joins
+---------------------------------
+We recommend **Vizard 2.5 or later** for compact recordings and streams
+from Basilisk 2.14. Vizard 2.4 may combine thruster groups or lose storage
+labels after the first frame. Existing recordings need no conversion.
+
+Open a Basilisk `.bin` file as usual. Its first frame describes the spacecraft,
+celestial bodies and mounted devices. Later frames can carry just the changing
+values for each device. For example, a reaction wheel keeps the same spin axis
+while its speed and torque change. Vizard uses the setup when you seek or save
+a shorter replay. Older files that repeat the geometry still work. When you
+trim a recording in which devices appeared late, Vizard uses the setup in
+effect at the start of the clip.
+
+For a broadcast, choose **Receive only**. Basilisk repeats the setup every
+two seconds of wall time by default, so you can join after the simulation
+starts. If the first packet is marked `requiresSetup`, the startup panel
+waits up to ten seconds for the full scene, even for a spacecraft with no
+devices. If the wait times out, resume the simulation or restore the
+two-second default for `viz.broadcastSettingsSendDelay`, then reconnect.
+Older senders can still start after three seconds if the available data
+includes all required device mounts. You can rewind or save a clip starting
+at the first buffered sample. The next setup supplies missing locations,
+map regions, sprite styles and outlines. Event dialogs keep their original times.
+
+When recording and broadcasting together, Basilisk keeps these periodic
+copies out of the file. **Receive & reply** gets setup when the run starts.
+
 Reusing a live scene
 ---------------------------------
 You can keep Vizard open between Basilisk runs with the same scene. Keep the spacecraft and celestial

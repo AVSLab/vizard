@@ -205,8 +205,26 @@ public static class MessageList
         }
     }
 
+    // Orbit calculations and panel grouping need the parent on the selected
+    // sample. Share the setup string without copying the device hierarchy.
+    private static void RestoreParents(int index, VizMessage sample)
+    {
+        if (sample.Settings != null) return;
+        var setup = sceneSetups.At(index) ?? firstMessage;
+        if (setup == null) return;
+        for (int i = 0; i < Math.Min(sample.Spacecraft.Count, setup.Spacecraft.Count); i++)
+        {
+            var craft = sample.Spacecraft[i];
+            var original = setup.Spacecraft[i];
+            if (original.ParentSpacecraftName.Length != 0 && craft.ParentSpacecraftName.Length == 0 &&
+                craft.SpacecraftName == original.SpacecraftName)
+                craft.ParentSpacecraftName = original.ParentSpacecraftName;
+        }
+    }
+
     public static void AddMessage(int messageIndex, VizMessage message)
     {
+        RestoreParents(messageIndex, message);
 	    if (!messages.TryAdd(messageIndex, message))
 	    {
 		    // see https://stackoverflow.com/questions/11501931/can-concurrentdictionary-tryadd-fail
@@ -420,7 +438,7 @@ public static class MessageList
     internal static VizMessage OverlaySetup(int run)
     {
         lock (liveHistoryLock)
-            return run == 0 ? FirstMessage : restartSetups.At(run) ?? FirstMessage;
+            return run == 0 ? FirstMessage : sceneSetups.At(run) ?? FirstMessage;
     }
 
     internal static int OverlayRunAt(int index) =>
@@ -601,9 +619,9 @@ public static class MessageList
     private static readonly FrameHistory<VizSettings> sceneHistory =
         new((a, b) => SameSettingPresence(a, b) && a.Equals(b));
 
-    // The initial setup lives in firstMessage. Store one additional setup per
-    // restart so a subset never borrows another run's hardware configuration.
-    private static readonly FrameHistory<VizMessage> restartSetups =
+    // The initial setup lives in firstMessage. Keep subsequent runs and
+    // layout changes, without retaining periodic copies of an unchanged scene.
+    private static readonly FrameHistory<VizMessage> sceneSetups =
         new((a, b) => SameSettingPresence(a.Settings, b.Settings) && a.Equals(b));
 
     // Index only explicit color changes. Missing RGB components inherit within
@@ -729,6 +747,23 @@ public static class MessageList
         return starts.Length != 0 && Array.BinarySearch(starts, index) >= 0;
     }
 
+    // Older files may introduce a wheel, thruster or sun sensor in a later
+    // setup. A newly published device can precede existing devices in its list.
+    private static bool DeviceLayoutChanged(VizMessage previous, VizMessage next)
+    {
+        if (previous == null) return false;
+        if (previous.Spacecraft.Count != next.Spacecraft.Count) return true;
+        for (int i = 0; i < next.Spacecraft.Count; i++)
+        {
+            var a = previous.Spacecraft[i];
+            var b = next.Spacecraft[i];
+            if (a.SpacecraftName != b.SpacecraftName || a.ReactionWheels.Count != b.ReactionWheels.Count ||
+                a.Thrusters.Count != b.Thrusters.Count || a.CSS.Count != b.CSS.Count)
+                return true;
+        }
+        return false;
+    }
+
     private static void RecordPlaybackSettings(int index, VizMessage message, bool opNav = false)
     {
         if (StartsNewRun(previousTime, message) && !IsRunStart(index))
@@ -737,10 +772,15 @@ public static class MessageList
             Array.Resize(ref starts, starts.Length + 1);
             starts[starts.Length - 1] = index;
             runStarts = starts;
-            restartSetups.Record(index, message);
+            sceneSetups.Record(index, message);
             foreach (var history in lineColors.Values) history.Record(index, defaultColor);
             foreach (var history in spriteStyles.Values) history.Record(index, null);
             foreach (var history in modelOutlines.Values) history.Record(index, null);
+        }
+        else if (index > 0 && message.Settings != null &&
+                 DeviceLayoutChanged(sceneSetups.At(index) ?? firstMessage, message))
+        {
+            sceneSetups.Record(index, message);
         }
         for (int i = 0; i < message.Spacecraft.Count; i++)
         {
@@ -822,7 +862,7 @@ public static class MessageList
             {
                 int first = timestepsTotal + 1 - HeadlessHistoryLength;
                 sceneHistory.TrimBefore(first);
-                restartSetups.TrimBefore(first);
+                sceneSetups.TrimBefore(first);
                 foreach (var history in lineColors.Values) history.TrimBefore(first);
                 foreach (var history in spriteStyles.Values) history.TrimBefore(first);
                 foreach (var history in modelOutlines.Values) history.TrimBefore(first);
@@ -844,6 +884,9 @@ public static class MessageList
                 pendingColors = false;
             }
             AddMessage(timestepsTotal, message);
+            // Only the startup snapshot needs this transport flag. Saved playback
+            // samples use the setup at the start of the selected range.
+            message.RequiresSetup = false;
             DataManager.DisplayMostRecentMessage = true;
             timestepsTotal++;
             SetVisibleHistoryRanges();
@@ -1101,6 +1144,7 @@ public static class MessageList
                 long offset = input.Position;
                 var sample = ReadIndexedSample(input, index);
                 bytes += input.Position - offset;
+                RestoreParents(index, sample);
                 window[index] = index == targetIndex ? WithBoundaryColors(index, sample) : sample;
                 last = index;
                 if (++index == timestepsTotal)
@@ -1151,7 +1195,7 @@ public static class MessageList
             recordedDialogs.Clear();
             epochHistory.Clear();
             sceneHistory.Clear();
-            restartSetups.Clear();
+            sceneSetups.Clear();
             spriteStyles.Clear();
             modelOutlines.Clear();
             lineColors.Clear();
@@ -1210,6 +1254,10 @@ public static class MessageList
         }
     }
 
+    // A dense legacy sample can contain a newly published device without a
+    // settings block. Keep its own mounts if slot numbers no longer match.
+    private static int MatchingSlots(int count, int original) => count == original ? count : 0;
+
     // Only used on cloned samples at setup boundaries. Use each device's
     // first-message fields, then overlay the readings from the selected frame.
     private static void RestoreDeviceSetup(VizMessage output, VizMessage setup)
@@ -1220,7 +1268,7 @@ public static class MessageList
             var original = setup.Spacecraft[i];
             if (craft.SpacecraftName != original.SpacecraftName) continue;
 
-            for (int j = 0; j < Math.Min(craft.ReactionWheels.Count, original.ReactionWheels.Count); j++)
+            for (int j = 0; j < MatchingSlots(craft.ReactionWheels.Count, original.ReactionWheels.Count); j++)
             {
                 var sample = craft.ReactionWheels[j];
                 var device = original.ReactionWheels[j].Clone();
@@ -1229,7 +1277,7 @@ public static class MessageList
                 craft.ReactionWheels[j] = device;
             }
 
-            for (int j = 0; j < Math.Min(craft.Thrusters.Count, original.Thrusters.Count); j++)
+            for (int j = 0; j < MatchingSlots(craft.Thrusters.Count, original.Thrusters.Count); j++)
             {
                 var sample = craft.Thrusters[j];
                 var device = original.Thrusters[j].Clone();
@@ -1239,7 +1287,7 @@ public static class MessageList
                 craft.Thrusters[j] = device;
             }
 
-            for (int j = 0; j < Math.Min(craft.CSS.Count, original.CSS.Count); j++)
+            for (int j = 0; j < MatchingSlots(craft.CSS.Count, original.CSS.Count); j++)
             {
                 var sample = craft.CSS[j];
                 var device = original.CSS[j].Clone();
@@ -1247,7 +1295,7 @@ public static class MessageList
                 craft.CSS[j] = device;
             }
 
-            for (int j = 0; j < Math.Min(craft.GenericSensors.Count, original.GenericSensors.Count); j++)
+            for (int j = 0; j < MatchingSlots(craft.GenericSensors.Count, original.GenericSensors.Count); j++)
             {
                 var sample = craft.GenericSensors[j];
                 var device = original.GenericSensors[j].Clone();
@@ -1258,7 +1306,7 @@ public static class MessageList
                 craft.GenericSensors[j] = device;
             }
 
-            for (int j = 0; j < Math.Min(craft.Transceivers.Count, original.Transceivers.Count); j++)
+            for (int j = 0; j < MatchingSlots(craft.Transceivers.Count, original.Transceivers.Count); j++)
             {
                 var sample = craft.Transceivers[j];
                 var device = original.Transceivers[j].Clone();
@@ -1268,7 +1316,7 @@ public static class MessageList
                 craft.Transceivers[j] = device;
             }
 
-            for (int j = 0; j < Math.Min(craft.Lights.Count, original.Lights.Count); j++)
+            for (int j = 0; j < MatchingSlots(craft.Lights.Count, original.Lights.Count); j++)
             {
                 var sample = craft.Lights[j];
                 var device = original.Lights[j].Clone();
@@ -1276,7 +1324,7 @@ public static class MessageList
                 craft.Lights[j] = device;
             }
 
-            for (int j = 0; j < Math.Min(craft.MultiShapes.Count, original.MultiShapes.Count); j++)
+            for (int j = 0; j < MatchingSlots(craft.MultiShapes.Count, original.MultiShapes.Count); j++)
             {
                 var sample = craft.MultiShapes[j];
                 var shape = original.MultiShapes[j].Clone();
@@ -1285,7 +1333,7 @@ public static class MessageList
                 craft.MultiShapes[j] = shape;
             }
 
-            for (int j = 0; j < Math.Min(craft.StorageDevices.Count, original.StorageDevices.Count); j++)
+            for (int j = 0; j < MatchingSlots(craft.StorageDevices.Count, original.StorageDevices.Count); j++)
             {
                 var sample = craft.StorageDevices[j];
                 var device = original.StorageDevices[j].Clone();
@@ -1433,7 +1481,7 @@ public static class MessageList
             var craft = source.Spacecraft[i];
             var original = setup.Spacecraft[i];
             if (craft.SpacecraftName != original.SpacecraftName) continue;
-            for (int j = 0; j < Math.Min(craft.GenericSensors.Count, original.GenericSensors.Count); j++)
+            for (int j = 0; j < MatchingSlots(craft.GenericSensors.Count, original.GenericSensors.Count); j++)
             {
                 if (craft.GenericSensors[j].HasLabel) continue;
                 if (output == source) output = source.Clone();
@@ -1458,6 +1506,7 @@ public static class MessageList
             {
                 output = source.Clone();
                 output.Settings = settings.Clone();
+                output.RequiresSetup = false;
             }
             var epoch = epochHistory.At(index);
             if (source.Epoch == null && epoch != null && (atBoundary || epoch != epochHistory.At(index - 1)))
@@ -1482,12 +1531,12 @@ public static class MessageList
             if (atBoundary && firstMessage != null && (source.Settings == null || (index > 0 && !IsRunStart(index))))
             {
                 if (output == source) output = source.Clone();
-                var setup = restartSetups.At(index) ?? firstMessage;
+                var setup = sceneSetups.At(index) ?? firstMessage;
                 RestoreBodyMetadata(output, setup);
                 RestoreDeviceSetup(output, setup);
             }
             if (!atBoundary && firstMessage != null && start > OverlayRunAt(index))
-                RestoreOmittedSensorLabels(source, restartSetups.At(index) ?? firstMessage, ref output);
+                RestoreOmittedSensorLabels(source, sceneSetups.At(index) ?? firstMessage, ref output);
             if (index == start && index > 0 && !IsRunStart(index))
             {
                 RestoreDialogs(index, source, ref output);
@@ -1558,9 +1607,67 @@ public static class MessageList
     {
         lock (BroadcastSettingsLock)
         {
-            if (SettingsMessageReceived) return false;
+            if (SettingsMessageReceived || firstMessage?.RequiresSetup == true) return false;
+            // Legacy broadcasts can supply full mounts without settings.
+            // A telemetry-only packet cannot safely initialize the HUD.
+            if (firstMessage?.CurrentTime != null && LiveSceneCompatibility.CheckState(firstMessage, true) != null)
+                return false;
             BroadcastSettingsExpired = true;
             return true;
+        }
+    }
+
+    // A subscriber can rewind or export telemetry from before the first periodic
+    // setup. Fill missing definitions without moving measurements or dialogs.
+    private static void RestoreBroadcastSetup(VizMessage setup)
+    {
+        RestoreBodyMetadata(firstMessage, setup);
+        RestoreDeviceSetup(firstMessage, setup);
+        foreach (var entry in messages) RestoreParents(entry.Key, entry.Value);
+        firstMessage.Epoch ??= setup.Epoch;
+        if (setup.Epoch != null) epochHistory.FillInitialGap(setup.Epoch);
+        foreach (var camera in setup.Cameras)
+        {
+            if (!firstMessage.Cameras.Any(existing => existing.CameraID == camera.CameraID))
+                firstMessage.Cameras.Add(camera.Clone());
+            if (cameraHistory.TryGetValue(camera.CameraID, out var history))
+                history.FillInitialGap(camera);
+        }
+
+        for (int i = 0; i < setup.Spacecraft.Count; i++)
+        {
+            var craft = setup.Spacecraft[i];
+            if (craft.SpriteStyle != null && spriteStyles.TryGetValue(i, out var styles))
+                styles.FillInitialGap(craft.SpriteStyle);
+            if (craft.ModelOutline != null && modelOutlines.TryGetValue(i, out var outlines))
+                outlines.FillInitialGap(craft.ModelOutline);
+        }
+        firstMessage = WithBoundaryColors(0, firstMessage);
+
+        if (setup.Locations.Count == 0 && setup.QuadMaps.Count == 0) return;
+        // Normally the first packet contains no overlays. Share the read-only
+        // definitions, including large meshes, unless an earlier command wins.
+        var initial = setup;
+        if (firstMessage.Locations.Count != 0 || firstMessage.QuadMaps.Count != 0)
+        {
+            var overlays = new OverlayState();
+            overlays.Apply(0, setup);
+            overlays.Apply(0, firstMessage);
+            initial = overlays.Since(0, 0);
+            if (initial == null) return;
+        }
+
+        // The location manager chooses marker complexity from FirstMessage,
+        // while replay and subset export read commands from the sample buffer.
+        SetOverlays(firstMessage);
+        if (messages.TryGetValue(0, out var sample)) SetOverlays(sample);
+
+        void SetOverlays(VizMessage target)
+        {
+            target.Locations.Clear();
+            target.Locations.Add(initial.Locations);
+            target.QuadMaps.Clear();
+            target.QuadMaps.Add(initial.QuadMaps);
         }
     }
 
@@ -1572,21 +1679,9 @@ public static class MessageList
             lock (liveHistoryLock)
             {
                 firstMessage ??= vizMessage.Clone();
-                if (firstMessage.Settings == null)
-                {
-                    RestoreBodyMetadata(firstMessage, vizMessage);
-                    RestoreDeviceSetup(firstMessage, vizMessage);
-                    firstMessage.Epoch ??= vizMessage.Epoch;
-                    if (vizMessage.Epoch != null) epochHistory.FillInitialGap(vizMessage.Epoch);
-                    foreach (var camera in vizMessage.Cameras)
-                    {
-                        if (!firstMessage.Cameras.Any(existing => existing.CameraID == camera.CameraID))
-                            firstMessage.Cameras.Add(camera.Clone());
-                        if (cameraHistory.TryGetValue(camera.CameraID, out var history))
-                            history.FillInitialGap(camera);
-                    }
-                }
+                if (firstMessage.Settings == null) RestoreBroadcastSetup(vizMessage);
                 firstMessage.Settings = vizMessage.Settings;
+                firstMessage.RequiresSetup = false;
                 SettingsMessageReceived = true;
             }
         }
@@ -1892,7 +1987,7 @@ public static class MessageList
                 runStarts = runStarts.Select(i => retainedBefore[i]).ToArray();
             }
             sceneHistory.Compress(retainedBefore);
-            restartSetups.Compress(retainedBefore);
+            sceneSetups.Compress(retainedBefore);
             if (lineColors.Count != 0 || spriteStyles.Count != 0 || modelOutlines.Count != 0)
             {
                 // Restore only samples that inherit a dropped change. A change
@@ -1960,7 +2055,7 @@ public static class MessageList
         recordedDialogs.Clear();
         epochHistory.Clear();
         sceneHistory.Clear();
-        restartSetups.Clear();
+        sceneSetups.Clear();
         spriteStyles.Clear();
         modelOutlines.Clear();
         lineColors.Clear();

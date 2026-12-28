@@ -105,6 +105,108 @@ class PackageTests(TemporaryCase):
                     rc.unpack("Windows", archive, self.folder, self.folder)
 
 
+class AtmosphereTests(TemporaryCase):
+    def test_platform_hd_download_and_wrong_hash(self):
+        for target in ("Windows", "Linux"):
+            name = f"Vizard_HD_Materials_{target}.zip"
+            source = self.folder / name
+            source.write_bytes(b"stale")
+            with patch.object(rc, "download") as download, self.assertRaisesRegex(RuntimeError, "Wrong candidate"):
+                rc.verified_archive(name, None, self.folder, self.folder, "Assets/")
+            download.assert_called_once_with("Assets/" + name, source)
+
+    def test_catalog_must_include_all_planets_and_referenced_bundles(self):
+        archive = self.folder / "materials.zip"
+        bundle = "vizard_hd_materials_assets.bundle"
+        for missing, error in (("venus", "Missing venus"), ("bundle", "bundle mismatch"), (None, None)):
+            work = self.folder / str(missing)
+            work.mkdir()
+            ids = [f"Assets/Mesh_{name}Material_HD.mat" for name in rc.PLANETS if name != missing]
+            ids.append("Resources\\CustomModels\\" + bundle)
+            with zipfile.ZipFile(archive, "w") as z:
+                z.writestr("Vizard_HD_Materials_catalog.json", json.dumps({"m_InternalIds": ids}))
+                z.writestr("Vizard_HD_Materials_catalog.hash", b"hash")
+                if missing != "bundle":
+                    z.writestr(bundle, b"assets")
+            expected = self.assertRaisesRegex(RuntimeError, error) if error else nullcontext()
+            with self.subTest(missing=missing), expected:
+                self.assertTrue((rc.unpack_hd(archive, work) / bundle).is_file())
+
+    def test_unsafe_hd_member_is_rejected(self):
+        archive = self.folder / "materials.zip"
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr("../vizard_hd_materials_fake.bundle", b"bad")
+        with self.assertRaisesRegex(RuntimeError, "Invalid HD member"):
+            rc.unpack_hd(archive, self.folder)
+        self.assertFalse((self.folder / "vizard_hd_materials_fake.bundle").exists())
+
+    def test_profile_cleanup_on_failure_and_existing_catalog_preserved(self):
+        hd = self.folder / "materials"
+        hd.mkdir()
+        (hd / "catalog.json").write_text("new")
+        models = self.folder / "CustomModels"
+        catalog = models / "catalog.json"
+        with self.assertRaisesRegex(RuntimeError, "capture failed"), rc.installed_hd(models, hd):
+            self.assertEqual(catalog.read_text(), "new")
+            raise RuntimeError("capture failed")
+        self.assertFalse(catalog.exists())
+        catalog.write_text("existing")
+        with self.assertRaisesRegex(RuntimeError, "clean player profile"), rc.installed_hd(models, hd):
+            self.fail("Must never replace an existing catalog")
+        self.assertEqual(catalog.read_text(), "existing")
+
+    def test_late_or_wrong_material_fails_scheduled_capture(self):
+        log = self.folder / "player.log"
+        shot = self.folder / "Screenshots/InstrumentCamera1_256x256_1000000000.png"
+        shot.parent.mkdir()
+        shot.write_bytes(b"image")
+        recording = self.folder / "mars test.bin"
+        write = f"Took screenshot to: {shot}\n"
+        marker = "Mesh_marsMaterial_HD(Clone)\n"
+        for lines in (write + marker, "Mesh_earthMaterial_HD(Clone)\n" + write, marker + write):
+            log.write_text(f"Playing back message file: {recording}\n" + lines, encoding="utf-8")
+            expected = nullcontext() if lines.startswith(marker) else self.assertRaisesRegex(RuntimeError, "mars HD")
+            with patch.object(rc, "player", return_value=nullcontext((Mock(), log))), \
+                    patch.object(rc.time, "sleep"), expected:
+                self.assertEqual(rc.scheduled_image(None, "Linux", self.folder, [b"x"], "mars"), b"image")
+
+    def test_live_capture_requires_material_before_wait(self):
+        log = self.folder / "player.log"
+        log.write_text("Mesh_venusMaterial_HD(Clone)\n")
+        capture = Mock(return_value=b"png")
+        with patch.object(rc, "session", return_value=nullcontext((Mock(), capture, log))), \
+                patch.object(rc.time, "sleep") as wait, self.assertRaisesRegex(RuntimeError, "earth HD"):
+            rc.planet_live(None, "Windows", self.folder, [1, 2, 3], "earth", True)
+        capture.assert_called_once_with(1, "earth-hd")
+        wait.assert_not_called()
+
+    def test_missing_delayed_and_invalid_hd_images_fail(self):
+        def png(fill):
+            image = Image.new("RGB", (256, 256))
+            ImageDraw.Draw(image).ellipse((57, 57, 198, 198), fill=fill)
+            data = BytesIO()
+            image.save(data, format="PNG")
+            return data.getvalue()
+
+        hd, standard, blank, pink = map(png, ("lightgray", "gray", "black", "magenta"))
+        rc.compare_atmosphere("earth", standard, hd, hd, hd)
+        for first, settled, scheduled, error in ((standard, hd, hd, "delayed"), (hd, hd, standard, "delayed"),
+                                                  (standard, standard, standard, "Missing"),
+                                                  (hd, blank, hd, "centered"), (pink, pink, pink, "Magenta")):
+            with self.assertRaisesRegex(RuntimeError, error):
+                rc.compare_atmosphere("earth", standard, first, settled, scheduled)
+
+    def test_every_planet_has_live_and_scheduled_frames(self):
+        planets = json.loads((rc.HERE / "scene.json").read_text())["planets"]
+        self.assertEqual(set(rc.PLANETS), {"earth", "mars", "venus"})
+        self.assertEqual(set(planets), set(rc.PLANETS))
+        for name in rc.PLANETS:
+            for key in ("live", "playback"):
+                frames = rc.decode_frames(planets[name], key)
+                self.assertEqual(len(frames), 3)
+                self.assertTrue(all(name.encode() in frame for frame in frames))
+
+
 def color(x):
     image = Image.new("RGB", (256, 256))
     if x is not None:

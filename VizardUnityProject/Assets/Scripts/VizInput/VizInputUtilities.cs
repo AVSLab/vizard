@@ -34,10 +34,7 @@ public static class VizInputUtilities
 
     public static void AddKeyToReply(string keyToAdd)
     {
-        if (!keyboardAccumulator.currentKeys.Contains(keyToAdd))
-        {
-            keyboardAccumulator.currentKeys += keyToAdd;
-        }
+        keyboardAccumulator.QueueKey(keyToAdd);
     }
 
     public static void ConfirmEvent(string eventReplyString)

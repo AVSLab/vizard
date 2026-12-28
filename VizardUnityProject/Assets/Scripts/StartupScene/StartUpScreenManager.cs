@@ -18,6 +18,7 @@
  */
 
 using System;
+using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.SceneManagement;
@@ -54,6 +55,10 @@ public class StartUpScreenManager : MonoBehaviour
     [Header("Streaming")] [Tooltip("Provides the direct comm streaming connection and message handling.")]
     public DirectCommunicationController directCommController;
 
+    // Allow one normal two-second publisher interval plus scheduling jitter.
+    private const double BroadcastSettingsTimeoutSeconds = 3.0; // [s]
+    private const double GuiFirstFrameTimeoutSeconds = 10.0; // [s]
+    private bool waitingForLiveData;
     private Save lastSave; // Vizard Configuration data from last use (used to set up Startup Screen GUI)
 
     private readonly Color
@@ -117,27 +122,26 @@ public class StartUpScreenManager : MonoBehaviour
             }
         }
 
-        for (int i = 0; i < args.Length; i++)
-        {
-            if (args[i] == "-opNavMode" || args[i] == "-opNav" || args[i] == "-noDisplay")
-            {
-                string socketAddress = args[i + 1];
-                socketAddressInput.text = socketAddress;
-                DataManager.SocketAddress = socketAddress;
-                Debug.Log("Connecting to socketAddress: " + DataManager.SocketAddress);
-                SetDataManagerSettingsAndUpdateToggles(true, false, true);
-                StartVisualizationButtonClicked();
-                return;
-            }
+        ConfigureStartupScreen(args);
+    }
 
-            if (args[i] == "-directComm")
+    internal void ConfigureStartupScreen(string[] args)
+    {
+        // A failed command-line launch leaves this screen available for a manual retry.
+        socketAddressInput.onValueChanged.AddListener(SocketAddressFieldChange);
+        selectFileButton.onClick.AddListener(SelectFileButtonClicked);
+
+        for (int i = 0; i + 1 < args.Length; i++)
+        {
+            bool noDisplay = args[i] == "-opNavMode" || args[i] == "-opNav" || args[i] == "-noDisplay";
+            if (noDisplay || args[i] == "-directComm")
             {
                 string socketAddress = args[i + 1];
-                socketAddressInput.text = socketAddress;
+                socketAddressInput.SetTextWithoutNotify(socketAddress);
                 DataManager.SocketAddress = socketAddress;
                 Debug.Log("Connecting to SocketAddress: " + DataManager.SocketAddress);
-                SetDataManagerSettingsAndUpdateToggles(true, false, false);
-                StartVisualizationButtonClicked();
+                SetDataManagerSettingsAndUpdateToggles(true, false, noDisplay);
+                StartVisualization(waitIndefinitely: true);
                 return;
             }
 
@@ -147,7 +151,7 @@ public class StartUpScreenManager : MonoBehaviour
                 filepathText.text = filepathArg;
                 SetDataManagerSettingsAndUpdateToggles(false, false, false);
                 DataManager.FilePath = filepathArg;
-                StartVisualizationButtonClicked();
+                StartVisualization(waitIndefinitely: false);
                 return;
             }
         }
@@ -155,9 +159,6 @@ public class StartUpScreenManager : MonoBehaviour
         lastSave = DataManager.LoadUserData();
         SetLastCommMethod();
         LiveConnectionTogglesInteractable(false);
-
-        socketAddressInput.onValueChanged.AddListener(SocketAddressFieldChange);
-        selectFileButton.onClick.AddListener(SelectFileButtonClicked);
     }
 #if VIZARD_OPENXR
 ///<summary>
@@ -229,8 +230,13 @@ public class StartUpScreenManager : MonoBehaviour
     /// </summary>
     public void OpenSingleFileWithFileBrowser()
     {
+#if UNITY_STANDALONE_OSX && !UNITY_EDITOR
+        if (!MacPlaybackFileDialog.TryOpen("Choose playback file", out string singleFile))
+            return;
+#else
         string singleFile = FileBrowser.Instance.OpenSingleFile("Choose playback file", DataManager.LastDirectory,
             string.Empty, "bin");
+#endif
         filepathText.text = singleFile;
         DataManager.FilePath = singleFile;
     }
@@ -277,11 +283,33 @@ public class StartUpScreenManager : MonoBehaviour
         noDisplayToggle.transform.GetComponentInChildren<TextMeshProUGUI>().color = textColor;
     }
 
+    // Keep the startup decisions independent of the clock, socket and scene transition.
+    internal virtual double RealtimeSeconds => Time.realtimeSinceStartupAsDouble;
+
+    internal virtual void RunStartupCoroutine(IEnumerator routine) => StartCoroutine(routine);
+
+    internal virtual bool StartLiveConnection()
+    {
+        directCommController.transform.GetComponent<VizInputAccumulator>().enabled = !DataManager.SocketIsReceiveOnly;
+        return directCommController.StartCommunication(DataManager.SocketAddress);
+    }
+
+    internal virtual void StopLiveConnection() => directCommController.StopSocket();
+
+    internal virtual void LoadMainScene() => SceneManager.LoadScene(DataManager.MainSceneToLoad);
+
     /// <summary>
     /// Configure DirectCommController and DataManager for user settings and trigger transition to VizardMainScene
     /// </summary>
-    public void StartVisualizationButtonClicked()
+    public void StartVisualizationButtonClicked() => StartVisualization(waitIndefinitely: false);
+
+    private void StartVisualization(bool waitIndefinitely)
     {
+        if (waitingForLiveData)
+        {
+            return;
+        }
+
         UpdateDataManagerSettings();
         SaveUserData();
         errorText.color = Color.blue;
@@ -289,17 +317,18 @@ public class StartUpScreenManager : MonoBehaviour
         if (DataManager.IsLiveSim)
         {
             errorText.text = "Please stand by. Establishing communication...";
-            directCommController.transform.GetComponent<VizInputAccumulator>().enabled =
-                !DataManager.SocketIsReceiveOnly;
-
-            if (!directCommController.StartCommunication(DataManager.SocketAddress))
+            if (!StartLiveConnection())
             {
                 errorText.color = Color.red;
                 errorText.text = "Socket failed. Please check connection address.";
                 return;
             }
+
+            RunStartupCoroutine(WaitForLiveData(waitIndefinitely));
+            return;
         }
-        else if (!string.IsNullOrEmpty(filepathText.text))
+
+        if (!string.IsNullOrEmpty(filepathText.text))
         {
             errorText.text = "Please stand by. Loading scenario...";
             DataManager.FilePath = filepathText.text;
@@ -320,52 +349,65 @@ public class StartUpScreenManager : MonoBehaviour
             return;
         }
 
-        DateTime startTime = DateTime.Now;
+        LoadMainScene();
+    }
+
+    private void SetWaitingForLiveData(bool waiting)
+    {
+        waitingForLiveData = waiting;
+        socketAddressInput.interactable = !waiting;
+        selectFileButton.interactable = !waiting;
+        LiveConnectionTogglesInteractable(!waiting);
+    }
+
+    private IEnumerator WaitForLiveData(bool waitIndefinitely)
+    {
+        SetWaitingForLiveData(true);
+        double startTime = RealtimeSeconds;
+
+        // A PONG confirms the socket is open, but the scene needs a SIM_UPDATE.
+        Debug.Log("Waiting for messages to load.");
         while (MessageList.TimestepsTotal < 1)
         {
-            Debug.Log("Waiting for messages to load.");
-            TimeSpan interval = DateTime.Now - startTime;
-            if (interval.TotalSeconds > 0.5)
+            // A command-line listener can start long before the simulation. Keep the same socket open.
+            if (!waitIndefinitely && RealtimeSeconds - startTime >= GuiFirstFrameTimeoutSeconds)
             {
                 Debug.Log("Timed out waiting for messages to load.");
-                if (DataManager.IsLiveSim)
-                {
-                    errorText.color = Color.red;
-                    errorText.text = "Timed out waiting for connection. Please check address and try again.";
-                    directCommController.StopSocket();
-                }
-
-                return;
+                errorText.color = Color.red;
+                errorText.text = "Timed out waiting for connection. Please check address and try again.";
+                StopLiveConnection();
+                SetWaitingForLiveData(false);
+                yield break;
             }
 
-            System.Threading.Thread.Sleep(50);
+            yield return null;
         }
 
-        if (DataManager.IsLiveSim && DataManager.SocketIsReceiveOnly)
+        if (DataManager.SocketIsReceiveOnly)
         {
+            double firstFrameTime = RealtimeSeconds;
             while (!MessageList.SettingsMessageReceived)
             {
-                Debug.Log("Waiting on settings message.");
-                TimeSpan interval = DateTime.Now - startTime;
-                if (interval.TotalSeconds > 0.5)
+                if (RealtimeSeconds - firstFrameTime >= BroadcastSettingsTimeoutSeconds &&
+                    MessageList.TryExpireBroadcastSettings())
                 {
-                    MessageList.SettingsMessageReceived = true;
                     VizardGUISettings.UpdateErrorMessages(
-                        "Setting message was not received within the first four seconds of Receive Only live streaming and could not be applied.",
+                        "Broadcast settings did not arrive in time and could not be applied.",
                         true);
+                    break;
                 }
 
-                System.Threading.Thread.Sleep(50);
+                yield return null;
             }
         }
 
-        SceneManager.LoadScene(DataManager.MainSceneToLoad);
+        LoadMainScene();
     }
 
     /// <summary>
     /// Save the current user configuration for next use
     /// </summary>
-    public void SaveUserData()
+    public virtual void SaveUserData()
     {
         string savePath = filepathText.text;
         if (savePath == "")

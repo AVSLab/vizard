@@ -61,7 +61,12 @@ public class ScenarioSceneManager : MonoBehaviour
 	private GameObject worldCenterObject; //Parent to main camera in -NoDisplay Mode
 	private OpNavMainCameraController opNavCameraController; //Controls main camera in -NoDisplay mode
 
-
+	private QuadMapManager quadMaps;
+	private LocationManager locations;
+	private readonly CameraAtmosphereWait atmosphereWait = new CameraAtmosphereWait();
+	private AtomicImageBuffer hudRequest;
+	private VizMessage hudFrame;
+	private bool hudPhysicsReady;
 
 /// <summary>
 /// Monodevelop method called before all Start methods
@@ -87,6 +92,7 @@ public class ScenarioSceneManager : MonoBehaviour
 		spacecraftFactory = GetComponentInChildren<SpacecraftFactory>();
 		secondaryCamerasFactory = GetComponentInChildren<SecondaryCamerasFactory>();
 		MainCameraUtilities.MainCamera = Camera.main;
+		MainCameraUtilities.MainCamera.gameObject.AddComponent<SpacecraftCameraShadows>();
 		opNavCameraController = MainCameraUtilities.MainCamera.GetComponent<OpNavMainCameraController>();
 		
 		DataManager.ScenarioObjectsContainer = scenarioObjectsContainer;
@@ -150,11 +156,7 @@ public class ScenarioSceneManager : MonoBehaviour
 			{
 				if (AtomicImageBuffer.IsRequestPending)
 				{
-					string spacecraftName = CameraMessageUtilities.GetCameraParentName(AtomicImageBuffer.CameraID);
-					opNavCameraController.SetSpacecraftAsWorldCenterTarget_NoDisplayMode(spacecraftName);
-					celestialBodyFactory.UpdateCelestialBodies();
-					spacecraftFactory.UpdateAllSpacecraft();
-					opNavCameraController.UpdateCameraAndCaptureImage();
+					TryCaptureOpNavImage(Time.realtimeSinceStartupAsDouble);
 				}
 			}
 		}
@@ -172,6 +174,96 @@ public class ScenarioSceneManager : MonoBehaviour
 			}
 		}
 	}
+
+	// Leave the request pending so Addressables can finish on the Unity main thread.
+	internal void TryCaptureOpNavImage(double now)
+	{
+		if (hudRequest != null)
+		{
+			if (hudRequest == AtomicImageBuffer.Pending && hudFrame == MessageList.CurrentMessage) return;
+			ClearHudRequest();
+		}
+		if (!atmosphereWait.Ready(now)) return;
+
+		// Scene startup can rewind playback after the socket selects the frame.
+		// Basilisk waits for this reply before it can send another SIM_UPDATE.
+		int latest = MessageList.TimestepsTotal - 1;
+		if (latest >= 0)
+		{
+			MessageList.CurrentIndex = latest;
+		}
+		var request = AtomicImageBuffer.Pending;
+		try
+		{
+			// A request can select a sample after FixedUpdate has run. Advance
+			// the same command cursors before exposure, including at startup.
+			if (!quadMaps) quadMaps = GetComponentInChildren<QuadMapManager>(true);
+			if (!locations) locations = GetComponentInChildren<LocationManager>(true);
+			if (quadMaps) quadMaps.ApplyThroughCurrentFrame();
+			if (locations) locations.ApplyThroughCurrentFrame();
+			CaptureOpNavImage(request);
+		}
+		catch (Exception error)
+		{
+			request?.Complete(null);
+			Debug.LogException(error);
+		}
+	}
+
+	internal virtual void CaptureOpNavImage(AtomicImageBuffer request)
+	{
+		if (request == null) return;
+		string spacecraftName = CameraMessageUtilities.GetCameraParentName(request.CameraID);
+		opNavCameraController.SetSpacecraftAsWorldCenterTarget_NoDisplayMode(spacecraftName);
+		if (!opNavCameraController.ConfigureMainCameraToInstrumentCamera(request.CameraID)) return;
+		celestialBodyFactory.UpdateCelestialBodies();
+		spacecraftFactory.UpdateAllSpacecraft();
+		if (opNavCameraController.ShowHud)
+		{
+			// Sensors and multi-shapes read telemetry in FixedUpdate. Ellipsoids
+			// and other overlays run in Update and need the newly applied poses.
+			hudFrame = MessageList.CurrentMessage;
+			hudRequest = request;
+			return;
+		}
+		request.Complete(opNavCameraController.CaptureScreenshot(request.CameraID));
+	}
+
+	private void ClearHudRequest()
+	{
+		hudRequest = null;
+		hudFrame = null;
+		hudPhysicsReady = false;
+	}
+
+	private void FixedUpdate()
+	{
+		if (hudRequest == null) return;
+		if (hudRequest != AtomicImageBuffer.Pending || hudFrame != MessageList.CurrentMessage)
+			ClearHudRequest();
+		else hudPhysicsReady = true;
+	}
+
+	private void LateUpdate()
+	{
+		if (!hudPhysicsReady) return;
+		// A timeout, seek or startup rewind invalidates the prepared exposure.
+		var request = hudRequest;
+		bool ready = request == AtomicImageBuffer.Pending && VizardGUISettings.AssetLoadingComplete &&
+			hudFrame == MessageList.CurrentMessage;
+		ClearHudRequest();
+		if (!ready) return;
+		try
+		{
+			request.Complete(opNavCameraController.CaptureScreenshot(request.CameraID));
+		}
+		catch (Exception error)
+		{
+			request.Complete(null);
+			Debug.LogException(error);
+		}
+	}
+
 	private void OnDestroy ()
 	{
 		PersistentUserSettings.WritePersistentSettings();
@@ -229,13 +321,7 @@ public class ScenarioSceneManager : MonoBehaviour
 
 			if (loadType == 1)
 			{
-				string fullPath = modelPath;
-				if ((!DataManager.IsLiveSim)&&(modelPath.StartsWith(".")))
-				{
-					fullPath = Path.GetFullPath(modelPath, Path.GetDirectoryName(DataManager.FilePath));
-				}
-
-				if (File.Exists(fullPath))
+				if (File.Exists(ImportModelMethods.ResolveAssetPath(modelPath)))
 				{
 					VizardGUISettings.AddRemoteAssetLoadToList(modelPath, loadType);
 				}

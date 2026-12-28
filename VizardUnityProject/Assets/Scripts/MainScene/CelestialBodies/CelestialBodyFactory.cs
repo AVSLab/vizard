@@ -132,6 +132,8 @@ public class CelestialBodyFactory : MonoBehaviour
 
 	public void UpdateCelestialBodies(){
 		foreach(GameObject p in CelestialBodyStateUtilities.CelestialBodiesList){
+			// The inertial origin is a selectable marker in spacecraft-only scenes.
+			if (p.CompareTag("OriginTarget")) continue;
 			if (p.CompareTag("Sun")){
 				p.GetComponent<SunBuilder>().UpdateSun();
 			}else{

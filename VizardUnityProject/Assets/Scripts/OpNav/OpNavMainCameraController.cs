@@ -49,6 +49,8 @@ public class OpNavMainCameraController : MonoBehaviour
     private int desiredTextureWidth; //[pixels] Output texture width
     private int desiredTextureHeight; //[pixels] Output texture height
     private float fieldOfView; //[degrees] Current Main Camera Field of View
+    private EnableDepthLayer depthLayer;
+    internal bool ShowHud { get; private set; }
     private DepthOfField depthOfField; //[Unity Units] Post-processing depth of field setting
 
     private readonly bool saveImageToFile = false; //True if saving a copy of image to file (for debugging)
@@ -89,8 +91,10 @@ public class OpNavMainCameraController : MonoBehaviour
             GameObject scBody = CelestialBodyStateUtilities.GetGameObjectWithBodyName(spacecraftName);
             int scIndex = scBody.GetComponent<SpacecraftController>().spacecraftIndex;
             MainCameraUtilities.CameraTarget = scBody;
+            MainCameraUtilities.CameraTargetName = spacecraftName;
             MainCameraUtilities.CameraTargetIndex = scIndex;
             MainCameraUtilities.CameraTargetIsSpacecraftOrEffector = true;
+            CelestialBodyStateUtilities.CalculateSpacecraftLocalViewScale();
         }
 
         //Ensure world center camera rig stays at origin
@@ -101,46 +105,24 @@ public class OpNavMainCameraController : MonoBehaviour
     }
 
     /// <summary>
-    /// Configure the main camera to the instrument camera settings
-    /// requested for the current image capture
-    /// </summary>
-    public void UpdateCameraAndCaptureImage()
-    {
-        //Debug.Log($"Capturing image for message {MessageList.CurrentIndex} for camera ID {AtomicImageBuffer.cameraID}");
-        ConfigureMainCameraToInstrumentCamera(AtomicImageBuffer.CameraID);
-        CaptureScreenshotToBuffer();
-    }
-
-    /// <summary>
     /// Configure the main camera to the most recent VizMessage's camera settings
     /// for the camera requested by cameraID in the AtomicImageBuffer image request
     /// </summary>
     /// <param name="instCameraID">camera ID of instrument camera for requested image</param>
-    private void ConfigureMainCameraToInstrumentCamera(int instCameraID)
+    internal bool ConfigureMainCameraToInstrumentCamera(long instCameraID)
     {
         //Get the VizMessage.CameraConfig message for the requested instrument camera
         VizMessage.Types.CameraConfig thisConfigMessage = CameraMessageUtilities.GetCameraSetup(instCameraID);
-        if (thisConfigMessage == null)
-        {
-            //If there was no configuration message included in the most recent message
-            //use the camera configuration for that ID from the first VizMessage
-            if (MessageList.FirstMessage.Cameras.Count > 0)
-            {
-                thisConfigMessage = MessageList.FirstMessage.Cameras[instCameraID];
-                Debug.Log(
-                    "REQUEST_IMAGE opNav message did not include the camera ID. The first instrument camera configuration message will be applied.");
-            }
-            else //No configuration available for requested camera ID
-            {
-                Debug.Log(
-                    "No camera config messages were found in messages. Vizard cannot fulfill the REQUEST_IMAGE request.");
-            }
-        }
-
         //Apply the instrument camera configuration to the main camera
         if (thisConfigMessage != null)
         {
-            skyboxSetter.ApplyUserSkyboxSettings(thisConfigMessage.Skybox);
+            // All instruments share one headless camera. Resolve the scene default
+            // every time so an empty setting never inherits another camera's choice.
+            string sky = thisConfigMessage.Skybox;
+            if (sky.Length == 0) sky = MessageList.CurrentSceneSkybox;
+            skyboxSetter.ApplyUserSkyboxSettings(string.IsNullOrEmpty(sky) ? "NASA_SVS" : sky);
+
+            if (thisConfigMessage.RenderMode != 1 && !skyboxSetter.SkyboxReady) return false;
 
             //Set the camera field of view to what was requested
             fieldOfView = (float) thisConfigMessage.FieldOfView;
@@ -156,17 +138,31 @@ public class OpNavMainCameraController : MonoBehaviour
             }
 
             mainCamera.fieldOfView = fieldOfView;
+            // The shared OpNav camera must use the requested instrument's layers
+            // for every exposure, including depth passes and same-camera updates.
+            ShowHud = thisConfigMessage.ShowHUDElementsInImage == 1;
+            VizardGUISettings.SetSecondaryCameraLayerMask(mainCamera, ShowHud);
 
-            //Set the output image width and height in pixels
-            desiredTextureWidth = Mathf.Clamp((int) thisConfigMessage.Resolution[0],
-                CameraMessageUtilities.MinTextureDimension, CameraMessageUtilities.MaxTextureDimension);
-            desiredTextureHeight = Mathf.Clamp((int) thisConfigMessage.Resolution[1],
-                CameraMessageUtilities.MinTextureDimension, CameraMessageUtilities.MaxTextureDimension);
-
+            (desiredTextureWidth, desiredTextureHeight) = CameraMessageUtilities.OutputResolution(thisConfigMessage);
 
             //Spacecraft relative camera position requires transformation to Left-handed Unity frame!
-            transform.localPosition = new Vector3((float) thisConfigMessage.CameraPosB[1],
-                (float) thisConfigMessage.CameraPosB[2], (float) -thisConfigMessage.CameraPosB[0]);
+            // Unlike the panel camera, this rig has no scaled spacecraft parent.
+            var mount = new Vector3((float) thisConfigMessage.CameraPosB[1],
+                (float) thisConfigMessage.CameraPosB[2], (float) -thisConfigMessage.CameraPosB[0]); // [m]
+            transform.localPosition = mount * (float)CelestialBodyStateUtilities.SpacecraftLocalViewScale;
+            MainCameraUtilities.TrueCameraDistanceToTargetMeters = mount.magnitude;
+            if (thisConfigMessage.RenderMode == 1)
+            {
+                if (!depthLayer) depthLayer = mainCamera.gameObject.AddComponent<EnableDepthLayer>();
+                depthLayer.enabled = true;
+                var range = CameraMessageUtilities.DepthRange(thisConfigMessage);
+                CameraMessageUtilities.SetDepthClippingPlanes(mainCamera, range.near, range.far);
+            }
+            else
+            {
+                if (depthLayer) depthLayer.enabled = false;
+                CameraMessageUtilities.SetLocalColorClippingPlanes(mainCamera);
+            }
 
             //Camera orientation provided in MRP, convert to quaternion in left-handed unity frame
             double[] providedCameraMRP =
@@ -174,7 +170,7 @@ public class OpNavMainCameraController : MonoBehaviour
             transform.localRotation = OrbitVectorMath.ConvertRightHandedMRPtoLeftHandedQuaternion(providedCameraMRP);
 
             //Add post-processing settings, if enabled in current instrument camera settings
-            if (thisConfigMessage.PostProcessingOn == 1)
+            if (thisConfigMessage.PostProcessingOn == 1 && thisConfigMessage.RenderMode != 1)
             {
                 if (postProcessVolume == null)
                 {
@@ -183,67 +179,12 @@ public class OpNavMainCameraController : MonoBehaviour
 
                 postProcessVolume.enabled = true;
                 postProcessLayer.enabled = true;
-
-
-                if (thisConfigMessage.PpFocusDistance < 0.1)
-                {
-                    depthOfField.focusDistance.value = 10;
-                    depthOfField.focusDistance.overrideState = false;
-                }
-                else
-                {
-                    depthOfField.focusDistance.overrideState = true;
-                    depthOfField.focusDistance.value = (float) thisConfigMessage.PpFocusDistance;
-                }
-
-                if (thisConfigMessage.PpAperture < 0.05)
-                {
-                    depthOfField.aperture.value = 5.6f;
-                    depthOfField.aperture.overrideState = false;
-                }
-                else
-                {
-                    depthOfField.aperture.overrideState = true;
-                    depthOfField.aperture.value = (float) thisConfigMessage.PpAperture;
-                }
-
-                if (thisConfigMessage.PpFocalLength < 1)
-                {
-                    depthOfField.focalLength.value = 50f;
-                    depthOfField.focalLength.overrideState = false;
-                }
-                else
-                {
-                    depthOfField.focalLength.overrideState = true;
-                    depthOfField.focalLength.value = (float) thisConfigMessage.PpFocalLength;
-                }
-
-                int blurSize = (int) thisConfigMessage.PpMaxBlurSize;
-                if (blurSize <= 0)
-                {
-                    depthOfField.kernelSize.value = KernelSize.Medium;
-                    depthOfField.kernelSize.overrideState = false;
-                }
-                else
-                {
-                    depthOfField.kernelSize.overrideState = true;
-                    if (blurSize == 1)
-                    {
-                        depthOfField.kernelSize.value = KernelSize.Small;
-                    }
-                    else if (blurSize == 3)
-                    {
-                        depthOfField.kernelSize.value = KernelSize.Large;
-                    }
-                    else if (blurSize == 4)
-                    {
-                        depthOfField.kernelSize.value = KernelSize.VeryLarge;
-                    }
-                    else
-                    {
-                        depthOfField.kernelSize.value = KernelSize.Medium;
-                    }
-                }
+                CameraMessageUtilities.ConfigureDepthOfField(depthOfField, thisConfigMessage);
+            }
+            else
+            {
+                if (postProcessVolume) postProcessVolume.enabled = false;
+                if (postProcessLayer) postProcessLayer.enabled = false;
             }
         }
         else
@@ -253,6 +194,7 @@ public class OpNavMainCameraController : MonoBehaviour
 
         // Create a render texture of the desired dimensions
         InitializeOpNavCameraTexture();
+        return true;
     }
 
     /// <summary>
@@ -270,56 +212,75 @@ public class OpNavMainCameraController : MonoBehaviour
         postProcessLayer.enabled = false;
     }
 
-    /// <summary>
-    /// Create a render texture of the instrument camera settings
-    /// specified width and height
-    /// </summary>
     private void InitializeOpNavCameraTexture()
     {
         if (cameraRenderTexture == null)
         {
             cameraRenderTexture = new RenderTexture(desiredTextureWidth, desiredTextureHeight,
                 CameraMessageUtilities.DefaultCameraDepth);
+        }
+        else if (cameraRenderTexture.width != desiredTextureWidth || cameraRenderTexture.height != desiredTextureHeight)
+        {
+            // Successive requests can use different instruments on the same Unity camera.
+            mainCamera.targetTexture = null;
+            cameraRenderTexture.Release();
+            cameraRenderTexture.width = desiredTextureWidth;
+            cameraRenderTexture.height = desiredTextureHeight;
+        }
+
+        if (!cameraRenderTexture.IsCreated())
+        {
             cameraRenderTexture.Create();
+        }
+        mainCamera.targetTexture = cameraRenderTexture;
+    }
+
+    private void OnDestroy()
+    {
+        colorProjection.Dispose();
+        if (cameraRenderTexture == null) return;
+        if (mainCamera != null && mainCamera.targetTexture == cameraRenderTexture)
+        {
+            mainCamera.targetTexture = null;
+        }
+        cameraRenderTexture.Release();
+        Destroy(cameraRenderTexture);
+    }
+
+    private readonly InstrumentSceneProjection colorProjection = new InstrumentSceneProjection();
+
+    /// <summary>Render and read back the configured instrument's image.</summary>
+    internal byte[] RenderImage()
+    {
+        RenderTexture previous = RenderTexture.active;
+        var screenshot = new Texture2D(desiredTextureWidth, desiredTextureHeight, TextureFormat.RGB24, false);
+        try
+        {
+            // EnableDepthLayer owns projection for depth requests.
+            if (!depthLayer || !depthLayer.enabled) colorProjection.Apply(transform, depth: false);
+            mainCamera.Render();
+            RenderTexture.active = cameraRenderTexture;
+            screenshot.ReadPixels(new Rect(0, 0, desiredTextureWidth, desiredTextureHeight), 0, 0);
+            return screenshot.EncodeToPNG();
+        }
+        finally
+        {
+            RenderTexture.active = previous;
+            Destroy(screenshot);
+            colorProjection.RestoreDisplay();
         }
     }
 
-    /// <summary>
-    /// Capture the output of the main camera to the cameraRenderTexture
-    /// and send it to Basilisk sim through AtomicImageBuffer
-    /// </summary>
-    /// <exception cref="InvalidOperationException">[Editor Testing Only] Path to save screenshot could not be created </exception>
-    private void CaptureScreenshotToBuffer()
+    /// <summary>Send the current instrument image to Basilisk.</summary>
+    internal byte[] CaptureScreenshot(long cameraID)
     {
-        //Tell the main camera to render current scene to the cameraRenderTexture
-        mainCamera.Render();
-
-        //Set output of main camera to the cameraRenderTexture
-        RenderTexture.active = cameraRenderTexture;
-
-        //Create Texture 2D
-        Texture2D screenshot =
-            new Texture2D(desiredTextureWidth, desiredTextureHeight, TextureFormat.RGB24, false); //RGB24
-
-        //read pixels from the current render texture and write them into the Texture2D
-        screenshot.ReadPixels(new Rect(0, 0, desiredTextureWidth, desiredTextureHeight), 0, 0);
-
-        // Stop sending render texture commands to the cameraRenderTexture
-        RenderTexture.active = null;
-
-        //Restore output of the main camera to cameraRenderTexture
-        mainCamera.targetTexture = cameraRenderTexture;
-
-        //Prepare to stream image to Basilisk
-        AtomicImageBuffer.LockBuffer();
+        byte[] bytes = RenderImage();
 
         //Enable this if you want to save a file copy of the
         //rendered image about to be streamed to Basilisk
         if (saveImageToFile)
         {
-            byte[] bytes = screenshot.EncodeToPNG();
-
-            string filename = ScreenShotName($"Main{AtomicImageBuffer.CameraID}", desiredTextureWidth,
+            string filename = ScreenShotName($"Main{cameraID}", desiredTextureWidth,
                 desiredTextureHeight);
             if (!System.IO.Directory.Exists(System.IO.Path.GetDirectoryName(filename)))
             {
@@ -330,17 +291,7 @@ public class OpNavMainCameraController : MonoBehaviour
             System.IO.File.WriteAllBytes(filename, bytes);
         }
 
-        //Encode the image to PNG and send it through AtomicImageBuffer
-        AtomicImageBuffer.ImageBuffer = screenshot.EncodeToPNG();
-
-        //Release lock on AtomicImageBuffer
-        AtomicImageBuffer.ReleaseBuffer();
-
-        //Send message to Basilisk that the requested screenshot has been sent
-        AtomicImageBuffer.SignalScreenshotFulfilled();
-
-        //Release the Texture2D
-        Destroy(screenshot);
+        return bytes;
     }
 
     /// <summary>

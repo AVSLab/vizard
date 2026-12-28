@@ -50,7 +50,8 @@ public class EventDialogHandler : MonoBehaviour
     private int confirmationPanelBehavior;
     public string panelType;
     private EventDialogManager myManager;
-    private Dictionary<string, Button> optionButtonsDictionary = new Dictionary<string, Button>();
+    private readonly Dictionary<string, Button> optionButtonsDictionary = new();
+    private readonly List<string> optionOrder = new();
 
     private string confirmationOptionString = "";
 
@@ -62,18 +63,13 @@ public class EventDialogHandler : MonoBehaviour
     private bool firstUpdate = true;
 
     private int gridPositionIndex;
-    private int gridLayerIndex;
+    private int gridLayerIndex = -1; // No slot until the first Update positions this panel.
  
     void Update()
     {
-        if (MessageList.CurrentIndex == 0)
-        {
-            systemClockStarted = false;
-        }
-
         if (firstUpdate)
         {
-            if (!DataManager.UseVR)
+            if (!DataManager.UseVR && gridLayerIndex < 0)
             {
                 myManager.SetPanelPosition(this.gameObject);
             }
@@ -86,7 +82,8 @@ public class EventDialogHandler : MonoBehaviour
             {
                 if (useSimTimeForDisplayDuration)
                 {
-                    if (MessageList.CurrentMessage.CurrentTime.SimTimeElapsed >
+                    // Match subset export and rolling history at the exact deadline.
+                    if (MessageList.CurrentMessage.CurrentTime.SimTimeElapsed >=
                         simTimeToStartDisplay + durationOfDisplay)
                     {
                         DestroyPanelOnDurationOfDisplayExpiration();
@@ -116,6 +113,9 @@ public class EventDialogHandler : MonoBehaviour
             {
                 eventDialogPanel.SetActive(false);
                 confirmationPanel.SetActive(false);
+                // Rearm only when rewinding before this command, never while
+                // paused on the first sample of a recording or live session.
+                systemClockStarted = false;
             }
         }
 
@@ -133,28 +133,7 @@ public class EventDialogHandler : MonoBehaviour
         eventHandlerID = dialogMsg.EventHandlerID;
         dialogText.text = dialogMsg.DisplayString;
         panelType = prefabType;
-        foreach (string option in dialogMsg.UserOptions)
-        {
-            GameObject optionButton;
-            if (!DataManager.UseVR)
-            {
-                optionButton =
-                    Instantiate(Resources.Load("Prefabs/GUIGenerics/TMPLabeledButtonCentered") as GameObject,
-                        optionButtonContainer);
-                optionButton.GetComponentInChildren<TextMeshProUGUI>().text = option;
-            }
-            else
-            {
-                optionButton =
-                    Instantiate(Resources.Load("Prefabs/VR/VizardVR_GenericLabeledButtonCentered") as GameObject,
-                        optionButtonContainer);
-                optionButton.GetComponentInChildren<TextMeshProUGUI>().text = option;
-            }
-
-            optionButton.name = option;
-            optionButton.GetComponent<Button>().onClick.AddListener(() => OptionButtonWasClicked(option));
-            optionButtonsDictionary.Add(option, optionButton.GetComponent<Button>());
-        }
+        RefreshOptions(dialogMsg);
 
         confirmButton.onClick.AddListener(ConfirmButtonWasClicked);
         cancelButton.onClick.AddListener(CancelButtonWasClicked);
@@ -163,11 +142,7 @@ public class EventDialogHandler : MonoBehaviour
             exitButton.onClick.AddListener(PanelMinimizeButtonWasClicked);
         }
 
-        hideOnSelection = dialogMsg.HideOnSelection;
-        if (hideOnSelection == -1) //Take away ability to minimize the panel
-        {
-            exitButton.gameObject.SetActive(false);
-        }
+        SetSelectionPolicy(dialogMsg.HideOnSelection);
         confirmationPanelBehavior = dialogMsg.UseConfirmationPanel;
 
         simTimeToStartDisplay = simTimeAtDialogMsg;
@@ -187,10 +162,7 @@ public class EventDialogHandler : MonoBehaviour
 
         useSimTimeForDisplayDuration = dialogMsg.UseSimElapsedTimeForDuration;
 
-        if (hideOnSelection == -100)
-        {
-            PanelMinimizeButtonWasClicked();
-        }
+        if (hideOnSelection == -100) ApplyPanelVisibility(false);
     }
 
     private void OptionButtonWasClicked(string buttonOption)
@@ -224,13 +196,16 @@ public class EventDialogHandler : MonoBehaviour
     private IEnumerator AutoButtonPress(Button buttonToPress)
     {
         yield return new WaitForSecondsRealtime(0.2f);
+        if (!buttonToPress) yield break;
         EventSystem.current.SetSelectedGameObject(buttonToPress.gameObject, new BaseEventData(EventSystem.current));
         yield return new WaitForSecondsRealtime(0.5f);
+        if (!buttonToPress) yield break;
         ExecuteEvents.Execute(buttonToPress.gameObject, new BaseEventData(EventSystem.current), ExecuteEvents.submitHandler);
     }
 
     private void ConfirmButtonWasClicked()
     {
+        if (!confirmationPanel.activeSelf || !optionButtonsDictionary.ContainsKey(confirmationOptionString)) return;
         if (hideOnSelection != -1)
         {
             eventDialogPanel.SetActive(false);
@@ -254,6 +229,29 @@ public class EventDialogHandler : MonoBehaviour
         confirmationOptionString = "";
     }
 
+    // Applying a trainer snapshot is not a local button press. In particular,
+    // it must not send a reply or create duplicate minimized-panel buttons.
+    internal void ApplyPanelVisibility(bool visible)
+    {
+        if (!visible)
+        {
+            // A pending automatic press belongs to the previous trainer state.
+            StopAllCoroutines();
+            autoClickConfirm = false;
+        }
+        confirmationOptionString = "";
+        confirmationPanel.SetActive(false);
+        eventDialogPanel.SetActive(visible);
+        if (visible)
+        {
+            RemovePanelFromInventory();
+        }
+        else
+        {
+            myManager.EventDialogMinimized(gameObject, panelType);
+        }
+    }
+
     public void PanelMinimizeButtonWasClicked()
     {
         SendDialogEvent("", false);
@@ -272,7 +270,6 @@ public class EventDialogHandler : MonoBehaviour
         eventDialogPanel.SetActive(false);
         hideOnSelection = 2; //Destroy panel because it has run out of display time
         SendDialogEvent("", true);
-        SendDialogEvent("", true);
     }
 
     private void SendDialogEvent(string option, bool panelIsDestroyed)
@@ -289,6 +286,35 @@ public class EventDialogHandler : MonoBehaviour
         eventDialogPanel.SetActive(hideOnSelection==-1);
     }
 
+    private bool RefreshOptions(VizEventDialog message)
+    {
+        bool changed = optionOrder.Count != message.UserOptions.Count;
+        for (int i = 0; !changed && i < optionOrder.Count; ++i)
+            changed = optionOrder[i] != message.UserOptions[i];
+        if (!changed) return false;
+
+        foreach (var button in optionButtonsDictionary.Values)
+        {
+            button.gameObject.SetActive(false);
+            button.onClick.RemoveAllListeners();
+            Destroy(button.gameObject);
+        }
+        optionButtonsDictionary.Clear();
+        optionOrder.Clear();
+        string path = DataManager.UseVR ? "Prefabs/VR/VizardVR_GenericLabeledButtonCentered"
+            : "Prefabs/GUIGenerics/TMPLabeledButtonCentered";
+        foreach (string option in message.UserOptions)
+        {
+            var button = Instantiate(Resources.Load<GameObject>(path), optionButtonContainer).GetComponent<Button>();
+            button.name = option;
+            button.GetComponentInChildren<TextMeshProUGUI>().text = option;
+            button.onClick.AddListener(() => OptionButtonWasClicked(option));
+            optionButtonsDictionary.Add(option, button);
+            optionOrder.Add(option);
+        }
+        return true;
+    }
+
     public void UpdateEventDialogPanel(VizEventDialog updateMsg, double simTimeAtUpdateMsg)
     {
         durationOfDisplay = updateMsg.DurationOfDisplay;
@@ -301,43 +327,21 @@ public class EventDialogHandler : MonoBehaviour
         {
             leavePanelOnDisplayUntilClosedByUser = durationOfDisplay == 0;
 
+            // A pending confirmation belongs to the question and options that
+            // were on screen when the user selected it.
+            bool optionsChanged = RefreshOptions(updateMsg);
+            bool changed = optionsChanged || dialogText.text != updateMsg.DisplayString ||
+                           confirmationPanelBehavior != updateMsg.UseConfirmationPanel;
+            if (changed || updateMsg.ForceEventDialogMaximize)
+            {
+                StopAllCoroutines();
+                autoClickConfirm = false;
+                if (confirmationPanel.activeSelf || updateMsg.ForceEventDialogMaximize)
+                    ApplyPanelVisibility(true);
+            }
             dialogText.text = updateMsg.DisplayString;
 
-            //Replace the options
-            foreach (Transform child in optionButtonContainer) //Get rid of the old option buttons
-            {
-                GameObject childObject = child.gameObject;
-                childObject.GetComponent<Button>().onClick
-                    .RemoveListener(() => OptionButtonWasClicked(childObject.name));
-                childObject.SetActive(false);
-                Destroy(childObject);
-            }
-
-            optionButtonsDictionary = new Dictionary<string, Button>();
-
-            foreach (string option in updateMsg.UserOptions) //Build the new options
-            {
-                GameObject optionButton;
-                if (!DataManager.UseVR)
-                {
-                    optionButton =
-                        Instantiate(Resources.Load("Prefabs/GUIGenerics/TMPLabeledButtonCentered") as GameObject,
-                            optionButtonContainer);
-                    optionButton.GetComponentInChildren<TextMeshProUGUI>().text = option;
-                }
-                else
-                {
-                    optionButton =
-                        Instantiate(Resources.Load("Prefabs/VR/VizardVR_GenericLabeledButtonCentered") as GameObject,
-                            optionButtonContainer);
-                    optionButton.GetComponentInChildren<TextMeshProUGUI>().text = option;
-                }
-                optionButton.name = option;
-                optionButton.GetComponent<Button>().onClick.AddListener(() => OptionButtonWasClicked(option));
-                optionButtonsDictionary.Add(option, optionButton.GetComponent<Button>());
-            }
-
-            hideOnSelection = updateMsg.HideOnSelection;
+            SetSelectionPolicy(updateMsg.HideOnSelection);
             confirmationPanelBehavior = updateMsg.UseConfirmationPanel;
 
             simTimeToStartDisplay = simTimeAtUpdateMsg;
@@ -345,10 +349,17 @@ public class EventDialogHandler : MonoBehaviour
             useSimTimeForDisplayDuration = updateMsg.UseSimElapsedTimeForDuration;
             if (!useSimTimeForDisplayDuration)
             {
-                displayStartTime=DateTime.Now;
+                displayStartTime = DateTime.Now;
+                systemClockStarted = true;
             }
 
         }
+    }
+
+    private void SetSelectionPolicy(int policy)
+    {
+        hideOnSelection = policy;
+        if (exitButton) exitButton.gameObject.SetActive(policy != -1);
     }
 
     public string GetDialogType()
@@ -420,24 +431,20 @@ public class EventDialogHandler : MonoBehaviour
     {
         if (option == "")
         {
-            if (eventDialogPanel.activeSelf)
-            {
-                StartCoroutine(AutoButtonPress(exitButton));
-            }
+            // A deferred exit click could undo the next trainer snapshot.
+            if (eventDialogPanel.activeSelf) ApplyPanelVisibility(false);
         }
-        else if (option == "VizBroadcastReopenPanel"){
-            eventDialogPanel.SetActive(true);
-            RemovePanelFromInventory();
-        }
-        else
+        else if (option == "VizBroadcastReopenPanel")
         {
+            ApplyPanelVisibility(true);
+        }
+        else if (optionButtonsDictionary.TryGetValue(option, out var buttonToClick))
+        {
+            // A retry may name an option withdrawn by the current snapshot.
             eventDialogPanel.SetActive(true);
             RemovePanelFromInventory();
-            if (optionButtonsDictionary.TryGetValue(option, out var buttonToClick))
-            {
-                autoClickConfirm = true;
-                StartCoroutine(AutoButtonPress(buttonToClick));
-            }
+            autoClickConfirm = true;
+            StartCoroutine(AutoButtonPress(buttonToClick));
         }
     }
 

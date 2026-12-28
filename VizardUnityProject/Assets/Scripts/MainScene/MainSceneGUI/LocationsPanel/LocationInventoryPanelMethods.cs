@@ -48,7 +48,7 @@ public class LocationInventoryPanelMethods : MonoBehaviour
 		showLocationLinesToggle.isOn = VizardGUISettings.ShowStationCommunicationLines;
 		foreach (DrawLocationMarker loc in CelestialBodyStateUtilities.LocationsDictionary.Values)
 		{
-			if (loc.GetInventoryButton() ==null){
+			if (loc && loc.GetInventoryButton() == null){
 				AddInventoryButtonForLocation(loc.gameObject, loc.GetLocationColor());
 			}
 		}
@@ -56,15 +56,9 @@ public class LocationInventoryPanelMethods : MonoBehaviour
 
     private void ToggleLocationCones(bool isOn){
 		VizardGUISettings.ShowStationCone = isOn;
-		int count = inventoryContentPanel.childCount;
-		for (int i =0; i <count; i++){
-			GameObject glButton = inventoryContentPanel.GetChild(i).gameObject;
-			GameObject location = glButton.GetComponent<InventoryButton>().myGUIObject;
-			if (location.GetComponent<DrawLocationMarker>().isFullLocation)
-			{
-				location.GetComponentInChildren<FullLocationMethods>().ToggleVisibleConeElements(isOn);
-			}
-		}
+		// Inventory rows can outlive their stations or lag behind a live update.
+		foreach (var location in CelestialBodyStateUtilities.LocationsDictionary.Values)
+			if (location) location.ToggleStationCone(isOn);
 	}
 
 	private void ToggleLocationLines(bool isOn){

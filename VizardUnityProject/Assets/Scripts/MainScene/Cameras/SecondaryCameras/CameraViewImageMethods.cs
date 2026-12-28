@@ -56,6 +56,22 @@ public class CameraViewImageMethods : MonoBehaviour {
 		transform.GetComponentInParent<RawImage>().texture=cameraRenderTexture;
 	}
 
+	// Output size follows the instrument configuration independently of its preview panel.
+	internal void ResizeOutput(int width, int height)
+	{
+		if (cameraRenderTexture.width == width && cameraRenderTexture.height == height) return;
+		bool bound = sourceCamera.targetTexture == cameraRenderTexture;
+		if (bound) sourceCamera.targetTexture = null;
+		cameraRenderTexture.Release();
+		cameraRenderTexture.width = imageWidth = width;
+		cameraRenderTexture.height = imageHeight = height;
+		cameraRenderTexture.Create();
+		if (bound) sourceCamera.targetTexture = cameraRenderTexture;
+		GetComponent<RectTransform>().sizeDelta = new Vector2(width, height);
+		var panel = GetComponentInParent<InstrumentCameraPanelMethods>(true);
+		if (panel) panel.UpdateOutputDimensions(width, height);
+	}
+
 	public void CommandSourceCamera(){
 		//Assign the textures to their respective cameras
 		sourceCamera.targetTexture=cameraRenderTexture;
@@ -162,22 +178,22 @@ public class CameraViewImageMethods : MonoBehaviour {
 		
 	}
 
-	public void CaptureScreenshotToBuffer()
+	internal byte[] RenderImage()
 	{
-		sourceCamera.Render ();
-		RenderTexture.active = cameraRenderTexture; 
-		Texture2D screenshot = new Texture2D (imageWidth, imageHeight, TextureFormat.RGB24, false);
-		screenshot.ReadPixels (new Rect(0,0, imageWidth, imageHeight),0,0); 
-
-		RenderTexture.active = null;
-
-		sourceCamera.targetTexture = cameraRenderTexture;
-
-		AtomicImageBuffer.LockBuffer();
-		AtomicImageBuffer.ImageBuffer = screenshot.EncodeToPNG ();
-		AtomicImageBuffer.ReleaseBuffer();
-		AtomicImageBuffer.SignalScreenshotFulfilled();
-		Destroy(screenshot);
+		var previous = RenderTexture.active;
+		var screenshot = new Texture2D(imageWidth, imageHeight, TextureFormat.RGB24, false);
+		try
+		{
+			sourceCamera.Render();
+			RenderTexture.active = cameraRenderTexture;
+			screenshot.ReadPixels(new Rect(0, 0, imageWidth, imageHeight), 0, 0);
+			return screenshot.EncodeToPNG();
+		}
+		finally
+		{
+			RenderTexture.active = previous;
+			Destroy(screenshot);
+		}
 	}
 
 	private static string ScreenShotName(string cameraName, int width, int height, bool inDepthTestMode=false) {

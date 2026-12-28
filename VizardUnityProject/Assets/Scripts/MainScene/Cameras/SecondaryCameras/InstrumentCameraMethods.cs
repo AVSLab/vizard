@@ -28,7 +28,7 @@ using UnityEngine.ResourceManagement.AsyncOperations;
 /// </summary>
 public class InstrumentCameraMethods : MonoBehaviour {
 	
-	public int cameraID;
+	public long cameraID;
 	public GameObject myAttachedBody;
 	public SecondaryCameraHUDMethods secondaryCameraHUD;
 
@@ -40,20 +40,26 @@ public class InstrumentCameraMethods : MonoBehaviour {
 	private Quaternion cameraOrientation;
 
 	private double renderRate;
+	private VizMessage.Types.TimeStamp lastScheduledSample;
 
 	public Camera myCamera;
 	public GameObject myPanelTexture;
 	public GameObject myOutputTexture;
 	public bool usingCustomSkyboxForCamera;
-	private int maxTextureDimension = 8192; //Update this if larger max texture is required
-	private readonly int minTextureDimension = 1;
-	
+
 	private AsyncOperationHandle<Material> skyboxHandle;
+	private bool skyboxApplied;
+	// A completed handle can still be waiting for its main-thread callback.
+	internal bool SkyboxReady => takeDepthImage || !skyboxHandle.IsValid() || skyboxApplied;
+	private string skyboxSetting;
+	private Material importedSkybox;
+	private Texture2D importedTexture;
 
 	public PostProcessVolume postProcessVolume;
 	private DepthOfField dof;
 	public PostProcessResources postProcessResources;
 	private bool updateConfig;
+	private VizMessage.Types.CameraConfig appliedConfig;
 	private float scLocalScaleInUse = 1f;
 
 	private bool takeDepthImage;
@@ -80,6 +86,26 @@ public class InstrumentCameraMethods : MonoBehaviour {
 		
 	}
 
+	// Main camera zoom can change all secondary cameras between Update and a
+	// manual capture. Apply the instrument's physical range at render time.
+	private void OnPreCull()
+	{
+		if (!isInstrumentCamera) return;
+		if (takeDepthImage)
+		{
+			CameraMessageUtilities.SetDepthClippingPlanes(myCamera, nearClipPlane, farClipPlane);
+		}
+		else
+		{
+			CameraMessageUtilities.SetLocalColorClippingPlanes(myCamera);
+			colorProjection.Apply(transform, depth: false);
+		}
+	}
+
+	private readonly InstrumentSceneProjection colorProjection = new InstrumentSceneProjection();
+	private void OnPostRender() => colorProjection.RestoreDisplay();
+	private void OnDisable() => colorProjection.RestoreDisplay();
+
 	void Update()
 	{
 		if (isInstrumentCamera) //otherwise is being used as AdjustModelPanel's camera and does not require update
@@ -100,20 +126,14 @@ public class InstrumentCameraMethods : MonoBehaviour {
 
 			if (!isTestCamera)
 			{
-				VizMessage.Types.CameraConfig currentConfig = CameraMessageUtilities.GetCurrentCameraMessage(cameraID);
-				if ((currentConfig != null) && (currentConfig.UpdateCameraParameters))
+				var setup = MessageList.GetPlaybackCameraSettings(cameraID);
+				var config = setup ?? CameraMessageUtilities.GetCurrentCameraMessage(cameraID);
+				if (config != null && config != appliedConfig && (setup != null || config.UpdateCameraParameters))
 				{
-					ConfigureInstrumentCamera(currentConfig);
+					ConfigureInstrumentCamera(config);
 				}
 			}
 
-
-			if (takeDepthImage)
-			{
-				myCamera.farClipPlane = farClipPlane * scLocalScaleInUse;
-				myCamera.nearClipPlane = nearClipPlane * scLocalScaleInUse;
-			}
-			
 			if (takeTestImage)
 			{
 
@@ -121,50 +141,56 @@ public class InstrumentCameraMethods : MonoBehaviour {
 				takeTestImage = false;
 			}
 
-			if (!DataManager.InNoDisplayMode)
-			{
-				//Don't use the render rate in op-nav mode, even if it's set - this may need to be readdressed later
-				if (renderRate > 0)
-				{
-					if (MessageList.CurrentMessage.CurrentTime.SimTimeElapsed % renderRate == 0)
-					{
-						CaptureImageFromOutputTexture(true); //Time to take a picture
-						takeTestImage = false;
-					}
-				}
-			}
-
-			if ((VizardGUISettings.AssetLoadingComplete)&&(AtomicImageBuffer.IsRequestPending))
-			{
-				if (AtomicImageBuffer.CameraID == cameraID)
-				{
-					CaptureImageFromOutputTexture(false);
-				}
-			}
+			if (!DataManager.InNoDisplayMode && renderRate > 0 &&
+			    ScheduleImage(MessageList.CurrentMessage.CurrentTime, renderRate))
+				CaptureImageFromOutputTexture(true);
 		}
 	}
 
-	public void CaptureImageFromOutputTexture(bool saveToFile, bool isDepthTestImage=false){
+	// The same sample can remain selected for many render frames. A new
+	// run can reuse both the elapsed time and frame number, but not the
+	// timestamp object. Retain only the timestamp, never the scene payload.
+	internal bool ScheduleImage(VizMessage.Types.TimeStamp sample, double interval)
+	{
+		if (ReferenceEquals(lastScheduledSample, sample)) return false;
+		bool due = sample != null && interval > 0 && sample.SimTimeElapsed % interval == 0;
+		if (due && !takeDepthImage && !DataManager.IsLiveSim && VizardGUISettings.PlaybackManager &&
+		    !VizardGUISettings.PlaybackManager.ReadyForScheduledImage(sample))
+		{
+			// Retry this visit after the selected atmosphere is ready.
+			lastScheduledSample = null;
+			return false;
+		}
+		lastScheduledSample = sample;
+		return due;
+	}
+
+	public byte[] CaptureImageFromOutputTexture(bool saveToFile, bool isDepthTestImage = false)
+	{
 		myOutputTexture.SetActive(true);
 		myPanelTexture.SetActive(false);
-		myOutputTexture.GetComponent<CameraViewImageMethods>().CommandSourceCamera();
-		if (saveToFile)
+		try
 		{
-			string nameToUse = myCamera.name;
-			myOutputTexture.GetComponent<CameraViewImageMethods>().CaptureScreenshot (nameToUse, "none", isDepthTestImage);
-		}else{//send over socket
-			myOutputTexture.GetComponent<CameraViewImageMethods>().CaptureScreenshotToBuffer ();
+			var output = myOutputTexture.GetComponent<CameraViewImageMethods>();
+			output.CommandSourceCamera();
+			if (!saveToFile) return output.RenderImage();
+			output.CaptureScreenshot(myCamera.name, "none", isDepthTestImage);
+			return null;
 		}
-		myPanelTexture.SetActive(true);
-		myOutputTexture.SetActive(false);
-		myPanelTexture.GetComponent<CameraViewImageMethods>().CommandSourceCamera();
+		finally
+		{
+			myPanelTexture.SetActive(true);
+			myOutputTexture.SetActive(false);
+			myPanelTexture.GetComponent<CameraViewImageMethods>().CommandSourceCamera();
+		}
 	}
 
 	public void ConfigureInstrumentCamera(VizProtobufferMessage.VizMessage.Types.CameraConfig thisConfigMessage){
 		if (thisConfigMessage != null)
 		{
+			if (!isInstrumentCamera) myCamera.gameObject.AddComponent<SpacecraftCameraShadows>();
 			isInstrumentCamera = true;
-			cameraID = (int) thisConfigMessage.CameraID;
+			cameraID = thisConfigMessage.CameraID;
 
 			transform.gameObject.name = "InstrumentCamera" + cameraID;
 			//Set the camera field of view to what was requested, not sure this will end up doing anything if you are using sensor size and focal length, it may be overwritten.
@@ -182,11 +208,13 @@ public class InstrumentCameraMethods : MonoBehaviour {
 
 			myCamera.fieldOfView = fov;
 
-			reqWidth = Mathf.Clamp((int) thisConfigMessage.Resolution[0], minTextureDimension, maxTextureDimension);
-			reqHeight = Mathf.Clamp((int) thisConfigMessage.Resolution[1], minTextureDimension, maxTextureDimension);
+			int previousWidth = reqWidth, previousHeight = reqHeight;
+			(reqWidth, reqHeight) = CameraMessageUtilities.OutputResolution(thisConfigMessage);
 
-			//Camera position is in mm so divide by 1000 to get it into meters
-			// also have to perform the transformation to Left-handed Unity frame!
+			if (myOutputTexture && (previousWidth != reqWidth || previousHeight != reqHeight))
+				myOutputTexture.GetComponent<CameraViewImageMethods>().ResizeOutput(reqWidth, reqHeight);
+
+			// The scaled parent converts this mount offset from meters into Unity units.
 			cameraPosition = new Vector3((float) thisConfigMessage.CameraPosB[1],
 				(float) thisConfigMessage.CameraPosB[2], (float) -thisConfigMessage.CameraPosB[0]);
 			//Camera orientation provided in MRP, convert to quaternion in left-handed unity frame
@@ -196,102 +224,73 @@ public class InstrumentCameraMethods : MonoBehaviour {
 			cameraOrientation = OrbitVectorMath.ConvertRightHandedMRPtoLeftHandedQuaternion(providedCameraMRP);
 
 			renderRate = thisConfigMessage.RenderRate;
-			string skyboxPath = thisConfigMessage.Skybox;
-			if ((skyboxPath != "")&&(skyboxPath != "NASA_SVS"))
-			{
-				ApplySkyboxSetting(skyboxPath);
-			}
+			if (skyboxSetting != thisConfigMessage.Skybox)
+				ApplySkyboxSetting(thisConfigMessage.Skybox);
 
-			if (thisConfigMessage.ParentName == "")
-			{
-				string errMsg = $"No parent body name was provided for Custom Camera {thisConfigMessage.CameraID}.Check the CameraConfig message";
-				VizardGUISettings.UpdateErrorMessages(errMsg, true);
-
-			}
-			
 			VizardGUISettings.SetSecondaryCameraLayerMask(myCamera, thisConfigMessage.ShowHUDElementsInImage==1);
 			PositionCameraRelativeToSpacecraft(thisConfigMessage.ParentName);
 			
-			if (thisConfigMessage.PostProcessingOn == 1)
+			if (thisConfigMessage.PostProcessingOn == 1 && thisConfigMessage.RenderMode != 1)
 			{
 				ApplyPostProcessingSettings(thisConfigMessage);
 			}
+			else if (postProcessVolume && postProcessVolume.enabled)
+			{
+				postProcessVolume.enabled = false;
+				myCamera.GetComponent<PostProcessLayer>().enabled = false;
+			}
 
 			ApplyDepthModeSettings(thisConfigMessage);
+			appliedConfig = thisConfigMessage;
 		}
 	}
 
 	private void ApplySkyboxSetting(string skyboxPath)
 	{
-		usingCustomSkyboxForCamera = true;
-		if (skyboxPath.ToLower() == "black")
+		ReleaseSkybox();
+		skyboxSetting = skyboxPath;
+		usingCustomSkyboxForCamera = skyboxPath.Length != 0;
+		if (skyboxPath.Equals("black", System.StringComparison.OrdinalIgnoreCase))
 		{
-			//Apply the black skybox
 			myCamera.clearFlags = CameraClearFlags.SolidColor;
 			myCamera.backgroundColor = Color.black;
-			ReleaseHandle();
+			return;
 		}
-		else if ((skyboxPath == "ESO")||(skyboxPath == "ESO Milky Way"))
+
+		myCamera.clearFlags = CameraClearFlags.Skybox;
+		var sky = myCamera.GetComponent<Skybox>();
+		sky.material = Resources.Load<Material>("Materials/Skyboxes/NASA_SVS_StarMap");
+		if (skyboxPath.Length == 0 || skyboxPath == "NASA_SVS") return;
+		if (skyboxPath == "ESO" || skyboxPath == "ESO Milky Way")
 		{
-			myCamera.clearFlags = CameraClearFlags.Skybox;
-			UseAddressableSkyboxTexture("MilkyWay");
+			skyboxHandle = Addressables.LoadAssetAsync<Material>("MilkyWay");
+			skyboxHandle.Completed += SkyboxHandleLoaded;
+			return;
 		}
-		else if (skyboxPath == "NASA_SVS")
-		{
-			Material newMaterial = Instantiate(Resources.Load("Materials/Skyboxes/NASA_SVS_StarMap") as Material);
-			myCamera.clearFlags = CameraClearFlags.Skybox;
-			myCamera.GetComponent<Skybox> ().material = newMaterial;
-			ReleaseHandle();
-		}
-		else
-		{
-			string pathToTry = skyboxPath;
-			if ((!DataManager.IsLiveSim)&&(pathToTry.StartsWith(".")))
-			{
-				pathToTry = Path.GetFullPath(pathToTry, Path.GetDirectoryName(DataManager.FilePath));
-			}
-			Texture2D newTex = CameraMessageUtilities.LoadTextureImage(pathToTry);
-			if (newTex != null)
-			{
-				Material newMaterial = Instantiate(Resources.Load("Materials/Skyboxes/InstrumentCamera") as Material);
-				newMaterial.mainTexture = newTex;
-				myCamera.clearFlags = CameraClearFlags.Skybox;
-				myCamera.GetComponent<Skybox>().material = newMaterial;
-			}
-		}
+
+		if (!DataManager.IsLiveSim && skyboxPath.StartsWith("."))
+			skyboxPath = Path.GetFullPath(skyboxPath, Path.GetDirectoryName(DataManager.FilePath));
+		importedTexture = CameraMessageUtilities.LoadTextureImage(skyboxPath);
+		if (!importedTexture) return;
+		importedSkybox = Instantiate(Resources.Load<Material>("Materials/Skyboxes/InstrumentCamera"));
+		importedSkybox.mainTexture = importedTexture;
+		sky.material = importedSkybox;
 	}
+
 
 	private void ApplyDepthModeSettings(VizMessage.Types.CameraConfig thisConfigMessage)
 	{
-		if (thisConfigMessage.RenderMode == 1)
+		takeDepthImage = thisConfigMessage.RenderMode == 1;
+		GetComponent<EnableDepthLayer>().enabled = takeDepthImage;
+		if (takeDepthImage)
 		{
-			takeDepthImage = true;
-			GetComponent<EnableDepthLayer>().enabled = true;
-			//myDepthLens.SetActive(true);
-			if (thisConfigMessage.DepthMapClippingPlanes.Count >= 2)
-			{
-				float proposedNearClip = (float) thisConfigMessage.DepthMapClippingPlanes[0];
-				float proposedFarClip = (float) thisConfigMessage.DepthMapClippingPlanes[1];
-				
-				if ((proposedNearClip > proposedFarClip) || (proposedNearClip <= 0) || (proposedFarClip <= 0))
-				{
-					VizardGUISettings.UpdateErrorMessages(
-						$"Instrument Camera {cameraID} depth map clipping planes must be non-zero and must be in order of near to far in message.");
-				}else
-				{
-					nearClipPlane = proposedNearClip;
-					farClipPlane = proposedFarClip;
-				}
-			}
+			(nearClipPlane, farClipPlane) = CameraMessageUtilities.DepthRange(thisConfigMessage);
 		}
 	}
 
 	private void PositionCameraRelativeToSpacecraft(string spacecraftName){
 		//Find the spacecraft manager so that the spacecraft GameObject list can be accessed when changing camera target
-		if (spacecraftName == "")
-		{
-			spacecraftName = MessageList.CurrentMessage.Spacecraft[0].SpacecraftName;
-		}
+		if (spacecraftName.Length == 0) spacecraftName = SpacecraftStateUtilities.SpacecraftList[0].name;
 		myAttachedBody = SpacecraftStateUtilities.GetSpacecraftObject(spacecraftName);
 		if (myAttachedBody == null){
 			myAttachedBody = SpacecraftStateUtilities.SpacecraftList[0];
@@ -312,46 +311,41 @@ public class InstrumentCameraMethods : MonoBehaviour {
 	
 
 	
-	private void UseAddressableSkyboxTexture(string address){
-		skyboxHandle = Addressables.LoadAssetAsync<Material>(address);
-		skyboxHandle.Completed += SkyboxHandleLoaded;
-
-	}
-
 	private void SkyboxHandleLoaded(AsyncOperationHandle<Material> operation)
 	{
+		if (!skyboxHandle.IsValid() || !operation.Equals(skyboxHandle)) return;
 		if (operation.Status == AsyncOperationStatus.Succeeded)
-		{
-			myCamera.clearFlags = CameraClearFlags.Skybox;
-			myCamera.GetComponent<Skybox>().material = Instantiate(operation.Result);
-		}
+			myCamera.GetComponent<Skybox>().material = operation.Result;
 		else
-		{
-			Debug.Log($"Asset for skybox material failed to load.");
-		}
+			Debug.LogWarning("Failed to load the instrument skybox. Using the NASA star map.");
+		skyboxApplied = true;
 	}
 
-	private void ReleaseHandle()
+	private void ReleaseSkybox()
+	{
+		if (skyboxHandle.IsValid())
 		{
-			if (skyboxHandle.IsValid())
-			{
-				Addressables.Release(skyboxHandle);
-			}
+			skyboxHandle.Completed -= SkyboxHandleLoaded;
+			Addressables.Release(skyboxHandle);
+			skyboxHandle = default;
+			skyboxApplied = false;
 		}
-	private void OnDestroy(){
-		{
-			ReleaseHandle();
-		}
+		if (importedSkybox) Destroy(importedSkybox);
+		if (importedTexture) Destroy(importedTexture);
+		importedSkybox = null;
+		importedTexture = null;
+	}
+
+	private void OnDestroy()
+	{
+		colorProjection.Dispose();
+		ReleaseSkybox();
 	}
 
 	private void ApplyPostProcessingSettings(VizProtobufferMessage.VizMessage.Types.CameraConfig thisConfigMessage)
 	{
-		// double ppFocusDistance = 12; // (Optional) Distance to the point of focus, minimum value of 0.1, Value of 0 to leave this option off
-		// double ppAperture = 13; //  (Optional) Ratio of the aperture (known as f-stop or f-number). The smaller the value is, the shallower the depth of field is. Valid Setting Range: 0.05 to 32. Value of 0 to leave this option off.
-		// double ppFocalLength = 14; // [mm] (Optional) Value of -1 to calculate the focal length automatically from the field-of-view value set on the camera, otherwise provide positive non-zero value in range. Valid setting range: 1mm to 300mm. Value of 0 to leave this option off.
-		// int64 ppMaxBlurSize = 15; //(Optional) Convolution kernel size of the bokeh filter, which determines the maximum radius of bokeh. It also affects the performance (the larger the kernel is, the longer the GPU time is required). Depth textures Value of 1 for Small, 2 for Medium, 3 for Large, 4 for Extra Large. Value of 0 to leave this option off.
-
-		GameObject postProcessVolumeObject = VizardGUISettings.PostProcessingMgr.GetPostProcessingVolume(cameraID);
+		GameObject postProcessVolumeObject = postProcessVolume
+			? postProcessVolume.gameObject : VizardGUISettings.PostProcessingMgr.GetPostProcessingVolume(cameraID);
 		if (postProcessVolumeObject != null)
 		{
 			scLocalScaleInUse = (float)CelestialBodyStateUtilities.SpacecraftLocalViewScale;
@@ -363,78 +357,15 @@ public class InstrumentCameraMethods : MonoBehaviour {
 			postProcessLayer.enabled = true;
 			postProcessLayer.volumeLayer = LayerMask.GetMask(postProcessVolume.name);
 			postProcessLayer.Init(postProcessResources);
-			//dof.focusDistance.overrideState = true;
-			
-			if (thisConfigMessage.PpFocusDistance < 0.1)
-			{
-				dof.focusDistance.value = 10;
-				dof.focusDistance.overrideState = false;
-			}
-			else
-			{
-				dof.focusDistance.overrideState = true;
-				dof.focusDistance.value = (float) thisConfigMessage.PpFocusDistance;
-			}
-			
-
-			if (thisConfigMessage.PpAperture < 0.05)
-			{
-				dof.aperture.value = 5.6f;
-				dof.aperture.overrideState = false;
-			}
-			else
-			{
-				dof.aperture.overrideState = true;
-				dof.aperture.value = (float) thisConfigMessage.PpAperture;
-			}
-
-			if (thisConfigMessage.PpFocalLength < 1)
-			{
-				dof.focalLength.value = 50f;
-				dof.focalLength.overrideState = false;
-			}
-			else
-			{
-				dof.focalLength.overrideState = true;
-				dof.focalLength.value = (float) thisConfigMessage.PpFocalLength;
-			}
-
-			int blurSize = (int) thisConfigMessage.PpMaxBlurSize;
-			if (blurSize <= 0)
-			{
-				dof.kernelSize.value = KernelSize.Medium;
-				dof.kernelSize.overrideState = false;
-			}
-			else
-			{
-				dof.kernelSize.overrideState = true;
-				if (blurSize == 1)
-				{
-					dof.kernelSize.value = KernelSize.Small;
-				}
-				else if (blurSize == 3)
-				{
-					dof.kernelSize.value = KernelSize.Large;
-				}
-				else if (blurSize == 4)
-				{
-					dof.kernelSize.value = KernelSize.VeryLarge;
-				}
-				else
-				{
-					dof.kernelSize.value = KernelSize.Medium;
-				}
-			}
-			// Multiply focal distance and focal length by this value,
-			// aperture (f-stop) is ratio of focal length/lens diameter and is unitless and need not be scaled
-			dof.focalLength.value *= scLocalScaleInUse;
-			dof.focusDistance.value *= scLocalScaleInUse;
-
+			CameraMessageUtilities.ConfigureDepthOfField(dof, thisConfigMessage);
 		}
 	}
 
 	public void UpdateCameraParametersForScaleChange()
 	{
-		scLocalScaleInUse = (float) CelestialBodyStateUtilities.SpacecraftLocalViewScale;
+		float scale = (float)CelestialBodyStateUtilities.SpacecraftLocalViewScale;
+		if (dof && appliedConfig != null && scale != scLocalScaleInUse)
+			CameraMessageUtilities.ConfigureDepthOfField(dof, appliedConfig);
+		scLocalScaleInUse = scale;
 	}
 }

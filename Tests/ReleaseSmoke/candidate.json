@@ -1,0 +1,9 @@
+{
+  "version": "2.4.1",
+  "sha256": {
+    "Vizard_Windows64-rc.zip": "199c8f86189d0327446886eb8eee31d4eb8463fd8ea3ef7ef889d9b7774e67df",
+    "Vizard_Linux-rc.zip": "23349e1df263d39fcd20801ef2bb79cf83a1d0e8edb08448f335a0e2772ee2a0",
+    "Vizard_HD_Materials_Windows.zip": "56a19714d0f63dd03d865ae70e7c781e518da1451368785905a68f03000d5208",
+    "Vizard_HD_Materials_Linux.zip": "98e974a2c2e941b20291a913d96593069184b0d7a473574ba091907ba9d9ad8d"
+  }
+}

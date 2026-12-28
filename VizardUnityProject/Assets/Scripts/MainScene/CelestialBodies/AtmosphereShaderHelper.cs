@@ -52,7 +52,7 @@ public class AtmosphereShaderHelper : MonoBehaviour
 	private int shadowNumber = 0;
 
 
-	void Start()
+	void Awake()
 	{
 		if (QualitySettings.activeColorSpace == ColorSpace.Gamma)
 		{
@@ -69,14 +69,18 @@ public class AtmosphereShaderHelper : MonoBehaviour
 
 	void FixedUpdate()
 	{
-		if (atmosphereUpdatesOn){
-			if (HDatmosphere){
-				innerRadius = transform.parent.transform.localScale.x;
-				InitHDMaterial(PlanetMaterial);
-			}
-			float currentOffset = ((float) (MessageList.CurrentMessage.CurrentTime.SimTimeElapsed/1e9))/secondsForCloudOrbit;
-			PlanetMaterial.SetFloat("_CloudOffset", currentOffset);
+		RefreshAtmosphere();
+	}
+
+	internal void RefreshAtmosphere()
+	{
+		if (!atmosphereUpdatesOn) return;
+		if (HDatmosphere)
+		{
+			InitHDMaterial(PlanetMaterial);
 		}
+		float currentOffset = (float)(MessageList.CurrentMessage.CurrentTime.SimTimeElapsed / 1e9) / secondsForCloudOrbit;
+		PlanetMaterial.SetFloat("_CloudOffset", currentOffset);
 	}
 
 	public void InitHDMaterial(Material mat)

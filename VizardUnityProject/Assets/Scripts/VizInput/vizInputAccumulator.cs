@@ -32,9 +32,17 @@ public class VizInputAccumulator : MonoBehaviour
     private string listenerKeys = "";
     private string currentHotKeys = "cvqtdroahlsf";
     [HideInInspector] public string currentKeys = "";
-    private List<VizEventReply> lastFrameReplies = new List<VizEventReply>();
-    private int repetitionCount;
-    private int maxRepeatCount = 5;
+    private readonly Queue<(VizEventReply reply, long expires)> broadcastRetries = new();
+    private long inputPoll;
+
+    internal void StartRun(int index, string keys)
+    {
+        GetCurrentKeys();
+        broadcastRetries.Clear();
+        inputPoll = 0;
+        SetListenerStringForKeyboard(keys);
+        eventDialogManager.StartRun(index);
+    }
 
     void Start()
     {
@@ -50,20 +58,28 @@ public class VizInputAccumulator : MonoBehaviour
                 string lKey = listenerKeys.Substring(i, 1);
                 if (Input.GetKey(lKey))
                 {
-                    if (!currentKeys.Contains(lKey))
-                    {
-                        currentKeys += lKey;
-                    }
+                    QueueKey(lKey);
                 }
             }
         }
     }
 
+    private readonly object keyLock = new object();
+
+    internal void QueueKey(string key)
+    {
+        lock (keyLock)
+            if (!currentKeys.Contains(key)) currentKeys += key;
+    }
+
     private string GetCurrentKeys()
     {
-        string keysToSend = currentKeys;
-        currentKeys = "";
-        return keysToSend;
+        lock (keyLock)
+        {
+            string keys = currentKeys;
+            currentKeys = "";
+            return keys;
+        }
     }
 
     public void SetListenerStringForKeyboard(string stringToUse)
@@ -109,35 +125,23 @@ public class VizInputAccumulator : MonoBehaviour
         
         if (eventDialogManager != null) //Because still in start-up screen
         {
-            vizInputMessage.BroadcastSyncSettings = GetCurrentBroadcastSyncSettings();
-            foreach (VizEventReply reply in eventDialogManager.CurrentReplies)
+            lock (eventDialogManager.CurrentReplies)
             {
-                if (reply != null)
+                var sync = vizInputMessage.BroadcastSyncSettings = GetCurrentBroadcastSyncSettings();
+                // Basilisk forwards Replies to both the simulation and the first broadcast.
+                // Only subsequent, lossy broadcasts need retries.
+                inputPoll++;
+                while (broadcastRetries.Count > 0 && broadcastRetries.Peek().expires < inputPoll)
+                    broadcastRetries.Dequeue();
+                foreach (var retry in broadcastRetries) sync.DialogEvents.Add(retry.reply);
+                foreach (var reply in eventDialogManager.CurrentReplies)
                 {
+                    if (reply == null) continue;
                     vizInputMessage.Replies.Add(reply);
-                    lastFrameReplies.Add(reply.Clone());
-                    repetitionCount = 0;
+                    broadcastRetries.Enqueue((reply.Clone(), inputPoll + 4));
                 }
-                //Dialog events are being relayed in Basilisk to the broadcast stream and do not have to be included here
-                // vizInputMessage.BroadcastSyncSettings.DialogEvents.Add(reply);
+                eventDialogManager.CurrentReplies.Clear();
             }
-            
-            if (repetitionCount<maxRepeatCount)
-            {
-                foreach (VizEventReply reply in lastFrameReplies)
-                {
-                    vizInputMessage.Replies.Add(reply);
-                }
-                
-                repetitionCount += 1;
-            }
-            else
-            {
-                repetitionCount = 0;
-                lastFrameReplies.Clear();
-            }
-
-            eventDialogManager.CurrentReplies.Clear();
         }
         return vizInputMessage;
     }
@@ -159,10 +163,6 @@ public class VizInputAccumulator : MonoBehaviour
 
             switch (VizardGUISettings.TruePathLineMode)
             {
-                case 2: //Spacecraft relative
-                    syncSettings.TruePathBodySetting.Add(1);
-                    syncSettings.TruePathBodySetting.Add(VizardGUISettings.SetChiefToCamTgt?-1: VizardGUISettings.ChiefSpacecraftIndex);
-                    break;
                 case 3: //celestial body relative
                     syncSettings.TruePathBodySetting.Add(-1);
                     syncSettings.TruePathBodySetting.Add(VizardGUISettings.UseSpacecraftParentBodyForRelativeTraj?-1:VizardGUISettings.RelativeBodyIndex);
@@ -178,6 +178,15 @@ public class VizInputAccumulator : MonoBehaviour
                     break;
             }
 
+        }
+
+        // Basilisk relays this repeated field intact. Keep the actual frame's
+        // prefix unchanged for older viewers and append the spacecraft pair
+        // only once when both sets of lines use the same chief.
+        if (trueTrajSetting == 2 || oscOrbitsSetting == 2)
+        {
+            syncSettings.TruePathBodySetting.Add(1);
+            syncSettings.TruePathBodySetting.Add(VizardGUISettings.SetChiefToCamTgt ? -1 : VizardGUISettings.ChiefSpacecraftIndex);
         }
 
         syncSettings.ForceTrainerSettings = VizInputUtilities.ForceBroadcastSyncSettings;

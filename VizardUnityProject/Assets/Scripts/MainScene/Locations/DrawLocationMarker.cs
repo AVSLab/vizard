@@ -31,6 +31,10 @@ using VizProtobufferMessage;
 public class DrawLocationMarker : MonoBehaviour
 {
     private GameObject myLabel;
+    private Color initialMarkerColor;
+    private bool spriteMode;
+    private bool hidden;
+    private bool beforeCreation;
     private GameObject myMarker;
     private GameObject myStationButton;
 
@@ -40,14 +44,20 @@ public class DrawLocationMarker : MonoBehaviour
     public bool updateLocationFromMessages;
 
     [HideInInspector]public GameObject parentBody;
-    private bool parentBodyIsSpacecraft;
+    internal bool ParentBodyIsSpacecraft { get; private set; }
+    internal StationLinkGeometry LinkGeometry { get; set; }
+    internal bool AntennaVisible => myMarker && myMarker.activeInHierarchy;
+    private int parentBodyIndex;
+
+    internal double[] GetRawAntennaPosition() =>
+        OrbitVectorMath.CalculateStationOffsetJ2000_UnityCS(parentBodyIndex, ParentBodyIsSpacecraft, locationOriginBSKCS);
     private double parentBodyRadius;
     private float desiredMarkerScale = 1f;
     [HideInInspector]public double[] locationOriginBSKCS = {0, 0, 0};
     private Vector3 stationNormal;
     private readonly float bodyOffsetFactor = 1.0001f;
 
-    private Dictionary<int, VizMessage.Types.Location> myMsgs = new Dictionary<int, VizMessage.Types.Location>();
+    private SortedList<int, VizMessage.Types.Location> myMsgs = new();
     private int firstIndex=-1;
     private int currentAppliedMsgIndex=-1;
     
@@ -59,6 +69,7 @@ public class DrawLocationMarker : MonoBehaviour
     public bool InitializeLocationMarker(VizMessage.Types.Location myMsg, int msgIndex, bool enableFullLocation)
     {
         myMsgs[msgIndex] = myMsg.Clone();
+        myMsgs[msgIndex].FieldOfView = MessageList.StationFieldOfView(myMsg.FieldOfView);
         firstIndex = msgIndex;
         currentAppliedMsgIndex = msgIndex;
         isFullLocation = enableFullLocation;
@@ -81,12 +92,12 @@ public class DrawLocationMarker : MonoBehaviour
         {
             myLabel = LabelMaker.CreateLabel(name, "Label", myMarker, new Vector2(10, 0), "Locations", 0);
             myLabel.SetActive(VizardGUISettings.ShowLocationLabels);
-            myLabel.GetComponent<TextMeshProUGUI>().text = name; //Set label to display station name by default
             SetLabelText(myMsg);
             if (isFullLocation)
             {
                 myMarker.GetComponent<Renderer>().material = Instantiate(Resources.Load("Materials/Spacecraft_HUD/TransparentMat", typeof(Material)) as Material);
             }
+            initialMarkerColor = myMarker.GetComponent<Renderer>().sharedMaterial.color;
             SetColor(myMsg);
             SetLocOriginForParentBody(myMsg);
             SetLocNormal(myMsg);
@@ -95,124 +106,120 @@ public class DrawLocationMarker : MonoBehaviour
             {
                 GameObject fullLocation = Instantiate (Resources.Load("Prefabs/FullLocationAddOn")as GameObject, transform);
                 fullLocationMethods = fullLocation.GetComponent<FullLocationMethods>();
-                fullLocationMethods.InitializeFullLocation(myMsg, (float) parentBodyRadius, parentBodyIsSpacecraft,myMarker.GetComponent<Renderer>().material.color);
+                fullLocationMethods.InitializeFullLocation(myMsg, (float) parentBodyRadius, myMarker.GetComponent<Renderer>().material.color);
             }
+            hidden = myMsg.IsHidden;
+            RefreshVisibility();
             return true;
         }
 
         return false;
     }
 
+    internal void RemapAfterCompression(int[] retainedBefore)
+    {
+        myMsgs = MessageList.RemapOverlayHistory(myMsgs, retainedBefore, ref firstIndex, ref currentAppliedMsgIndex);
+    }
+
     void FixedUpdate()
     {
         int currentIndex = MessageList.CurrentIndex;
-        if (currentIndex < firstIndex)
+        bool before = currentIndex < firstIndex;
+        if (beforeCreation != before)
         {
-            HideMarker(true);
-
-        }else{
-            int correctIndex = firstIndex;
-            foreach (int msgIndex in myMsgs.Keys)
-            {
-                if (msgIndex <= currentIndex)
-                {
-                    correctIndex = msgIndex;
-                }
-                else
-                {
-                    break;
-                }
-            }
-            if (correctIndex != currentAppliedMsgIndex)
-            {
-                ApplyLocationSettings(myMsgs[correctIndex]);
-                currentAppliedMsgIndex = correctIndex;
-            }
-
-            UpdateMarkerAppearance();
-            if (VizardGUISettings.ShowLocationLabels)
-            {
-                myLabel.GetComponent<TextMeshProUGUI>().enabled = CheckLocationMarkerVisibleInCamera();
-            }
+            beforeCreation = before;
+            RefreshVisibility();
         }
+        if (before) return;
+
+        int correctIndex = MessageList.OverlayDefinitionAt(myMsgs.Keys, currentIndex);
+        if (correctIndex != currentAppliedMsgIndex)
+        {
+            ApplyLocationSettings(myMsgs[correctIndex]);
+            currentAppliedMsgIndex = correctIndex;
+        }
+        UpdateMarkerAppearance();
     }
 
-    private void HideMarker(bool isHidden)
+    private void RefreshVisibility()
     {
-        myMarker.SetActive(!isHidden);
-        if (myLabel != null)
-        {
-            myLabel.SetActive(isHidden&&VizardGUISettings.ShowLocationLabels);
-        }
+        bool visible = !beforeCreation && !hidden && !spriteMode;
+        myMarker.SetActive(visible);
+        if (myLabel) myLabel.SetActive(visible && VizardGUISettings.ShowLocationLabels);
+        if (fullLocationMethods) fullLocationMethods.gameObject.SetActive(visible);
     }
-    
+
     public void ProcessLocationMessage(VizMessage.Types.Location locMsg, int msgIndex)
     {
-        //Note that only messages that have never been processed before will be forwarded here by LocationManager
-        //First check that the new msg is different from the last received old message (because we were sending
-        //lots of duplicate messages the old way
-        VizMessage.Types.Location currentLocConfig = myMsgs[currentAppliedMsgIndex];
-        if (!locMsg.Equals(currentLocConfig))
+        int previousIndex = MessageList.OverlayDefinitionAt(myMsgs.Keys, msgIndex);
+        if (previousIndex < 0) return;
+        var previous = myMsgs[previousIndex];
+        if (previous.Equals(locMsg)) return;
+        var next = MessageList.MergeLocation(previous, locMsg);
+        if (!MessageList.ValidStationFields(locMsg) ||
+            (next.ParentBodyName != previous.ParentBodyName &&
+             !CelestialBodyStateUtilities.GetGameObjectWithBodyName(next.ParentBodyName)))
         {
-            myMsgs[msgIndex] = locMsg.Clone();
-            currentAppliedMsgIndex = msgIndex;
-            ApplyLocationSettings(locMsg);  
+            VizardGUISettings.UpdateErrorMessages($"Ignoring invalid coordinates, incomplete color or unknown parent for station {name}.");
+            return;
         }
+        if (previous.Equals(next)) return;
+        // Unsaved OpNav runs have no interactive rewind. The merged
+        // definition already contains every field needed by the next frame.
+        if (MessageList.RollingHeadless)
+        {
+            myMsgs.Clear();
+            firstIndex = msgIndex;
+        }
+        myMsgs[msgIndex] = next;
+        currentAppliedMsgIndex = msgIndex;
+        ApplyLocationSettings(next);
     }
-    
+
     public void ApplyLocationSettings(VizMessage.Types.Location locMsg, bool fromPanel=false){
-        if (locMsg.IsHidden)
+        if (fromPanel) myMsgs[0] = locMsg.Clone();
+        hidden = locMsg.IsHidden;
+        if (!hidden)
         {
-            myMarker.SetActive(false);
-            myLabel.GetComponent<TextMeshProUGUI>().enabled = false;
-            if (isFullLocation)
-            {
-                fullLocationMethods.gameObject.SetActive(false);
-            }
-
-        }
-        else
-        {
-            myMarker.SetActive(true);
-
-            myLabel.GetComponent<TextMeshProUGUI>().enabled = true;
-            if (fromPanel)
-            {
-                myMsgs[0] = locMsg.Clone();
-            }
             UpdateLocationFromMessages(locMsg);
             if (isFullLocation)
-            {
-                fullLocationMethods.gameObject.SetActive(true);
-                fullLocationMethods.UpdateFullLocationFromMessages(locMsg, (float) parentBodyRadius);
-            }
-
+                fullLocationMethods.UpdateFullLocationFromMessages(locMsg, (float)parentBodyRadius);
             UpdateMarkerAppearance();
         }
+        RefreshVisibility();
     }
 
     private bool SetParentBody(string parentName)
     {
-        parentBody = CelestialBodyStateUtilities.GetGameObjectWithBodyName(parentName);
-        if (parentBody != null)
+        var resolved = CelestialBodyStateUtilities.GetGameObjectWithBodyName(parentName);
+        if (resolved != null)
         {
+            parentBody = resolved;
             gameObject.transform.SetParent(parentBody.transform);
             transform.localScale = Vector3.one;
 
             if (parentBody.CompareTag("Planet"))
             {
-                parentBodyRadius = parentBody.GetComponent<PlanetController>().planetRadius;
-                parentBodyIsSpacecraft = false;
+                var planet = parentBody.GetComponent<PlanetController>();
+                parentBodyIndex = planet.planetIndex;
+                parentBodyRadius = planet.planetRadius;
+                spriteMode = planet.planetSprite && planet.planetSprite.activeSelf;
+                ParentBodyIsSpacecraft = false;
             }
             else if (parentBody.CompareTag("Spacecraft"))
             {
+                var craft = parentBody.GetComponent<SpacecraftController>();
+                parentBodyIndex = craft.spacecraftIndex;
+                spriteMode = craft.GetSpriteOnLastFrame();
                 parentBodyRadius = 1;
-                parentBodyIsSpacecraft = true;
+                ParentBodyIsSpacecraft = true;
             }
             else if (parentBody.CompareTag("Sun"))
             {
+                spriteMode = false;
+                parentBodyIndex = CelestialBodyStateUtilities.SunIndex;
                 parentBodyRadius = parentBody.GetComponent<SunBuilder>().sunRadius;
-                parentBodyIsSpacecraft = false;
+                ParentBodyIsSpacecraft = false;
             }
 
             return true;
@@ -223,12 +230,10 @@ public class DrawLocationMarker : MonoBehaviour
 
     private void SetLabelText(VizMessage.Types.Location myMsg)
     {
-        if (!String.IsNullOrEmpty(myMsg.Label))
-        {
-            myLabel.GetComponent<TextMeshProUGUI>().text = (myMsg.Label == "NOLABEL") ? "" : myMsg.Label;
-        }
+        string text = string.IsNullOrEmpty(myMsg.Label) ? myMsg.StationName : myMsg.Label;
+        myLabel.GetComponent<TextMeshProUGUI>().text = text == "NOLABEL" ? "" : text;
     }
-    
+
     public void SetColor(Color newColor)
     {
         myMarker.GetComponent<MeshRenderer>().material.color = newColor;
@@ -309,11 +314,8 @@ public class DrawLocationMarker : MonoBehaviour
     ///</remarks>
     private void ConfigureHUDForSpriteMode(bool inSpriteMode) //Called by broadcast message
     {
-        myMarker.SetActive(!inSpriteMode);
-        if (isFullLocation)
-        {
-            fullLocationMethods.gameObject.SetActive(!inSpriteMode);
-        }
+        spriteMode = inSpriteMode;
+        RefreshVisibility();
     }
 
     private bool CheckLocationMarkerVisibleInCamera()
@@ -341,7 +343,8 @@ public class DrawLocationMarker : MonoBehaviour
     private void UpdateLocationFromMessages(VizMessage.Types.Location locMsg)
     {
         SetLabelText(locMsg);
-        SetColor(locMsg);
+        if (locMsg.Color.Count >= 3) SetColor(locMsg);
+        else SetColor(initialMarkerColor);
         string parentName = locMsg.ParentBodyName;
         if ((parentName != "") && (parentName != parentBody.name))
         {
@@ -354,7 +357,9 @@ public class DrawLocationMarker : MonoBehaviour
 
     void OnDestroy()
     {
-        CelestialBodyStateUtilities.LocationsDictionary.Remove(this.name);
+        // Unity can destroy the old station after a new run reused its name.
+        var stations = CelestialBodyStateUtilities.LocationsDictionary;
+        if (stations.TryGetValue(name, out var station) && station == this) stations.Remove(name);
         Destroy(myLabel);
     }
 
@@ -377,6 +382,12 @@ public class DrawLocationMarker : MonoBehaviour
     public GameObject GetInventoryButton()
     {
         return myStationButton;
+    }
+
+    internal void ToggleStationCone(bool isOn)
+    {
+        // The full station can be inactive during a seek or in sprite mode.
+        if (fullLocationMethods) fullLocationMethods.ToggleVisibleConeElements(isOn);
     }
 
     public void UpdateLineRendererSettings(bool isOn)

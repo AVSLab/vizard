@@ -166,29 +166,12 @@ public class VizardVR_MainCameraMovementController : MainCameraMovementControlle
     /// </summary>
     private void CheckForRaycastTarget()
     {
-        RaycastHit hit;
-
-        Vector3 startPoint = transform.position; //position of camera
-
-        // vector from camera through laser pointer marker
+        Vector3 startPoint = transform.position;
         Vector3 direction = (rightTrigger.inProgress ? rightEndMarker.position : leftEndMarker.position) - startPoint;
-
-        //If the ray hits a clickable collider of the TransparentFX layer (the only layer of
-        //objects included in the layerMask), set its parent object to _potentialCameraTarget
-        if (Physics.Raycast(startPoint, direction, out hit, MainCameraUtilities.MainCamera.farClipPlane, LayerMask))
-        {
-            potentialCameraTarget = hit.collider.gameObject.transform.parent.gameObject;
-            //Ignore celestial body colliders in spacecraft local view in VR
-            //as it is too easy select by mistake
-            if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
-            {
-                if (!potentialCameraTarget.CompareTag("Spacecraft")) 
-                {
-                    potentialCameraTarget = null;
-                }
-            }
-        }
-        else
+        potentialCameraTarget = FindCameraTarget(new Ray(startPoint, direction), LayerMask);
+        // Ignore celestial bodies in spacecraft local view in VR.
+        if (potentialCameraTarget && CelestialBodyStateUtilities.ViewIsSpacecraftLocal &&
+            !potentialCameraTarget.CompareTag("Spacecraft"))
         {
             potentialCameraTarget = null;
         }

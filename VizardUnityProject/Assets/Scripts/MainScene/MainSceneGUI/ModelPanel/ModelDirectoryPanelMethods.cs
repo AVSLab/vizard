@@ -21,7 +21,6 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using VizProtobufferMessage;
-using System.IO;
 using TMPro;
 
 /// <summary>
@@ -101,15 +100,15 @@ public class ModelDirectoryPanelMethods : MonoBehaviour
         AddToggleToModelInventory(newModelToggle);
     }
 
-    public void AddModelToInventory(GameObject newModel, bool isPrimitive, bool isSphere)
+    public void AddModelToInventory(GameObject newModel, bool isPrimitive, bool isSphere, string modelPath = null)
     {
         GameObject newModelToggle = Instantiate(Resources.Load("Prefabs/GUIGenerics/GenericToggle") as GameObject);
 
         newModelToggle.name = newModel.name;
         newModelToggle.GetComponent<Toggle>().isOn = false;
-        newModelToggle.AddComponent<InventoryToggle>();
-
-        newModelToggle.GetComponent<InventoryToggle>().SetupToggleWithGUIObject(newModel, transform.gameObject, "MODEL",
+        var entry = newModelToggle.AddComponent<InventoryToggle>();
+        entry.ImportedModelPath = modelPath;
+        entry.SetupToggleWithGUIObject(newModel, transform.gameObject, "MODEL",
             isPrimitive, isSphere, modelInventoryToggleGroup);
 
         AddToggleToModelInventory(newModelToggle);
@@ -578,21 +577,20 @@ public class ModelDirectoryPanelMethods : MonoBehaviour
             modelIsPrimitive = false;
             VizardGUISettings.UseDefaultSpecularShader = newSettings.Shader != 1;
 
-            //Check to see if the model is already in the library if modelIsANewImport is false
-            bool loadAModel = true;
             if (!newImport)
             {
-                foreach (GameObject modelToggle in modelToggles)
+                // Display names can also refer to built-ins or files in other directories.
+                for (int i = modelToggles.Count - 1; i >= 0; --i)
                 {
-                    if (modelToggle.name == Path.GetFileNameWithoutExtension(newSettings.ModelPath))
-                    {
-                        modelToUse = Instantiate(modelToggle.GetComponent<InventoryToggle>().myGUIObject);
-                        loadAModel = false;
-                    }
+                    var entry = modelToggles[i].GetComponent<InventoryToggle>();
+                    if (entry.ImportedModelPath != newSettings.ModelPath || !entry.myGUIObject) continue;
+
+                    modelToUse = Instantiate(entry.myGUIObject);
+                    break;
                 }
             }
 
-            if (loadAModel)
+            if (modelToUse == null)
             {
                 //Will call FinalizeCustomModel after model is imported
                 modelImporter.ImportModelAtRuntime(newSettings.ModelPath, newSettings);
@@ -746,7 +744,7 @@ public class ModelDirectoryPanelMethods : MonoBehaviour
 
             if (modelIsANewImport)
             {
-                AddModelToInventory(modelToUse, modelIsPrimitive, modelIsSphere);
+                AddModelToInventory(modelToUse, modelIsPrimitive, modelIsSphere, newSettings.ModelPath);
             }
             else
             {
@@ -763,13 +761,8 @@ public class ModelDirectoryPanelMethods : MonoBehaviour
     {
         Material customMaterial = Instantiate(Resources.Load("Materials/CustomModel", typeof(Material)) as Material);
         customMaterial.SetColor("_Color", new Color(0.9f, 0.9f, 0.9f, 1));
-        string pathToTry = texturePath;
-        if ((!DataManager.IsLiveSim) && (pathToTry.StartsWith(".")))
-        {
-            pathToTry = Path.GetFullPath(pathToTry, Path.GetDirectoryName(DataManager.FilePath));
-        }
-
-        Texture2D customTexture = CameraMessageUtilities.LoadTextureImage(pathToTry);
+        Texture2D customTexture = CameraMessageUtilities.LoadTextureImage(
+            ImportModelMethods.ResolveAssetPath(texturePath));
         if (customTexture != null)
         {
             if ((customTexture.width == 8) && (customTexture.height == 8))
@@ -786,13 +779,8 @@ public class ModelDirectoryPanelMethods : MonoBehaviour
 
         if (!string.IsNullOrEmpty(normalPath))
         {
-            pathToTry = normalPath;
-            if ((!DataManager.IsLiveSim) && (pathToTry.StartsWith(".")))
-            {
-                pathToTry = Path.GetFullPath(pathToTry, Path.GetDirectoryName(DataManager.FilePath));
-            }
-
-            Texture2D normalMap = CameraMessageUtilities.LoadNormalMap(pathToTry);
+            Texture2D normalMap = CameraMessageUtilities.LoadNormalMap(
+                ImportModelMethods.ResolveAssetPath(normalPath));
             if (normalMap != null)
             {
                 if ((normalMap.width == 8) && (normalMap.height == 8))

@@ -21,6 +21,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using Unity.Mathematics;
 using VizProtobufferMessage;
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.AsyncOperations;
@@ -53,6 +54,9 @@ public static class CelestialBodyStateUtilities{
     public static List<GameObject> MoonsList = new List<GameObject>();
     public static List<GameObject> CelestialBodyOrbitLines = new List<GameObject>();
 
+    private static int rotatingHistoryCount;
+    private static (double first, double second) rotatingBodyMu; // [km^3/s^2]
+    private static (int firstBody, int secondBody, int version, int firstMessage)? rotatingHistoryKey;
     public static double[,] CenterOfMassPositions;
     public static double[,] CenterOfMassDCMs;
 
@@ -146,50 +150,61 @@ public static class CelestialBodyStateUtilities{
         return "";
     }
     
-    private static string[] planetsUsingAtmosphereShader = {"earth", "venus", "mars"};
+    private static readonly string[] planetsUsingAtmosphereShader = { "earth", "venus", "mars" };
+    private static readonly HashSet<string> pendingAtmospheres = new HashSet<string>();
+
+    internal static bool AnyAtmosphereLoadPending => pendingAtmospheres.Count != 0 || GoodEnoughAddressables.CatalogsLoading;
+
+    internal static bool AtmosphereLoadPending(string bodyKey)
+    {
+        return pendingAtmospheres.Contains(bodyKey) ||
+               (GoodEnoughAddressables.CatalogsLoading && planetsUsingAtmosphereShader.Contains(bodyKey));
+    }
 
     public static void LoadAllAtmosphereMaterials()
     {
+        if (!GoodEnoughAddressables.AllRemoteCatalogsLoaded) return;
 
-        if (GoodEnoughAddressables.AllRemoteCatalogsLoaded)
+        foreach (string bodyKey in planetsUsingAtmosphereShader)
         {
-            foreach (string bodyKey in planetsUsingAtmosphereShader)
+            if (pendingAtmospheres.Contains(bodyKey) || AtmosphereMaterialAvailable(bodyKey)) continue;
+            string materialKey = $"Mesh_{bodyKey}Material_HD";
+            if (!RemoteModelKeyValid(materialKey))
             {
-                string materialKey = "Mesh_" + bodyKey + "Material_HD";
-                if (RemoteModelKeyValid(materialKey))
-                {
-                    AsyncOperationHandle<Material> matHandle = Addressables.LoadAssetAsync<Material>(materialKey);
-                    matHandle.Completed += AtmosphereMatHandleLoaded;
-                }
-                else
-                {
-                    string errMsg = $"Celestial body material key: {materialKey} not found in Addressables bundles.";
-                    VizardGUISettings.UpdateErrorMessages(errMsg);
-                }
+                VizardGUISettings.UpdateErrorMessages($"Celestial body material key: {materialKey} not found in Addressables bundles.");
+                continue;
             }
+
+            var handle = Addressables.LoadAssetAsync<Material>(materialKey);
+            pendingAtmospheres.Add(bodyKey);
+            handle.Completed += operation => AtmosphereMatHandleLoaded(bodyKey, operation);
         }
     }
 
-    private static void AtmosphereMatHandleLoaded(AsyncOperationHandle<Material> operation)
+    private static void AtmosphereMatHandleLoaded(string bodyKey, AsyncOperationHandle<Material> operation)
     {
-        if (operation.Status == AsyncOperationStatus.Succeeded)
+        pendingAtmospheres.Remove(bodyKey);
+        if (operation.Status != AsyncOperationStatus.Succeeded || !operation.Result)
         {
-            Material newMaterial = GameObject.Instantiate(operation.Result);
-            foreach (string planetName in planetsUsingAtmosphereShader)
+            Addressables.Release(operation);
+            Debug.LogWarning($"Loading HD material for {bodyKey} failed. Using the standard material.");
+            return;
+        }
+
+        Material newMaterial = GameObject.Instantiate(operation.Result);
+        AtmosphereMaterials[bodyKey] = newMaterial;
+        // Playback can create planets before their optional HD materials finish loading.
+        foreach (GameObject body in CelestialBodiesList)
+        {
+            if (body && body.TryGetComponent<PlanetController>(out var planet) &&
+                planet.bodyDictionaryKey == bodyKey)
             {
-                if (newMaterial.name.Contains(planetName))
-                {
-                    AtmosphereMaterials[planetName] = newMaterial;
-                    Debug.Log(newMaterial.name);
-                    return;
-                }
+                planet.OnAtmosphereMaterialLoaded(newMaterial);
             }
         }
-        else
-        {
-            Debug.Log("Loading material failed.");
-        }
+        Debug.Log(newMaterial.name);
     }
+
     public static Material AtmosphereMaterialAvailable(string bodyKey)
     {
         if (AtmosphereMaterials.ContainsKey(bodyKey))
@@ -244,6 +259,22 @@ public static class CelestialBodyStateUtilities{
         return new [] {planet.Velocity[1], planet.Velocity[2], -planet.Velocity[0]};
     }
 
+    private static readonly Google.Protobuf.Collections.RepeatedField<double> identityRotation =
+        new Google.Protobuf.Collections.RepeatedField<double> { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+
+    // Some older recordings contain a zero matrix in place of a body attitude.
+    // Use fixed inertial axes for every consumer without changing the recorded sample.
+    // Treat the returned coefficients as read-only.
+    internal static Google.Protobuf.Collections.RepeatedField<double> BodyRotationOrIdentity(
+        VizMessage.Types.CelestialBody body)
+    {
+        var rotation = body.Rotation;
+        if (rotation.Count < 9) return identityRotation;
+        for (int i = 0; i < 9; ++i)
+            if (rotation[i] != 0) return rotation;
+        return identityRotation;
+    }
+
     public static double[,] GetPlanetRotationDCM_BSK(int planetIndex)
     {
         VizMessage.Types.CelestialBody planet = MessageList.CurrentMessage.CelestialBodies[planetIndex];
@@ -253,11 +284,12 @@ public static class CelestialBodyStateUtilities{
             return spiceDCM;
         }
 
+        var rotation = BodyRotationOrIdentity(planet);
         for(int i=0; i<3; i++)
         {
             for(int j=0; j<3; j++)
             {
-                spiceDCM[i,j] = planet.Rotation[i*3+j];
+                spiceDCM[i,j] = rotation[i*3+j];
             }
         }
 
@@ -312,11 +344,11 @@ public static class CelestialBodyStateUtilities{
     public static double GetMu(string bodyName){
         if (celestialBodyDictionary.TryGetValue(bodyName, out var value))
         {
-            return (float) value[1];
+            return value[1];
         }
         if (celestialBodyDictionary.ContainsKey(bodyName.ToLower()))
         {
-            return (float) celestialBodyDictionary[bodyName.ToLower()][1];
+            return celestialBodyDictionary[bodyName.ToLower()][1];
         }
         foreach (string keyValue in celestialBodyDictionary.Keys)
         {
@@ -418,30 +450,33 @@ public static class CelestialBodyStateUtilities{
         return CelestialBodiesList[index];
     }
 
+    internal static SpacecraftController SpacecraftScaleReference()
+    {
+        // Inertial view is framed around the first vehicle. Otherwise use the focused
+        // vehicle, so separately simulated parts cannot change another vehicle's scale.
+        var reference = MainCameraUtilities.CameraTargetIsSpacecraftOrEffector
+            ? MainCameraUtilities.CameraTarget
+            : SpacecraftStateUtilities.GetSpacecraftObject(0);
+        if (!reference || !reference.TryGetComponent<SpacecraftController>(out var vehicle)) return null;
+        if (!vehicle.isEffector) return vehicle;
+        var parent = SpacecraftStateUtilities.GetSpacecraftObject(vehicle.GetParentSpacecraftIndex());
+        return parent ? parent.GetComponent<SpacecraftController>() : vehicle;
+    }
+
     public static void CalculateSpacecraftLocalViewScale()
     {
-        float minDim = 1f;
-        foreach (GameObject sc in SpacecraftStateUtilities.SpacecraftList)
+        var reference = SpacecraftScaleReference();
+        float dimension = reference ? reference.ViewDimension : 1f; // [m]
+        double scale = dimension > 0 && dimension < 1 ? 2.0 / dimension : 1.0; // [Unity units/m]
+        if (SpacecraftLocalViewScale != scale) MainCameraUtilities.SpacecraftLocalViewScaleChanged = true;
+        SpacecraftLocalViewScale = scale;
+        MainCameraUtilities.DistanceToProjectionWallUnityUnits = 1000 * scale; // [Unity units]
+        foreach (var spacecraft in SpacecraftStateUtilities.SpacecraftList)
         {
-            float minDimToCompare = sc.GetComponent<SpacecraftController>().minDimension;
-            if (minDimToCompare < minDim)
-            {
-                minDim = minDimToCompare;
-            }
-        }
-        SpacecraftLocalViewScale = 1f;
-        if (minDim < 1f)
-        {
-            SpacecraftLocalViewScale /= (minDim/2f);
-            foreach (GameObject sc in SpacecraftStateUtilities.SpacecraftList)
-            {
-                sc.transform.localScale = Vector3.one * (float) SpacecraftLocalViewScale;
-            }
-            MainCameraUtilities.SpacecraftLocalViewScaleChanged = true;
-            MainCameraUtilities.DistanceToProjectionWallUnityUnits = 1000 * SpacecraftLocalViewScale;
+            spacecraft.transform.localScale = Vector3.one * (float)scale;
         }
     }
-	
+
     public static void CalculateLocalPlanetViewScale(GameObject targetObject){
         float largestDimInUnits=1;
         GameObject bodyToCheck = targetObject;
@@ -563,109 +598,68 @@ public static class CelestialBodyStateUtilities{
 
     public static void CalculateRotatingFramePositionAndVelocityHistories()
     {
-        double[,] body1Positions = MessageList.GetPositionHistoryBSK(false, VizardGUISettings.RotatingFrameBody1Index);
-        double[,] body2Positions = MessageList.GetPositionHistoryBSK(false, VizardGUISettings.RotatingFrameBody2Index);
-        double[,] body1Velocities = MessageList.GetVelocityHistoryBSK(false, VizardGUISettings.RotatingFrameBody1Index);
-        double[,] body2Velocities = MessageList.GetVelocityHistoryBSK(false, VizardGUISettings.RotatingFrameBody2Index);
-		
-        CenterOfMassPositions = new double[body1Positions.GetLength(0),3];
-        CenterOfMassDCMs = new double[body1Positions.GetLength(0),9];
-		
-        double body1Mu = GetMu(IndexToBodyDictionary[VizardGUISettings.RotatingFrameBody1Index]);
-        double body2Mu = GetMu(IndexToBodyDictionary[VizardGUISettings.RotatingFrameBody2Index]);
-
-        double[] body1Pos = {0 ,0, 0};
-        double[] body2Pos = {0, 0, 0};
-        double[] body1Vel = {0, 0, 0};
-        double[] body2Vel = {0, 0, 0};
-
-        double[] COMposition;
-        double[] COMvelocity;
-        double[] COM_DCM;
-        for (int i = 0; i < body1Positions.GetLength(0); i++)
-        {
-            for (int j = 0; j < 3; j++)
-            {
-                body1Pos[j] = body1Positions[i, j];
-                body2Pos[j] = body2Positions[i, j];
-                body1Vel[j] = body1Velocities[i, j];
-                body2Vel[j] = body2Velocities[i, j];
-            }
-
-            COMposition = OrbitVectorMath.CalculateCenterOfMass(body1Pos, body2Pos, body1Mu, body2Mu);
-            COMvelocity = OrbitVectorMath.CalculateCenterOfMass(body1Vel, body2Vel, body1Mu, body2Mu);
-
-            COM_DCM = OrbitVectorMath.CalculateRotatingFrame(COMposition, COMvelocity);
-            for (int j = 0; j < 3; j++)
-            {
-                CenterOfMassPositions[i, j] = COMposition[j];
-            }
-            for (int j = 0; j < 9; j++)
-            {
-                CenterOfMassDCMs[i, j] = COM_DCM[j];
-            }
-        }
+        int first = MessageList.FirstMessageIndexOfPlottedMessages;
+        rotatingHistoryKey = null;
+        EnsureRotatingFrameHistory(first, MessageList.LastMessageIndexOfPlottedMessages - first + 1);
     }
-	
-    public static void AppendCOMData(int currentMsgCount) //This only works because we don't buffer when running live
+
+    public static void AppendCOMData(int currentMsgCount)
     {
-        int oldArrayLength = CenterOfMassDCMs.GetLength(0);
-        if (oldArrayLength < currentMsgCount)
-        {
-            double[,] newCenterOfMassPos = new double[currentMsgCount, 3];
-            double[,] newCenterOfMassDCMs = new double[currentMsgCount, 9];
-
-            for (int i = 0; i < oldArrayLength; i++)
-            {
-                for (int j = 0; j < 3; j++)
-                {
-                    newCenterOfMassPos[i, j] = CenterOfMassPositions[i, j];
-                }
-
-                for (int j = 0; j < 9; j++)
-                {
-                    newCenterOfMassDCMs[i, j] = CenterOfMassDCMs[i, j];
-                }
-            }
-
-            double body1Mu = GetMu(IndexToBodyDictionary[VizardGUISettings.RotatingFrameBody1Index]);
-            double body2Mu = GetMu(IndexToBodyDictionary[VizardGUISettings.RotatingFrameBody2Index]);
-            for (int k = oldArrayLength; k < currentMsgCount; k++)
-            {
-                VizMessage message = MessageList.GetMessageAtIndex(k);
-                double[] body1Position = message.CelestialBodies[VizardGUISettings.RotatingFrameBody1Index].Position
-                    .ToArray();
-
-                double[] body2Position =
-                    message.CelestialBodies[VizardGUISettings.RotatingFrameBody2Index].Position.ToArray();
-
-                double[] body1Velocity = message.CelestialBodies[VizardGUISettings.RotatingFrameBody1Index].Velocity
-                    .ToArray();
-                double[] body2Velocity = message.CelestialBodies[VizardGUISettings.RotatingFrameBody2Index].Velocity
-                    .ToArray();
-				
-                double[] COMposition =
-                    OrbitVectorMath.CalculateCenterOfMass(body1Position, body2Position, body1Mu, body2Mu);
-                double[] COMvelocity =
-                    OrbitVectorMath.CalculateCenterOfMass(body1Velocity, body2Velocity, body1Mu, body2Mu);
-                double[] DCM = OrbitVectorMath.CalculateRotatingFrame(COMposition, COMvelocity);
-
-                for (int j = 0; j < 3; j++)
-                {
-                    newCenterOfMassPos[k, j] = COMposition[j];
-                }
-
-                for (int j = 0; j < 9; j++)
-                {
-                    newCenterOfMassDCMs[k, j] = DCM[j];
-                }
-            }
-
-            CenterOfMassPositions = newCenterOfMassPos;
-            CenterOfMassDCMs = newCenterOfMassDCMs;
-        }
+        EnsureRotatingFrameHistory(0, currentMsgCount);
     }
-	
+
+    internal static bool ValidRotatingPair(int first, int second)
+    {
+        var bodies = MessageList.FirstMessage?.CelestialBodies;
+        return bodies != null && first != second && (uint)first < bodies.Count && (uint)second < bodies.Count &&
+               IndexToBodyDictionary.ContainsKey(first) && IndexToBodyDictionary.ContainsKey(second);
+    }
+
+    internal static void EnsureRotatingFrameHistory(int firstMessage, int count)
+    {
+        int firstBody = VizardGUISettings.RotatingFrameBody1Index;
+        int secondBody = VizardGUISettings.RotatingFrameBody2Index;
+        // A compressed or replaced history can regain its old length before the next draw.
+        var key = (firstBody, secondBody, MessageList.VisibleHistoryUpdateCount, firstMessage);
+        int firstRow = 0;
+        if (rotatingHistoryKey == key)
+        {
+            if (rotatingHistoryCount == count) return;
+            if (DataManager.IsLiveSim && count > rotatingHistoryCount) firstRow = rotatingHistoryCount;
+        }
+
+        var positions = OrbitHistory.Resize(CenterOfMassPositions, count, 3, firstRow);
+        var rotations = OrbitHistory.Resize(CenterOfMassDCMs, count, 9, firstRow);
+        // Body names can require case conversion. Resolve their constants only on a rebuild.
+        if (firstRow == 0)
+        {
+            rotatingBodyMu = (GetMu(IndexToBodyDictionary[firstBody]), GetMu(IndexToBodyDictionary[secondBody]));
+        }
+        var (mu1, mu2) = rotatingBodyMu;
+        double inverseTotal = 1 / (mu1 + mu2);
+        double3 position = default;
+        double3 velocity = default;
+        for (int i = firstRow; i < count; i++)
+        {
+            var bodies = MessageList.GetMessageAtIndex(firstMessage + i).CelestialBodies;
+            var body1 = bodies[firstBody];
+            var body2 = bodies[secondBody];
+            for (int j = 0; j < 3; j++)
+            {
+                // The barycenter translates the origin. Only relative motion rotates the axes.
+                positions[i, j] = (body1.Position[j] * mu1 + body2.Position[j] * mu2) * inverseTotal;
+                position[j] = body2.Position[j] - body1.Position[j];
+                velocity[j] = body2.Velocity[j] - body1.Velocity[j];
+            }
+            OrbitHistory.StoreFrame(rotations, i, position, velocity, hill: true);
+        }
+
+        CenterOfMassPositions = positions;
+        CenterOfMassDCMs = rotations;
+        rotatingHistoryCount = count;
+        rotatingHistoryKey = key;
+    }
+
     public static void UpdateCelestialBodyOrbitLineWidth()
     {
         float newWidth = GetCurrentCelestialBodyOrbitLineWidth();
@@ -713,6 +707,8 @@ public static class CelestialBodyStateUtilities{
         CelestialBodyOrbitLines = new List<GameObject>();
         LocationsDictionary = new Dictionary<string, DrawLocationMarker>();
         MoonsList = new List<GameObject>();
+        rotatingHistoryCount = 0;
+        rotatingHistoryKey = null;
         CenterOfMassPositions = new double[,]{};
         CenterOfMassDCMs = new double[,]{};
         IndexToBodyDictionary = new Dictionary<int, string>();

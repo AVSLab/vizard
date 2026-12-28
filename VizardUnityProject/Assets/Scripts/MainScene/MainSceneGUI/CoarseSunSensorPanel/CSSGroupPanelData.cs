@@ -64,11 +64,8 @@ public class CSSGroupPanelData : MonoBehaviour
 		int i = 0;
 		foreach(int cssID in cssGroupList){
 			GameObject cssUnit = Instantiate(Resources.Load("Prefabs/SpacecraftPanels/CSSPanelUnit") as GameObject, expMinText.transform.GetChild(0).transform, true);
-			double currentMeasurement = MessageList.FirstMessage.Spacecraft[spacecraftIndex].CSS[cssID].CurrentMsmt;
-			int mySize = UpdateBarSize(currentMeasurement);
-			cssUnit.transform.GetChild(0).GetComponent<RectTransform>().sizeDelta = new Vector2(15, mySize);
-			cssUnit.transform.GetChild(1).GetComponent<RectTransform>().anchoredPosition = new Vector2(0, (int)(35f*(float) (expectedMin[i]/maxOfAll)));
-			cssUnit.transform.GetChild(2).GetComponent<RectTransform>().anchoredPosition = new Vector2(0, (int) (35f*(float) (expectedMax[i]/maxOfAll)));
+			cssUnit.transform.GetChild(1).GetComponent<RectTransform>().anchoredPosition = new Vector2(0, UpdateBarSize(expectedMin[i]));
+			cssUnit.transform.GetChild(2).GetComponent<RectTransform>().anchoredPosition = new Vector2(0, UpdateBarSize(expectedMax[i]));
 			cssUnit.GetComponent<RectTransform>().anchoredPosition = new Vector2(xPos, 0);
 			cssUnit.GetComponentInChildren<TextMeshProUGUI>().text = cssID.ToString();
 			signalBars.Add(cssUnit);
@@ -79,13 +76,22 @@ public class CSSGroupPanelData : MonoBehaviour
 		groupTitle.text = $"Group {groupID}";
 		expMaxText.text = maxOfAll.ToString("#.00");
 		expMinText.text = "0.00";
+		RefreshMeasurements();
 	}
 
-	void FixedUpdate(){
-		int i = 0;
-		foreach(int cssID in cssGroupList){
-			double currentMeasurement = MessageList.FirstMessage.Spacecraft[spacecraftIndex].CSS[cssID].CurrentMsmt;
-			if ((currentMeasurement >expectedMax[i])||(currentMeasurement < expectedMin[i])){
+	void FixedUpdate() => RefreshMeasurements();
+
+	private void RefreshMeasurements(){
+		if (cssGroupList.Count == 0) return;
+		var readings = MessageList.CurrentMessage.Spacecraft[spacecraftIndex].CSS;
+		for (int i = 0; i < cssGroupList.Count; i++){
+			int cssID = cssGroupList[i];
+			// A recording may omit a reading. Do not leave an old value on display.
+			bool available = cssID < readings.Count;
+			if (signalBars[i].activeSelf != available) signalBars[i].SetActive(available);
+			if (!available) continue;
+			double currentMeasurement = readings[cssID].CurrentMsmt;
+			if (!CSSUtilities.WithinLimits(currentMeasurement, expectedMin[i], expectedMax[i])){
 				signalBars[i].transform.GetChild(0).GetComponent<Image>().color = alertOrange;
 			}else{
 				signalBars[i].transform.GetChild(0).GetComponent<Image>().color = nomOrange;
@@ -94,13 +100,12 @@ public class CSSGroupPanelData : MonoBehaviour
 
 			signalBars[i].transform.GetChild(0).GetComponent<RectTransform>().sizeDelta = new Vector2(15, mySize);
 			signalBars[i].GetComponent<HoveringLabel>().labelText.text = currentMeasurement.ToString("#.000");
-			i++;
 		}
-		
 	}
 
 	private int UpdateBarSize(double measurement){
-		return (int) Mathf.Min(40f, (35f*(float)(measurement/maxOfAll)));
+		if (maxOfAll <= 0 || !double.IsFinite(maxOfAll) || !double.IsFinite(measurement)) return 0;
+		return (int)Mathf.Clamp(35f * (float)(measurement / maxOfAll), 0f, 40f);
 	}
 
 	public void SetLinesWidth(int newWidth){

@@ -19,12 +19,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Threading.Tasks;
-using NUnit.Framework.Constraints;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
-using UnityEngine.AddressableAssets.ResourceLocators;
-using UnityEngine.ResourceManagement.AsyncOperations;
+
 /// <summary>
 /// Manages loading requested models and materials from Unity
 /// Addressables bundles located within the CustomModels directory.
@@ -40,12 +37,10 @@ public static class GoodEnoughAddressables
 {
     public static string pathToSecondaryCatalogs;
 
-    private static List<string> catalogPaths = new List<string>();
-    private static List<IResourceLocator> catalogLocations = new List<IResourceLocator>();
+    private static readonly List<string> catalogPaths = new List<string>();
+    internal static bool CatalogsLoading { get; private set; }
     public static bool AllRemoteCatalogsLoaded = false;
     
-    // Start is called before the first frame update
-
     private static void FindAllSecondaryCatalogs()
     {
         DirectoryInfo modDirectory = new DirectoryInfo(pathToSecondaryCatalogs);
@@ -79,32 +74,43 @@ public static class GoodEnoughAddressables
             VizardGUISettings.UpdateErrorMessages($"The process failed: {e}");
         }
     }
+
     private static async void LoadSecondaryCatalogs()
     {
-        foreach (string path in catalogPaths)
+        CatalogsLoading = true;
+        // A catalog can finish before the HD materials it advertises have loaded.
+        bool loadedAny = false;
+        try
         {
-             await LoadRemoteCatalog(path);
-        }
-    }
-    
-    private static async Task<IResourceLocator> LoadRemoteCatalog(string filepath)
-    {
-        AsyncOperationHandle<IResourceLocator> op =
-            Addressables.LoadContentCatalogAsync(filepath);
+            foreach (string path in catalogPaths)
+            {
+                try
+                {
+                    var locator = await Addressables.LoadContentCatalogAsync(path).Task;
+                    if (locator != null)
+                    {
+                        loadedAny = true;
+                    }
+                }
+                catch (Exception e)
+                {
+                    Debug.LogWarning($"Failed to load catalog {path}: {e.Message}");
+                }
+            }
 
-        IResourceLocator modLocator = await op.Task;
-        catalogLocations.Add(modLocator);
-        
-        if (catalogLocations.Count == catalogPaths.Count)
-        {
-            AllRemoteCatalogsLoaded = true;
+            AllRemoteCatalogsLoaded = loadedAny;
             CelestialBodyStateUtilities.LoadAllAtmosphereMaterials();
         }
-        return modLocator;
+        finally
+        {
+            CatalogsLoading = false;
+        }
     }
 
     public static void InitializeAddressables()
     {
+        if (CatalogsLoading) return;
+        catalogPaths.Clear();
         pathToSecondaryCatalogs = Application.persistentDataPath + "/Resources/CustomModels";
         FindAllSecondaryCatalogs();
         LoadSecondaryCatalogs();

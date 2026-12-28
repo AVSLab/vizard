@@ -23,13 +23,29 @@ using VizProtobufferMessage;
 /// Add locations that have not been created yet and send updates on to
 /// existing locations. 
 /// </summary>
+// Size station triggers after the planet pose for this physics step.
+[DefaultExecutionOrder(50)]
 public class LocationManager : MonoBehaviour
 {
+    private System.Action<VizMessage, int> processSample;
+    private int activeRun;
     private int lastProcessedIndex = -1;
     private bool firstUpdate = true;
     private bool useFullLocations;
+    private readonly StationLinkGeometry linkGeometry = new();
     
     // Start is called once before the first execution of Update after the MonoBehaviour is created
+    private void Awake() => MessageList.OverlayHistoryCompressed += RemapAfterCompression;
+    private void OnDestroy() => MessageList.OverlayHistoryCompressed -= RemapAfterCompression;
+
+    private void RemapAfterCompression(int[] retainedBefore)
+    {
+        activeRun = retainedBefore[activeRun];
+        lastProcessedIndex = retainedBefore[lastProcessedIndex + 1] - 1;
+        foreach (var marker in CelestialBodyStateUtilities.LocationsDictionary.Values)
+            if (marker) marker.RemapAfterCompression(retainedBefore);
+    }
+
     void Start()
     {
         if (MessageList.FirstMessage.Settings!=null)
@@ -40,50 +56,49 @@ public class LocationManager : MonoBehaviour
         }
     }
 
-    // Update is called once per frame
-    void FixedUpdate()
+    private void FixedUpdate() => ApplyThroughCurrentFrame();
+
+    internal void ApplyThroughCurrentFrame()
     {
+        int run = MessageList.OverlayRunAt(MessageList.CurrentIndex);
+        if (run != activeRun)
+        {
+            ClearRun();
+            activeRun = run;
+            lastProcessedIndex = run - 1;
+        }
 
         if (firstUpdate)
         {
-            useFullLocations = MessageList.FirstMessage.Locations.Count <= 100;
-				    
-            if (MessageList.FirstMessage.Settings != null)
-            {
-                if (MessageList.FirstMessage.Settings.UseSimpleLocationMarkers == 1)
-                {
-                    useFullLocations = false;
-                }
-                else if (MessageList.FirstMessage.Settings.UseSimpleLocationMarkers == -1)
-                {
-                    useFullLocations = true;
-                }
-            }
-
+            var setup = MessageList.OverlaySetup(activeRun);
+            useFullLocations = setup.Locations.Count <= 100;
+            if (setup.Settings?.UseSimpleLocationMarkers == 1) useFullLocations = false;
+            if (setup.Settings?.UseSimpleLocationMarkers == -1) useFullLocations = true;
             firstUpdate = false;
-        }else{
-            if (lastProcessedIndex != MessageList.CurrentIndex)
-            {
-
-                for (int desiredIndex = lastProcessedIndex + 1;
-                     desiredIndex <= MessageList.CurrentIndex;
-                     desiredIndex++)
-                {
-                    VizMessage messageToProcess = MessageList.GetMessageAtIndex(desiredIndex);
-                    if (messageToProcess != null)
-                    {
-                        ProcessLocations(messageToProcess, desiredIndex);
-                    }
-                    else
-                    {
-                        //If buffered playback then desiredIndex may no longer be available 
-                        //in the current buffer, so 
-                        desiredIndex = MessageList.FirstMessageIndexOfPlottedMessages;
-                    }
-                }
-                lastProcessedIndex = MessageList.CurrentIndex;
-            }
         }
+
+        if (lastProcessedIndex == MessageList.CurrentIndex) return;
+        MessageList.ReplayOverlays(lastProcessedIndex + 1, MessageList.CurrentIndex,
+            processSample ??= ProcessLocations);
+        lastProcessedIndex = MessageList.CurrentIndex;
+    }
+
+    // Stations added by the viewer belong to the session, not to a simulator run.
+    private readonly System.Collections.Generic.List<GameObject> runStations = new();
+
+    private void ClearRun()
+    {
+        var stations = CelestialBodyStateUtilities.LocationsDictionary;
+        foreach (var obj in runStations)
+        {
+            if (!obj) continue;
+            if (stations.TryGetValue(obj.name, out var station) && station.gameObject == obj)
+                stations.Remove(obj.name);
+            obj.SetActive(false);
+            Destroy(obj);
+        }
+        runStations.Clear();
+        firstUpdate = true;
     }
 
     private void ProcessLocations(VizMessage msg, int msgIndex)
@@ -99,7 +114,8 @@ public class LocationManager : MonoBehaviour
             {
                 if (CheckLocationMessage(station))
                 {
-                    AddLocation(station, msgIndex, useFullLocations);
+                    var obj = AddLocation(station, msgIndex, useFullLocations);
+                    if (obj) runStations.Add(obj);
                 }
             }
         }
@@ -129,25 +145,16 @@ public class LocationManager : MonoBehaviour
             return false;
         }
 
-        if (newStation.GHatP.Count >= 3)
+        if (newStation.GHatP.Count != 3 || !MessageList.ValidStationFields(newStation))
         {
-            Vector3 normal = new Vector3((float) newStation.GHatP[0], (float) newStation.GHatP[1], (float) newStation.GHatP[2]);
-            if (normal == Vector3.zero)
-            {
-                VizardGUISettings.UpdateErrorMessages(
-                    $"Location does not include a non-zero normal vector.{newStation}");
-                return false;
-            }
-        }
-        else
-        {
-            VizardGUISettings.UpdateErrorMessages($"Location does not include normal vector.{newStation}");
+            VizardGUISettings.UpdateErrorMessages(
+                $"Location {stationName} requires finite coordinates, a nonzero three-component normal and RGB or RGBA if a color is supplied.");
             return false;
         }
 
         float fov = (float) newStation.FieldOfView;
 
-        if ((fov < 0.0001f) || (fov > 179.9999f))
+        if (!float.IsFinite(fov) || (fov > 0 && fov < 0.0001f) || fov > 179.9999f)
         {
             VizardGUISettings.UpdateErrorMessages(
                 $"Location Field Of View must be within 0.0001 to 179.9999 degrees. {newStation}");
@@ -161,6 +168,7 @@ public class LocationManager : MonoBehaviour
         bool buildSuccess = newLoc.InitializeLocationMarker(newStation, msgIndex, isFullLocation);
         if (buildSuccess)
         {
+            newLoc.LinkGeometry = linkGeometry;
             CelestialBodyStateUtilities.LocationsDictionary.Add(newLocMarker.name, newLoc);
             return newLocMarker;
         }

@@ -17,7 +17,6 @@
 
  */
 
-using System;
 using UnityEngine;
 /// <summary>
 /// Draws the osculating orbit line with OpenGL and/or Unity LineRenderers
@@ -30,6 +29,7 @@ public class OsculatingOrbitLinePlotter : MonoBehaviour
     public TruePathLinePlotter truePathOrbitLinePlotter;
     public Color lineColor;
     private Vector3[] lineVertices;
+    private int vertexCount;
     private int indexOfCurrentTimestepPoint;
     private readonly float minValue = 0.2f;
     private readonly float maxValue = 0.9f;
@@ -39,9 +39,16 @@ public class OsculatingOrbitLinePlotter : MonoBehaviour
 
     void OnEnable()
     {
-        CreateLineMaterial();
-        oscOrbitFutureLineRenderer.enabled = plotWithLineRenderer;
-        oscOrbitPastLineRenderer.enabled = plotWithLineRenderer;
+        ConfigureRenderers();
+    }
+
+    private void ConfigureRenderers()
+    {
+        bool minimumWidth = plotWithOpenGL && plotWithLineRenderer;
+        oscOrbitFutureLineRenderer.enabled = isActiveAndEnabled && plotWithLineRenderer;
+        oscOrbitPastLineRenderer.enabled = isActiveAndEnabled && plotWithLineRenderer;
+        oscOrbitFutureLineRenderer.ConfigureOrbit(minimumWidth);
+        oscOrbitPastLineRenderer.ConfigureOrbit(minimumWidth);
     }
 
     void OnDisable()
@@ -50,54 +57,51 @@ public class OsculatingOrbitLinePlotter : MonoBehaviour
         oscOrbitPastLineRenderer.enabled = false;
     }
 
+    private Color FadedColor(float opacity) =>
+        new Color(lineColor.r, lineColor.g, lineColor.b, lineColor.a * opacity);
+
     //Plot an array of points as a continuous line
     public void PlotLine(Vector3[] pointsToPlot, int currentTimestepIndex)
     {
+        PlotLine(pointsToPlot, currentTimestepIndex, pointsToPlot.Length);
+    }
+
+    // The adaptive sampler can retain a buffer larger than the current arc.
+    internal void PlotLine(Vector3[] pointsToPlot, int currentTimestepIndex, int count)
+    {
+        vertexCount = count;
         indexOfCurrentTimestepPoint = currentTimestepIndex;
-        Color startColor = lineColor;
-        startColor.a = maxValue;
-        Color endColor = lineColor;
-        endColor.a = minValue;
-        Color midColor = lineColor;
-        midColor.a = midValue;
+        Color startColor = FadedColor(maxValue);
+        Color endColor = FadedColor(minValue);
+        Color midColor = FadedColor(midValue);
 
-
-        int futureLength = pointsToPlot.Length - indexOfCurrentTimestepPoint;
+        int futureLength = vertexCount - indexOfCurrentTimestepPoint;
         int pastLength = indexOfCurrentTimestepPoint + 1;
         if (indexOfCurrentTimestepPoint == 0)
         {
             pastLength = 0;
             midColor = endColor;
         }
-        else if (indexOfCurrentTimestepPoint == pointsToPlot.Length - 1)
+        else if (indexOfCurrentTimestepPoint == vertexCount - 1)
         {
             futureLength = 0;
             midColor = startColor;
         }
 
-        Vector3[] futureSegment = new Vector3[futureLength];
-        Vector3[] pastSegment = new Vector3[indexOfCurrentTimestepPoint + 1];
-
-        Array.Copy(pointsToPlot, indexOfCurrentTimestepPoint, futureSegment, 0, futureLength);
-        Array.Copy(pointsToPlot, 0, pastSegment, 0, pastLength);
-
-        SetPointsAndColor(futureSegment, oscOrbitFutureLineRenderer, startColor, midColor);
-        SetPointsAndColor(pastSegment, oscOrbitPastLineRenderer, midColor, endColor);
-
+        SetPointsAndColor(oscOrbitFutureLineRenderer, pointsToPlot, indexOfCurrentTimestepPoint, futureLength,
+            startColor, midColor);
+        SetPointsAndColor(oscOrbitPastLineRenderer, pointsToPlot, 0, pastLength, midColor, endColor);
         lineVertices = pointsToPlot;
-
     }
 
-    private void SetPointsAndColor(Vector3[] pointsToDraw, LineRenderer lineRendererToUse, Color colorToUseStart,
-        Color colorToUseEnd) //, bool connectEndsInLoop)
+    private void SetPointsAndColor(LineRenderer lineRendererToUse, Vector3[] points, int start, int count,
+        Color colorToUseStart, Color colorToUseEnd)
     {
         if (plotWithLineRenderer)
         {
-            lineRendererToUse.enabled = true;
             lineRendererToUse.startColor = colorToUseStart;
             lineRendererToUse.endColor = colorToUseEnd;
-            lineRendererToUse.positionCount = pointsToDraw.Length;
-            lineRendererToUse.SetPositions(pointsToDraw);
+            lineRendererToUse.SetPositionRange(points, start, count);
         }
         else
         {
@@ -111,9 +115,10 @@ public class OsculatingOrbitLinePlotter : MonoBehaviour
         oscOrbitFutureLineRenderer.endWidth = newValue;
         oscOrbitPastLineRenderer.startWidth = newValue;
         oscOrbitPastLineRenderer.endWidth = newValue;
+        ConfigureRenderers();
         if (isSpacecraftLine)
         {
-            truePathOrbitLinePlotter.GetComponent<TruePathLinePlotter>().UpdateLineThickness(newValue);
+            truePathOrbitLinePlotter.UpdateLineThickness(newValue);
         }
     }
 
@@ -121,6 +126,7 @@ public class OsculatingOrbitLinePlotter : MonoBehaviour
     {
         plotWithOpenGL = useOpenGL;
         plotWithLineRenderer = useLineRenderer;
+        ConfigureRenderers();
 
         if (isSpacecraftLine)
         {
@@ -130,59 +136,41 @@ public class OsculatingOrbitLinePlotter : MonoBehaviour
 
     public void OnRenderObject()
     {
-        if (plotWithOpenGL)
+        if (plotWithOpenGL && !plotWithLineRenderer)
         {
             if (Camera.current.CompareTag("MainCamera"))
             {
+                CreateLineMaterial();
                 lineMaterial.SetPass(0);
 
                 GL.PushMatrix();
                 GL.MultMatrix(transform.localToWorldMatrix);
 
-                int vertexCount = lineVertices.Length;
-                float startValue = midValue;
-                float endValue = minValue;
-                if (indexOfCurrentTimestepPoint == vertexCount - 1)
-                {
-                    startValue = maxValue;
-                }
-
-                //First draw the mostly transparent past trajectory of the parabolic/hyperbolic orbit
-                //Plot orbit line
+                // Match the two independent gradients used by the LineRenderers.
+                int split = indexOfCurrentTimestepPoint;
+                int last = vertexCount - 1;
                 GL.Begin(GL.LINES);
-                GL.Color(new Color(lineColor.r, lineColor.g, lineColor.b, startValue));
-                for (int i = 0; i < indexOfCurrentTimestepPoint; i++)
-                {
-                    GL.Vertex3(lineVertices[i].x, lineVertices[i].y, lineVertices[i].z);
-                    GL.Vertex3(lineVertices[i + 1].x, lineVertices[i + 1].y, lineVertices[i + 1].z);
-                    GL.Color(new Color(lineColor.r, lineColor.g, lineColor.b,
-                        startValue - (1 - endValue) * ((float) i / vertexCount)));
-                }
-
-                GL.End();
-                startValue = maxValue;
-                endValue = midValue;
-                if (indexOfCurrentTimestepPoint == 0)
-                {
-                    endValue = minValue;
-                }
-
-                //Now draw the future trajectory with the shading (most opaque closest to body)
-                GL.Begin(GL.LINES);
-                GL.Color(new Color(lineColor.r, lineColor.g, lineColor.b, maxValue));
-                for (int i = indexOfCurrentTimestepPoint; i < vertexCount - 1; i++)
-                {
-                    GL.Vertex3(lineVertices[i].x, lineVertices[i].y, lineVertices[i].z);
-                    GL.Vertex3(lineVertices[i + 1].x, lineVertices[i + 1].y, lineVertices[i + 1].z);
-                    GL.Color(new Color(lineColor.r, lineColor.g, lineColor.b, startValue - (1 - endValue) *
-                        ((float) (i -indexOfCurrentTimestepPoint)/vertexCount)));
-                }
+                DrawArc(0, split, split == last ? maxValue : midValue, minValue);
+                DrawArc(split, last, maxValue, split == 0 ? minValue : midValue);
                 GL.End();
                 GL.PopMatrix();
             }
         }
     }
     
+
+    private void DrawArc(int first, int last, float startAlpha, float endAlpha)
+    {
+        if (last <= first) return;
+        float step = 1f / (last - first);
+        GL.Color(FadedColor(startAlpha));
+        for (int i = first; i < last; i++)
+        {
+            GL.Vertex(lineVertices[i]);
+            GL.Color(FadedColor(Mathf.Lerp(startAlpha, endAlpha, (i + 1 - first) * step)));
+            GL.Vertex(lineVertices[i + 1]);
+        }
+    }
 
     static void CreateLineMaterial()
     {

@@ -120,20 +120,11 @@ public class SunBuilder : MonoBehaviour {
 				double distanceToProjectionWallMeters =
 					MainCameraUtilities.DistanceToProjectionWallUnityUnits /
 					CelestialBodyStateUtilities.SpacecraftLocalViewScale;
-				double projectionWallStackingConstantMeters = MainCameraUtilities.ProjectionWallStackingConstantUnityUnits /
-				                                              CelestialBodyStateUtilities.SpacecraftLocalViewScale;
 
-				if (trueDistanceFromCamMeters > distanceToProjectionWallMeters){
-					if (trueDistanceFromCamMeters >
-					    MainCameraUtilities.TrueCameraDistanceToTargetMeters)
-					{
-						ratioProjectionToTrueDistanceFromCam =
-							(distanceToProjectionWallMeters + projectionWallStackingConstantMeters * Math.Log10(trueDistanceFromCamMeters-distanceToProjectionWallMeters)) / trueDistanceFromCamMeters;
-					}
-					else
-					{
-						ratioProjectionToTrueDistanceFromCam = distanceToProjectionWallMeters/ trueDistanceFromCamMeters;
-					}
+				if (trueDistanceFromCamMeters > distanceToProjectionWallMeters)
+				{
+					ratioProjectionToTrueDistanceFromCam = MainCameraUtilities.ProjectedDistanceMeters(
+						trueDistanceFromCamMeters, distanceToProjectionWallMeters) / trueDistanceFromCamMeters;
 					myPosition = OrbitVectorMath.ScaleVector(truePositionFromCameraMeters,
 						ratioProjectionToTrueDistanceFromCam); //meters
 					myPosition = OrbitVectorMath.ScaleVector(myPosition,

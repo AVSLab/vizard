@@ -246,7 +246,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 13403363}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d199490a83bb2b844b9695cbf13b01ef, type: 3}
+  m_Script: {fileID: 11500000, guid: 2da0c512f12947e489f739169773d7ca, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   m_Navigation:
@@ -278,8 +278,9 @@ MonoBehaviour:
     m_DisabledTrigger: Disabled
   m_Interactable: 1
   m_TargetGraphic: {fileID: 13403366}
-  m_TextComponent: {fileID: 0}
-  m_Placeholder: {fileID: 0}
+  m_TextViewport: {fileID: 13403364}
+  m_TextComponent: {fileID: 621205722}
+  m_Placeholder: {fileID: 1983157303}
   m_ContentType: 2
   m_InputType: 0
   m_AsteriskChar: 42
@@ -291,7 +292,7 @@ MonoBehaviour:
   m_OnSubmit:
     m_PersistentCalls:
       m_Calls: []
-  m_OnDidEndEdit:
+  m_OnEndEdit:
     m_PersistentCalls:
       m_Calls: []
   m_OnValueChanged:
@@ -5210,7 +5211,7 @@ MonoBehaviour:
   denominator: {fileID: 1574487001}
   ApplyButton: {fileID: 1868094807}
   CancelButton: {fileID: 104028760}
-  errorText: {fileID: 0}
+  errorText: {fileID: 996152354}
 --- !u!114 &290079929
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -28648,7 +28649,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1574486999}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d199490a83bb2b844b9695cbf13b01ef, type: 3}
+  m_Script: {fileID: 11500000, guid: 2da0c512f12947e489f739169773d7ca, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   m_Navigation:
@@ -28680,8 +28681,9 @@ MonoBehaviour:
     m_DisabledTrigger: Disabled
   m_Interactable: 1
   m_TargetGraphic: {fileID: 1574487002}
-  m_TextComponent: {fileID: 0}
-  m_Placeholder: {fileID: 0}
+  m_TextViewport: {fileID: 1574487000}
+  m_TextComponent: {fileID: 1718004632}
+  m_Placeholder: {fileID: 709004324}
   m_ContentType: 2
   m_InputType: 0
   m_AsteriskChar: 42
@@ -28693,7 +28695,7 @@ MonoBehaviour:
   m_OnSubmit:
     m_PersistentCalls:
       m_Calls: []
-  m_OnDidEndEdit:
+  m_OnEndEdit:
     m_PersistentCalls:
       m_Calls: []
   m_OnValueChanged:

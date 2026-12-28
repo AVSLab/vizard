@@ -17,6 +17,7 @@
 
  */
 
+using System;
 using System.Threading;
 using NetMQ;
 using NetMQ.Sockets;
@@ -27,8 +28,10 @@ using UnityEngine;
 /// </summary>
 public class ResSocket
 {
+    // NetMQ wakes on traffic. The timeout only bounds how long an idle worker waits to notice Stop().
+    private static readonly TimeSpan SocketWait = TimeSpan.FromMilliseconds(25);
     private readonly Thread listenerWorker; //Thread to receive and send messages
-    private bool listenerCancelled; //Flag to shutdown listenerWorker thread and cleanup
+    private volatile bool listenerCancelled; //Flag to shutdown listenerWorker thread and cleanup
     private ResponseSocket server; //NetMQ ResponseSocket
 
     private string address; //Basilisk Two-Way Communication Socket Address
@@ -62,10 +65,14 @@ public class ResSocket
         {
             AsyncIO.ForceDotNet.Force();
             Debug.Log($"Trying to connect to {address}");
-            server = new ResponseSocket("@" + address);
+            // Keep ownership if Bind fails so NetMQ cleanup can finish on retry or quit.
+            server = new ResponseSocket();
+            server.Bind(address);
         }
         catch
         {
+            server?.Dispose();
+            server = null;
             Debug.Log("Creation of ResponseSocket failed. Returning to Basilisk Startup Screen.");
             return false;
         }
@@ -92,16 +99,22 @@ public class ResSocket
     /// </summary>
     private void ListenerWork()
     {
-        AsyncIO.ForceDotNet.Force();
-        Debug.Log("Response socket connecting to " + address + ".");
+        using (server)
+        {
+            AsyncIO.ForceDotNet.Force();
+            Debug.Log("Response socket connecting to " + address + ".");
+            server.Connect(address);
+            ProcessRequests(server, server);
+        }
+    }
 
-        server.Connect(address);
-
+    internal void ProcessRequests(IReceivingSocket requests, IOutgoingSocket replies)
+    {
         while (!listenerCancelled)
         {
-            NetMQMessage message = new NetMQMessage();
-
-            if (!server.TryReceiveMultipartMessage(ref message))
+            // NetMQ allocates the message only on receipt. The callback may retain it.
+            NetMQMessage message = null;
+            if (!requests.TryReceiveMultipartMessage(SocketWait, ref message) || listenerCancelled)
             {
                 continue;
             }
@@ -109,16 +122,11 @@ public class ResSocket
             var response = messageDelegate(message);
             while (!listenerCancelled)
             {
-                if (server.TrySendMultipartMessage(response))
+                if (replies.TrySendMultipartMessage(SocketWait, response))
                 {
                     break;
                 }
             }
-        }
-
-        if (listenerCancelled)
-        {
-            server.Dispose();
         }
     }
 }

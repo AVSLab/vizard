@@ -388,9 +388,11 @@ public static class VizardGUISettings
         }
     }
 
-    public static Color CreateColorFromIntArray(int[] values)
+    public static Color CreateColorFromIntArray(int[] values) => CreateColorFromIntArray((IList<int>)values);
+
+    internal static Color CreateColorFromIntArray(IList<int> values)
     {
-        if (values.Length < 3)
+        if (values.Count < 3)
         {
             return Color.white;
         }
@@ -400,7 +402,7 @@ public static class VizardGUISettings
             float g = (Mathf.Clamp(values[1] / 255f, 0f, 1f));
             float b = (Mathf.Clamp(values[2] / 255f, 0f, 1f));
             float a = 1f;
-            if (values.Length == 4)
+            if (values.Count == 4)
             {
                 a = (Mathf.Clamp(values[3] / 255f, 0f, 1f));
             }

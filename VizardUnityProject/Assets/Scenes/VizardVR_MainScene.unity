@@ -5837,7 +5837,7 @@ MonoBehaviour:
   denominator: {fileID: 5499259625289976156}
   ApplyButton: {fileID: 4939796867809814716}
   CancelButton: {fileID: 5284767690143768108}
-  errorText: {fileID: 0}
+  errorText: {fileID: 2407346383638837670}
 --- !u!222 &271029217498912901
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -120074,7 +120074,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 7991980670250377547}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d199490a83bb2b844b9695cbf13b01ef, type: 3}
+  m_Script: {fileID: 11500000, guid: 2da0c512f12947e489f739169773d7ca, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   m_Navigation:
@@ -120106,8 +120106,9 @@ MonoBehaviour:
     m_DisabledTrigger: Disabled
   m_Interactable: 1
   m_TargetGraphic: {fileID: 2234555959254132535}
-  m_TextComponent: {fileID: 0}
-  m_Placeholder: {fileID: 0}
+  m_TextViewport: {fileID: 1553942365524266549}
+  m_TextComponent: {fileID: 6274189028355373622}
+  m_Placeholder: {fileID: 2119321818646041427}
   m_ContentType: 2
   m_InputType: 0
   m_AsteriskChar: 42
@@ -120119,7 +120120,7 @@ MonoBehaviour:
   m_OnSubmit:
     m_PersistentCalls:
       m_Calls: []
-  m_OnDidEndEdit:
+  m_OnEndEdit:
     m_PersistentCalls:
       m_Calls: []
   m_OnValueChanged:
@@ -189362,7 +189363,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 4652860152165025350}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d199490a83bb2b844b9695cbf13b01ef, type: 3}
+  m_Script: {fileID: 11500000, guid: 2da0c512f12947e489f739169773d7ca, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   m_Navigation:
@@ -189394,8 +189395,9 @@ MonoBehaviour:
     m_DisabledTrigger: Disabled
   m_Interactable: 1
   m_TargetGraphic: {fileID: 4849715168681122902}
-  m_TextComponent: {fileID: 0}
-  m_Placeholder: {fileID: 0}
+  m_TextViewport: {fileID: 6745962155134930467}
+  m_TextComponent: {fileID: 6194537119958130688}
+  m_Placeholder: {fileID: 1738799060596421470}
   m_ContentType: 2
   m_InputType: 0
   m_AsteriskChar: 42
@@ -189407,7 +189409,7 @@ MonoBehaviour:
   m_OnSubmit:
     m_PersistentCalls:
       m_Calls: []
-  m_OnDidEndEdit:
+  m_OnEndEdit:
     m_PersistentCalls:
       m_Calls: []
   m_OnValueChanged:

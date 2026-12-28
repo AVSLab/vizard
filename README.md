@@ -106,6 +106,10 @@ For macOS release candidates, see the [automated acceptance tests](Tests/Accepta
 They run the standalone player against the external PreReleaseTestSuite recordings and
 can also check live Basilisk OpNav and scene behavior in an isolated diagnostic build.
 
+For Windows and Linux, run the manual [release candidate checks](Tests/ReleaseSmoke/README.md)
+in GitHub Actions. They verify the two staged ZIPs and exercise file playback,
+DirectComm, color and depth capture on the target operating systems.
+
 Building a Vizard Application with the Unity Editor
 ---------------------------------
 1. In the Unity Editor, open the Build panel (File>Build Profiles)

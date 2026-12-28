@@ -98,19 +98,22 @@ def verified_archive(name, source, work, output, subdir=""):
     return source
 
 
-def unpack(target, source, work, output):
-    name, relative, library, build_target = TARGETS[target]
-    source = verified_archive(name, source, work, output)
-    manifest = json.loads((HERE / "candidate.json").read_text())
-    root = work / "Vizard Release Candidate"
-    extract(source, root, relative, target == "Linux")
-    exe = root / relative
+def linux_file_browser(exe):
+    """Unity 6.3 puts the Linux plug-in in AnyCPU. Earlier builds used Plugins directly."""
+    plugins = exe.parent / "Vizard_Data/Plugins"
+    current = plugins / "AnyCPU/libFileBrowser.so"
+    return current if current.is_file() else plugins / "libFileBrowser.so"
+
+
+def check_player(exe, target, version):
+    """Check the extracted player against the requested platform and version."""
+    _, _, library, build_target = TARGETS[target]
     data = exe.parent / "Vizard_Data"
     required = [exe, exe.parent / library, data / "Managed/Assembly-CSharp.dll",
                 data / "Managed/Assembly-CSharp-firstpass.dll", data / "StreamingAssets/aa/catalog.json"]
     if target == "Linux":
         require(os.access(exe, os.X_OK), "Player cannot execute after unzip")
-        required.extend([data / "Plugins/libFileBrowser.so",
+        required.extend([linux_file_browser(exe),
                          data / "MonoBleedingEdge/x86_64/libmonobdwgc-2.0.so"])
     else:
         required.append(exe.parent / "MonoBleedingEdge/EmbedRuntime/mono-2.0-bdwgc.dll")
@@ -119,9 +122,19 @@ def unpack(target, source, work, output):
     settings = json.loads((data / "StreamingAssets/aa/settings.json").read_bytes())
     require(settings["m_buildTarget"] == build_target, "Wrong Addressables platform")
     # Unity serializes its version string with a little-endian length prefix.
-    version = manifest["version"].encode()
-    require(len(version).to_bytes(4, "little") + version in (data / "globalgamemanagers").read_bytes(),
+    encoded = version.encode()
+    require(len(encoded).to_bytes(4, "little") + encoded in (data / "globalgamemanagers").read_bytes(),
             "Wrong player version")
+
+
+def unpack(target, source, work, output):
+    name, relative, _, _ = TARGETS[target]
+    source = verified_archive(name, source, work, output)
+    manifest = json.loads((HERE / "candidate.json").read_text())
+    root = work / "Vizard Release Candidate"
+    extract(source, root, relative, target == "Linux")
+    exe = root / relative
+    check_player(exe, target, manifest["version"])
     print(f"Verified {target} {manifest['version']}", flush=True)
     return exe
 
@@ -172,11 +185,11 @@ def installed_hd(models, hd):
 
 
 def linux_libraries(exe, output):
-    for path in (exe, exe.parent / "UnityPlayer.so", exe.parent / "Vizard_Data/Plugins/libFileBrowser.so"):
+    for path in (exe, exe.parent / "UnityPlayer.so", linux_file_browser(exe)):
         result = subprocess.run(["ldd", path], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 timeout=20)
         with (output / "libraries.txt").open("a") as handle:
-            print(path.name, result.stdout, file=handle)
+            print(path.relative_to(exe.parent), result.stdout, file=handle)
         require(result.returncode == 0 and "not found" not in result.stdout,
                 f"Unresolved Linux dependencies for {path.name}")
 

@@ -37,8 +37,10 @@ each platform. They need no Unity Editor, Basilisk build or private test data.
    requested for 14 days, including available diagnostics on failure.
    A graphics initialization failure or timeout leaves rendering unverified.
 5. After these checks and the [macOS suite](../Acceptance/README.md) pass, publish
-   the same ZIP bytes under the ordinary release names and verify the public
-   downloads against the local hashes. Keep the earlier release for rollback.
+   the same ZIPs without recompressing them. For a public beta, replace
+   `-rc.zip` with `-beta.zip` and leave the official downloads in place.
+   For an official release, replace `-rc.zip` with `.zip`. Verify the public
+   downloads against the local hashes and keep the earlier release for rollback.
 
 ## Coverage
 
@@ -77,8 +79,10 @@ each platform. They need no Unity Editor, Basilisk build or private test data.
   `-batchmode` with graphics enabled and time out after 15 minutes.
 
 These checks do not cover user-initiated shutdown, interactive file dialogs,
-other custom assets, hardware drivers, performance or VR. Linux 2.4.1 uses
-Vizard's built-in playback chooser even though the native library is packaged.
+other custom assets, hardware drivers, performance or VR. Linux uses Vizard's
+built-in playback chooser. The archive and dependency checks still verify
+`libFileBrowser.so` in `Vizard_Data/Plugins/AnyCPU` (Unity 6.3) or
+`Vizard_Data/Plugins` (Vizard 2.4.1).
 
 ## Local verification
 

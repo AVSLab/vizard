@@ -77,6 +77,52 @@ class PackageTests(TemporaryCase):
         with self.assertRaisesRegex(RuntimeError, "execute bit"):
             rc.extract(archive, self.folder / "out", player, True)
 
+    def test_linux_file_browser_layouts(self):
+        """Check the packaged plug-in and run ldd on that same file in both layouts."""
+        for version, plugin in (("2.4.1", "Plugins/libFileBrowser.so"),
+                                ("2.5.0-b8", "Plugins/AnyCPU/libFileBrowser.so")):
+            with self.subTest(version=version):
+                exe = self.linux_player(version)
+                library = exe.parent / "Vizard_Data" / plugin
+                library.parent.mkdir(parents=True)
+                library.write_bytes(b"plugin")
+                rc.check_player(exe, "Linux", version)
+                with patch.object(rc.subprocess, "run", return_value=Mock(returncode=0, stdout="ok")) as run:
+                    rc.linux_libraries(exe, self.folder)
+                self.assertEqual([call.args[0] for call in run.call_args_list],
+                                 [["ldd", exe], ["ldd", exe.parent / "UnityPlayer.so"], ["ldd", library]])
+                self.assertIn(str(library.relative_to(exe.parent)), (self.folder / "libraries.txt").read_text())
+
+    def test_linux_rejects_missing_misplaced_and_empty_file_browser(self):
+        version = "2.5.0-b8"
+        exe = self.linux_player(version)
+        plugins = exe.parent / "Vizard_Data/Plugins"
+        with self.assertRaisesRegex(RuntimeError, "Missing libFileBrowser"):
+            rc.check_player(exe, "Linux", version)
+        for path, content in (("Other", b"plugin"), ("AnyCPU", b""), ("", b"")):
+            with self.subTest(path=path):
+                library = plugins / path / "libFileBrowser.so"
+                library.parent.mkdir(parents=True, exist_ok=True)
+                library.write_bytes(content)
+                with self.assertRaisesRegex(RuntimeError, "Missing libFileBrowser"):
+                    rc.check_player(exe, "Linux", version)
+                library.unlink()
+
+    def linux_player(self, version):
+        """Stage an extracted player so the tests also run without unzip on Windows."""
+        root = self.folder / version / "Vizard_Linux"
+        data = root / "Vizard_Data"
+        exe = root / "Vizard.x86_64"
+        for file in (exe, root / "UnityPlayer.so", data / "Managed/Assembly-CSharp.dll",
+                     data / "Managed/Assembly-CSharp-firstpass.dll", data / "StreamingAssets/aa/catalog.json",
+                     data / "MonoBleedingEdge/x86_64/libmonobdwgc-2.0.so"):
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(b"x")
+        exe.chmod(0o755)
+        (data / "StreamingAssets/aa/settings.json").write_text(json.dumps({"m_buildTarget": "StandaloneLinux64"}))
+        (data / "globalgamemanagers").write_bytes(len(version).to_bytes(4, "little") + version.encode())
+        return exe
+
     def test_missing_library_fails_even_if_ldd_exits_zero(self):
         result = Mock(returncode=0, stdout="libgtk-3.so.0 => not found")
         with patch.object(rc.subprocess, "run", return_value=result), self.assertRaisesRegex(
@@ -86,9 +132,11 @@ class PackageTests(TemporaryCase):
     def test_windows_player_version_and_platform(self):
         archive = self.folder / "candidate.zip"
         name = rc.TARGETS["Windows"][0]
-        for platform, version, error in (("StandaloneLinux64", b"2.4.1", "platform"),
-                                         ("StandaloneWindows64", b"12.4.1", "version"),
-                                         ("StandaloneWindows64", b"2.4.1", None)):
+        candidate = "2.5.0-b8"
+        for platform, version, error in (("StandaloneLinux64", candidate.encode(), "platform"),
+                                         ("StandaloneWindows64", b"12.5.0-b8", "version"),
+                                         ("StandaloneWindows64", b"2.5.0-b7", "version"),
+                                         ("StandaloneWindows64", candidate.encode(), None)):
             with self.subTest(platform=platform, version=version):
                 with zipfile.ZipFile(archive, "w") as z:
                     for f in ("Vizard.exe", "UnityPlayer.dll", "MonoBleedingEdge/EmbedRuntime/mono-2.0-bdwgc.dll",
@@ -98,7 +146,7 @@ class PackageTests(TemporaryCase):
                     z.writestr("Vizard/Vizard_Data/StreamingAssets/aa/settings.json",
                                json.dumps({"m_buildTarget": platform}))
                     z.writestr("Vizard/Vizard_Data/globalgamemanagers", len(version).to_bytes(4, "little") + version + b"\0")
-                manifest = {"version": "2.4.1", "sha256": {name: hashlib.sha256(archive.read_bytes()).hexdigest()}}
+                manifest = {"version": candidate, "sha256": {name: hashlib.sha256(archive.read_bytes()).hexdigest()}}
                 (self.folder / "candidate.json").write_text(json.dumps(manifest))
                 expected = self.assertRaisesRegex(RuntimeError, error) if error else nullcontext()
                 with patch.object(rc, "HERE", self.folder), expected:

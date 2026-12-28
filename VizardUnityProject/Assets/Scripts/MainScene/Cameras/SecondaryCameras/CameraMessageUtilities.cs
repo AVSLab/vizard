@@ -216,13 +216,17 @@ internal sealed class CameraAtmosphereWait
     {
         if (ready || !VizardGUISettings.UseAtmosphereShaderIfAvailable) return true;
         start ??= now;
-        bool timedOut = now - start.Value >= TimeoutSeconds;
+        ready = SelectedAtmospheresReady(now - start.Value >= TimeoutSeconds);
+        return ready;
+    }
+
+    internal static bool SelectedAtmospheresReady(bool timedOut)
+    {
         foreach (var body in CelestialBodyStateUtilities.CelestialBodiesList)
         {
             if (body && body.TryGetComponent<PlanetController>(out var planet) &&
                 planet.WaitForCameraAtmosphere(timedOut)) return false;
         }
-        ready = true;
         return true;
     }
 }

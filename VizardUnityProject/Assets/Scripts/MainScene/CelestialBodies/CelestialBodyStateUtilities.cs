@@ -153,6 +153,8 @@ public static class CelestialBodyStateUtilities{
     private static readonly string[] planetsUsingAtmosphereShader = { "earth", "venus", "mars" };
     private static readonly HashSet<string> pendingAtmospheres = new HashSet<string>();
 
+    internal static bool AnyAtmosphereLoadPending => pendingAtmospheres.Count != 0 || GoodEnoughAddressables.CatalogsLoading;
+
     internal static bool AtmosphereLoadPending(string bodyKey)
     {
         return pendingAtmospheres.Contains(bodyKey) ||

@@ -17,14 +17,16 @@ from report import Review
 USER_DATA = Path.home() / "Library/Application Support/Vizard/Vizard"
 SETTINGS = "VizardPersistentSettings.bin"
 WINDOWS_MODEL_CASES = {"BackwardSlashTest", "backwardSlashTest2", "backwardSlashTest3"}
+PAIRED_CAMERAS = "renderRateOnTwoCams1000_and_5000ns"
+FIRST_PAIR = {(1, 100_000_000), (2, 100_000_000)}  # (camera ID, timestamp [ns])
 SCHEDULES = {
-    "renderRateOnTwoCams1000_and_5000ns": {1: 1000, 2: 5000},
+    PAIRED_CAMERAS: {1: 1000, 2: 5000},
     "twoInstCams_DepthRenderRateOn2nd10ns": {2: 10},
 }
 FATAL = re.compile(r"\b\w*Exception:|Native Crash Reporting|Missing Script|Shader error|"
                    r"DllNotFound|EntryPointNotFound|unsupported shader|^\[Error\]", re.I)
 WARNING = re.compile(r"Skipping (?:reaction wheel|light|thruster|coarse sun sensor|transceiver)|"
-                     r"Parsing failed|Unable to load|Could not load|Failed to |failed\.|"
+                     r"Parsing failed|Unable to load|Could not load|Timed out loading the HD atmosphere|Failed to |failed\.|"
                      r"not found|does not exist|cannot find|invalid path", re.I)
 
 
@@ -102,14 +104,24 @@ def check_windows_model(text):
         raise RuntimeError(f"Missing model registration or completed import for {key}")
 
 
+def scheduled_writes(text):
+    return [(int(cam), int(t)) for cam, t in re.findall(
+        r"Took screenshot to: .*?InstrumentCamera(\d+)_1024x1024_(\d+)\.png", text)]
+
+
 def check_schedule(name, text):
     rates = SCHEDULES[name]
-    shots = [(int(cam), int(t)) for cam, t in re.findall(
-        r"Took screenshot to: .*?InstrumentCamera(\d+)_1024x1024_(\d+)\.png", text)]
+    shots = scheduled_writes(text)
     if {camera for camera, _ in shots} != set(rates):
         raise ValueError(f"Missing or unexpected cameras. Expected {list(rates)}, got {shots[:5]}")
     if len(set(shots)) != len(shots) or any(t % rates[cam] for cam, t in shots):
         raise ValueError("Duplicate or off-schedule camera write")
+    if name == PAIRED_CAMERAS:
+        if not FIRST_PAIR.issubset(shots):
+            raise ValueError("Expected both color and depth at the first 100 ms sample")
+        before_color = text.partition("InstrumentCamera1_1024x1024_100000000.png")[0]
+        if "Mesh_earthMaterial_HD(Clone)" not in before_color.splitlines():
+            raise ValueError("First color exposure preceded Earth's HD material")
     return len(shots)
 
 
@@ -131,7 +143,10 @@ def startup(app, folder, recording=None, mode="assets"):
                 elif elapsed > 90:
                     raise TimeoutError("No startup acknowledgement")
             elif elapsed - ready >= 3:
-                break
+                # Depth may finish immediately while color waits up to 15 seconds for HD.
+                if (not recording or recording.stem != PAIRED_CAMERAS or elapsed - ready >= 18
+                        or FIRST_PAIR.issubset(scheduled_writes(read_log(log)))):
+                    break
             time.sleep(0.2)
         else:
             raise RuntimeError(f"Player exited early with status {child.returncode}")

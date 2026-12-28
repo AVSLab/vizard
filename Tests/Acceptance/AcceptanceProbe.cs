@@ -495,6 +495,17 @@ public sealed partial class AcceptanceProbe : MonoBehaviour
             case "cameraSchedule":
                 Check(Messages.TimestepsTotal == 10 && Messages.CurrentIndex == 0 && Messages.PlaybackPaused,
                       "schedule starts on first sample");
+                // An explicit seek cancels a pending exposure. Wait for the first
+                // color image in this player's isolated home before driving the slider.
+                string firstImage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                    "VizardData", "Screenshots", "InstrumentCamera1_1024x1024_100000000.png");
+                float firstImageDeadline = Time.realtimeSinceStartup + 18f; // [s]
+                while (!File.Exists(firstImage))
+                {
+                    if (Time.realtimeSinceStartup >= firstImageDeadline)
+                        throw new TimeoutException("Missing scheduled color image at 100 ms");
+                    yield return new WaitForSecondsRealtime(.05f);
+                }
                 foreach (int n in new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 5 })
                 {
                     if (n != 1)

@@ -131,14 +131,22 @@ local paths and scenario data.
 - **Recording and playback.** Decode every length-delimited message and check
   for a timestamp. Launch the supplied app in batch mode for each recording.
   Check Metal and file acknowledgement, observe the next three seconds and
-  report selected diagnostics. Check the camera IDs, unique timestamps and
-  schedule divisibility in the two render-rate recordings. Their sampled times
-  are multiples of both periods, so they cannot demonstrate the rate ratio.
+  report selected diagnostics. For the paired color and depth recording, allow
+  up to 15 additional seconds for HD loading. Require both images at the first
+  100 ms sample and check that Earth's HD material loaded before the color
+  image. Check camera IDs, unique timestamps and schedule divisibility in the
+  two render-rate recordings. Their sampled times are multiples of both
+  periods, so they cannot demonstrate the rate ratio.
   Startup success alone says nothing about later playback.
 - **Camera cadence.** The diagnostic player selects ten samples of a temporary
-  copy at 100 ms intervals and returns to sample 5. The first camera must write
-  on every visit and the second only at 5, 10 and the return to 5. The checker
+  copy at 100 ms intervals and returns to sample 5. It waits for the first color
+  image before seeking to avoid canceling an exposure during HD loading.
+  The first camera must write on every visit and the second only at 5, 10 and
+  the return to 5. The checker
   counts individual write events during each pause, including overwritten files.
+  With `--scenes`, the diagnostic build overlaps the scans and ordinary
+  startup checks. Scheduled and live camera checks run after the build finishes
+  so the shader compiler does not compete with HD material loading.
 - **Scheduled Earth capture.** In a temporary copy of `postProcessingTest1.bin`,
   set the recording interval to 85.4 s. Compare the app's first scheduled image
   against the original reference. The scene states and timestamps are preserved.

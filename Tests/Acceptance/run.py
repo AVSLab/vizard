@@ -77,15 +77,13 @@ def main():
         negative.run(args, report, message_type)
     elif args.scenes:
         metadata["editor"] = str(args.unity)
-        # Only the disposable build overlaps the installed-player tests. Run players
-        # serially so that captures and the shared OpNav port do not compete.
+        # Overlap diagnostic compilation with scans and ordinary startup checks.
         with tempfile.TemporaryDirectory(prefix="vizard-diagnostic-", dir="/private/tmp") as work:
             with ThreadPoolExecutor(max_workers=1) as executor:
                 future = executor.submit(
                     build.build, Path(work), args.unity, args.output / "unity.log", version
                 )
-                check_release(args, report, message_type)
-                app = report.check("Unity", "Diagnostic build", future.result)
+                app = check_release(args, report, message_type, future)
             if app:
                 scenes.run(report, app, args.suite, args.basilisk)
     else:
@@ -93,7 +91,7 @@ def main():
     return report.finish(metadata)
 
 
-def check_release(args, report, message_type):
+def check_release(args, report, message_type, diagnostic_build=None):
     paths = recordings.inventory(args.suite)
     for name in paths:
         report.check("Recording", name, recordings.scan, args.suite / name, message_type)
@@ -101,9 +99,24 @@ def check_release(args, report, message_type):
     report.check("Profile", "fresh", player.startup, args.app, args.output / "fresh", None, "fresh")
     if (player.USER_DATA / player.SETTINGS).is_file():
         report.check("Profile", "existing", player.startup, args.app, args.output / "existing", None, "existing")
-    for name in paths:
+
+    def playback(name):
         folder = args.output / "playback" / name
         report.check("Playback", name, player.startup, args.app, folder, args.suite / name)
+
+    # Compiling shaders can starve the player's asynchronous HD material loads.
+    # Finish the build before measuring any scheduled or live camera exposures.
+    scheduled = []
+    for name in paths:
+        if Path(name).stem in player.SCHEDULES:
+            scheduled.append(name)
+        else:
+            playback(name)
+    app = None
+    if diagnostic_build is not None:
+        app = report.check("Unity", "Diagnostic build", diagnostic_build.result)
+    for name in scheduled:
+        playback(name)
     report.check("Scheduled", "Earth at 85.4 s", images.scheduled_capture, args.app,
                  args.suite, args.output / "scheduled", message_type)
     if args.opnav:
@@ -119,6 +132,7 @@ def check_release(args, report, message_type):
                 report.check("Live", f"First {name} image {mode}", live.atmosphere,
                              args.app, folder / name, args.suite, message_type, name, mode)
         report.check("Live", "Basilisk OpNav", opnav.run, args.app, args.basilisk, args.output / "live")
+    return app
 
 
 if __name__ == "__main__":

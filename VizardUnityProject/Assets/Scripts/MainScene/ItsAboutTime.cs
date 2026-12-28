@@ -138,12 +138,45 @@ public class ItsAboutTime : MonoBehaviour
         }
     }
 
+    // Instrument cameras request a hold in Update. Latch it after all cameras
+    // run, so even several physics ticks cannot advance past a pending exposure.
+    private VizMessage.Types.TimeStamp requestedExposure, heldExposure;
+    // File playback can start on a due sample while the HD catalog is still cold.
+    private const double ScheduledExposureTimeout = 15; // [s]
+    private double exposureWaitStart;
+
+    private bool HoldingCurrentExposure => heldExposure != null && !DataManager.IsLiveSim &&
+        MessageList.TimestepsTotal > 0 && MessageList.DesiredNextIndex == -1 &&
+        ReferenceEquals(heldExposure, MessageList.CurrentMessage.CurrentTime);
+
+    internal bool ReadyForScheduledImage(VizMessage.Types.TimeStamp sample)
+    {
+        if (!VizardGUISettings.UseAtmosphereShaderIfAvailable ||
+            !CelestialBodyStateUtilities.AnyAtmosphereLoadPending) return true;
+
+        double now = Time.realtimeSinceStartupAsDouble;
+        if (!ReferenceEquals(heldExposure, sample)) exposureWaitStart = now;
+        if (CameraAtmosphereWait.SelectedAtmospheresReady(now - exposureWaitStart >= ScheduledExposureTimeout)) return true;
+        requestedExposure = sample;
+        return false;
+    }
+
+    private void LateUpdate()
+    {
+        // A disabled or removed camera stops renewing its request. Exclude
+        // time spent waiting from the real-time playback clock.
+        if (requestedExposure == null && runInRealTimeMode && HoldingCurrentExposure)
+            ResetSystemAndSimStartTimes();
+        heldExposure = requestedExposure;
+        requestedExposure = null;
+    }
+
     void FixedUpdate()
     {
         if ((VizardGUISettings.AssetLoadingComplete) && (DataManager.FirstMessageDisplayed))
         {
-            // Keep the selected live sample fixed until the instrument has rendered it.
-            if (AtomicImageBuffer.IsRequestPending) return;
+            // Let the camera render the selected live or recorded sample before advancing.
+            if (AtomicImageBuffer.IsRequestPending || HoldingCurrentExposure) return;
             if (DataManager.IsLiveSim && DataManager.DisplayMostRecentMessage)
             {
                 // Consume this notification before reading the tail. A later

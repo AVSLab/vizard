@@ -153,8 +153,16 @@ public class InstrumentCameraMethods : MonoBehaviour {
 	internal bool ScheduleImage(VizMessage.Types.TimeStamp sample, double interval)
 	{
 		if (ReferenceEquals(lastScheduledSample, sample)) return false;
+		bool due = sample != null && interval > 0 && sample.SimTimeElapsed % interval == 0;
+		if (due && !takeDepthImage && !DataManager.IsLiveSim && VizardGUISettings.PlaybackManager &&
+		    !VizardGUISettings.PlaybackManager.ReadyForScheduledImage(sample))
+		{
+			// Retry this visit after the selected atmosphere is ready.
+			lastScheduledSample = null;
+			return false;
+		}
 		lastScheduledSample = sample;
-		return sample != null && interval > 0 && sample.SimTimeElapsed % interval == 0;
+		return due;
 	}
 
 	public byte[] CaptureImageFromOutputTexture(bool saveToFile, bool isDepthTestImage = false)

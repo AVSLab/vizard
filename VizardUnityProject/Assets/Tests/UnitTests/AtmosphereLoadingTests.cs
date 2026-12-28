@@ -222,6 +222,209 @@ public class AtmosphereLoadingTests : PlaybackTestFixture
             Is.EqualTo(Bodies.BodySpecificAtmosphereSettings[planet.bodyDictionaryKey]));
     }
 
+    private const double ExposureInterval = 85_400_000_000; // [ns] First scheduled Earth image in postProcessingTest1.
+
+    private void WithPlaybackClock(System.Action<ItsAboutTime, InstrumentCameraMethods, VizMessage.Types.TimeStamp> check)
+    {
+        var previous = (VizardGUISettings.PlaybackManager, VizardGUISettings.StartupCount,
+            VizardGUISettings.AssetLoadingComplete, DataManager.FirstMessageDisplayed, DataManager.IsLiveSim,
+            DataManager.InNoDisplayMode, DataManager.DisplayMostRecentMessage, MessageList.PlaybackPaused);
+        var host = new GameObject("Playback clock", typeof(RectTransform));
+        try
+        {
+            DataManager.IsLiveSim = DataManager.InNoDisplayMode = MessageList.PlaybackPaused = false;
+            VizardGUISettings.AssetLoadingComplete = DataManager.FirstMessageDisplayed = true;
+            VizardGUISettings.StartupCount = 10;
+            for (int i = 0; i < 3; i++)
+                MessageList.AddLiveMessage(new VizMessage
+                {
+                    CurrentTime = new VizMessage.Types.TimeStamp
+                    {
+                        FrameNumber = 854 + i, SimTimeElapsed = ExposureInterval + i * 100_000_000 // [ns]
+                    }
+                });
+            MessageList.CurrentIndex = 0;
+
+            var clock = host.AddComponent<ItsAboutTime>();
+            VizardGUISettings.PlaybackManager = clock;
+            clock.simTimeElapsedText = clock.playbackSpeedText = host.AddComponent<TMPro.TextMeshProUGUI>();
+            clock.fpsDisplay = scene.gameObject; // Inactive. Drive the real scheduler without rendering to disk.
+            var instrument = scene.gameObject.AddComponent<InstrumentCameraMethods>();
+            check(clock, instrument, MessageList.CurrentMessage.CurrentTime);
+        }
+        finally
+        {
+            Object.DestroyImmediate(host);
+            (VizardGUISettings.PlaybackManager, VizardGUISettings.StartupCount,
+                VizardGUISettings.AssetLoadingComplete, DataManager.FirstMessageDisplayed, DataManager.IsLiveSim,
+                DataManager.InNoDisplayMode, DataManager.DisplayMostRecentMessage, MessageList.PlaybackPaused) = previous;
+        }
+    }
+
+    [TestCase("earth")]
+    [TestCase("mars")]
+    [TestCase("venus")]
+    public void ScheduledExposureWaitsForSelectedAtmosphereAndSavesOnce(string name)
+    {
+        WithPlaybackClock((clock, camera, due) =>
+        {
+            StartLoads();
+            CreatePlanet(name == "earth" ? "mars" : "earth");
+            var planet = CreatePlanet(name);
+            Select(planet);
+            Assert.IsFalse(camera.ScheduleImage(due, ExposureInterval), "Premature exposure");
+            Assert.IsFalse(camera.ScheduleImage(due, ExposureInterval));
+            Complete(name);
+            AssertAtmosphere(planet);
+            Assert.IsTrue(camera.ScheduleImage(due, ExposureInterval), "The waiting sample was consumed");
+            Assert.IsFalse(camera.ScheduleImage(due, ExposureInterval), "Duplicate exposure");
+        });
+    }
+
+    [Test]
+    public void ScheduledExposureHoldsPlaybackThroughPhysicsTicksUntilBothCamerasCanRender()
+    {
+        WithPlaybackClock((clock, camera, due) =>
+        {
+            StartLoads();
+            Select(CreatePlanet("earth"));
+            var other = scene.gameObject.AddComponent<InstrumentCameraMethods>();
+            camera.ScheduleImage(due, ExposureInterval);
+            other.ScheduleImage(due, ExposureInterval);
+            clock.SendMessage("LateUpdate", SendMessageOptions.DontRequireReceiver);
+            clock.SendMessage("FixedUpdate");
+            Complete("earth");
+            clock.SendMessage("FixedUpdate");
+            Assert.AreSame(due, MessageList.CurrentMessage.CurrentTime, "Advanced before the camera update");
+            Assert.IsFalse(MessageList.PlaybackPaused);
+            Assert.IsTrue(camera.ScheduleImage(due, ExposureInterval));
+            Assert.IsTrue(other.ScheduleImage(due, ExposureInterval));
+            clock.SendMessage("LateUpdate", SendMessageOptions.DontRequireReceiver);
+            clock.SendMessage("FixedUpdate");
+            Assert.AreEqual(1, MessageList.CurrentIndex);
+        });
+    }
+
+    [Test]
+    public void ScheduledExposureDoesNotBlockASeekOrConsumeTheNextVisit()
+    {
+        WithPlaybackClock((clock, camera, due) =>
+        {
+            StartLoads();
+            Select(CreatePlanet("mars"));
+            Assert.IsFalse(camera.ScheduleImage(due, ExposureInterval));
+            clock.SendMessage("LateUpdate", SendMessageOptions.DontRequireReceiver);
+            clock.GoToMessage("2");
+            clock.SendMessage("FixedUpdate");
+            Assert.AreEqual(2, MessageList.CurrentIndex);
+            Assert.IsFalse(camera.ScheduleImage(MessageList.CurrentMessage.CurrentTime, ExposureInterval));
+            Complete("mars");
+            clock.GoToMessage("1");
+            Assert.IsTrue(camera.ScheduleImage(due, ExposureInterval));
+        });
+    }
+
+    [Test]
+    public void ScheduledExposureReleasesTheClockIfTheCameraStopsRequestingImages()
+    {
+        WithPlaybackClock((clock, camera, due) =>
+        {
+            StartLoads();
+            Select(CreatePlanet("venus"));
+            camera.ScheduleImage(due, ExposureInterval);
+            clock.SendMessage("LateUpdate", SendMessageOptions.DontRequireReceiver);
+            clock.SendMessage("FixedUpdate");
+            Assert.AreEqual(0, MessageList.CurrentIndex);
+            Object.DestroyImmediate(camera);
+            clock.SendMessage("LateUpdate", SendMessageOptions.DontRequireReceiver);
+            clock.SendMessage("FixedUpdate");
+            Assert.AreEqual(1, MessageList.CurrentIndex);
+        });
+    }
+
+    [Test]
+    public void ScheduledExposureWithoutAnInstalledCatalogDoesNotDelayPlayback()
+    {
+        WithPlaybackClock((clock, camera, due) =>
+        {
+            GoodEnoughAddressables.AllRemoteCatalogsLoaded = false;
+            Select(CreatePlanet("earth"));
+            Assert.IsTrue(camera.ScheduleImage(due, ExposureInterval));
+            clock.SendMessage("FixedUpdate");
+            Assert.AreEqual(1, MessageList.CurrentIndex);
+        });
+    }
+
+    [Test]
+    public void ScheduledExposureDoesNotMakeRealTimePlaybackSkipAheadAfterLoading()
+    {
+        WithPlaybackClock((clock, camera, due) =>
+        {
+            StartLoads();
+            Select(CreatePlanet("earth"));
+            clock.dataRateDisplay = scene.gameObject;
+            clock.TogglePlaybackMode(true);
+            var anchor = typeof(ItsAboutTime).GetField("systemRestartTime",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            anchor.SetValue(clock, System.DateTime.Now.AddSeconds(-2));
+            camera.ScheduleImage(due, ExposureInterval);
+            clock.SendMessage("LateUpdate", SendMessageOptions.DontRequireReceiver);
+            clock.SendMessage("FixedUpdate");
+            Assert.AreSame(due, MessageList.CurrentMessage.CurrentTime);
+            Complete("earth");
+            var beforeRelease = System.DateTime.Now;
+            Assert.IsTrue(camera.ScheduleImage(due, ExposureInterval));
+            clock.SendMessage("LateUpdate", SendMessageOptions.DontRequireReceiver);
+            Assert.That((System.DateTime)anchor.GetValue(clock), Is.GreaterThanOrEqualTo(beforeRelease));
+        });
+    }
+
+    [Test]
+    public void ScheduledExposureTimesOutOnceAndResumesWithTheStandardMaterial()
+    {
+        WithPlaybackClock((clock, camera, due) =>
+        {
+            StartLoads();
+            var earth = CreatePlanet("earth");
+            Select(earth);
+            Assert.IsFalse(camera.ScheduleImage(due, ExposureInterval));
+            clock.SendMessage("LateUpdate", SendMessageOptions.DontRequireReceiver);
+            var start = typeof(ItsAboutTime).GetField("exposureWaitStart",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            start.SetValue(clock, Time.realtimeSinceStartupAsDouble - 6); // [s]
+            Assert.IsFalse(camera.ScheduleImage(due, ExposureInterval), "Cold playback can exceed the live timeout");
+            clock.SendMessage("LateUpdate", SendMessageOptions.DontRequireReceiver);
+            start.SetValue(clock, Time.realtimeSinceStartupAsDouble - 15); // [s]
+            Assert.IsTrue(camera.ScheduleImage(due, ExposureInterval));
+            Assert.IsFalse(camera.ScheduleImage(due, ExposureInterval));
+            clock.SendMessage("LateUpdate", SendMessageOptions.DontRequireReceiver);
+            clock.SendMessage("FixedUpdate");
+            Assert.AreEqual(1, MessageList.CurrentIndex);
+            Complete("earth");
+            AssertStandard(earth);
+        });
+    }
+
+    [Test]
+    public void UnscheduledFramesAndLiveOrDepthCamerasDoNotWaitForColorMaterials()
+    {
+        WithPlaybackClock((clock, camera, due) =>
+        {
+            StartLoads();
+            Select(CreatePlanet("mars"));
+            Assert.IsFalse(camera.ScheduleImage(due, ExposureInterval * 2));
+            clock.SendMessage("LateUpdate", SendMessageOptions.DontRequireReceiver);
+            clock.SendMessage("FixedUpdate");
+            Assert.AreEqual(1, MessageList.CurrentIndex);
+            DataManager.IsLiveSim = true;
+            Assert.IsTrue(camera.ScheduleImage(due.Clone(), ExposureInterval));
+            DataManager.IsLiveSim = false;
+            typeof(InstrumentCameraMethods).GetField("takeDepthImage", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(camera, true);
+            Assert.IsTrue(camera.ScheduleImage(due.Clone(), ExposureInterval));
+        });
+    }
+
     [TestCase("earth")]
     [TestCase("mars")]
     [TestCase("venus")]

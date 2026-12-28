@@ -16,6 +16,7 @@ import numpy as np
 import images
 import player
 import recordings
+import run
 from report import Report, Review
 import scenes
 
@@ -75,12 +76,46 @@ class PlayerTests(unittest.TestCase):
 
     def test_scheduled_writes_require_the_right_cameras_and_times(self):
         case = "renderRateOnTwoCams1000_and_5000ns"
-        a = "Took screenshot to: /tmp/InstrumentCamera1_1024x1024_1000.png\n"
-        b = "Took screenshot to: /tmp/InstrumentCamera2_1024x1024_5000.png\n"
-        self.assertEqual(player.check_schedule(case, a + b), 2)
-        for text in ("", a, a + a + b, a + b.replace("_5000", "_2000")):
+        a = "Took screenshot to: /tmp/InstrumentCamera1_1024x1024_100000000.png\n"
+        b = "Took screenshot to: /tmp/InstrumentCamera2_1024x1024_100000000.png\n"
+        loaded = "Mesh_earthMaterial_HD(Clone)\n"
+        self.assertEqual(player.check_schedule(case, b + loaded + a), 2)
+        for text in ("", loaded + a, loaded + a + a + b, loaded + a + b.replace("_100000000", "_100002000"),
+                     b + a, b + a + loaded):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 player.check_schedule(case, text)
+
+    def test_color_image_can_follow_depth_after_the_startup_window(self):
+        case = Path("renderRateOnTwoCams1000_and_5000ns.bin")
+        startup = ("Initializing Metal device caps:\nMy platform is: OSXPlayer\n"
+                   f"Playing back message file: {case}\n")
+        depth = "Took screenshot to: /tmp/InstrumentCamera2_1024x1024_100000000.png\n"
+        color = "Mesh_earthMaterial_HD(Clone)\nTook screenshot to: /tmp/InstrumentCamera1_1024x1024_100000000.png\n"
+        process = Mock()
+        process.poll.return_value = None
+        for late in (color, "", color.replace("_100000000", "_200000000"), color + color):
+            with self.subTest(late=late), patch.object(player, "launch") as launch, \
+                    patch.object(player, "read_log") as read_log, patch.object(player, "time") as timer:
+                launch.return_value.__enter__.return_value = (process, None, None)
+                timer.monotonic.side_effect = [0, 0, 3, 8, 10, 18]  # [s]
+                read_log.side_effect = lambda _: startup + depth + (late if timer.sleep.call_count >= 3 else "")
+                if late == color:
+                    self.assertIn("2 scheduled writes", player.startup(None, None, case))
+                else:
+                    with self.assertRaises(ValueError):
+                        player.startup(None, None, case)
+
+    def test_camera_checks_follow_the_diagnostic_build(self):
+        args = Mock(suite=Path("recordings"), output=Path("out"), opnav=False)
+        ordinary = "ordinary.bin"
+        paired = f"{player.PAIRED_CAMERAS}.bin"
+        report = Mock()
+        with patch.object(recordings, "inventory", return_value=[paired, ordinary]):
+            run.check_release(args, report, Mock(), diagnostic_build=Mock())
+        checks = [(call.args[0], call.args[1]) for call in report.check.call_args_list]
+        relevant = [check for check in checks if check[0] in ("Playback", "Unity", "Scheduled")]
+        self.assertEqual(relevant, [("Playback", ordinary), ("Unity", "Diagnostic build"),
+                                    ("Playback", paired), ("Scheduled", "Earth at 85.4 s")])
 
     def test_process_exit_is_not_a_successful_start(self):
         process = Mock()

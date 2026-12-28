@@ -43,7 +43,7 @@ public class MainCameraMovementController : MonoBehaviour
     private Vector2 dragUserInput; // Current mouse input for drag
 
     //Raycast to check for camera change target
-    private Ray ray; //Raycast ray used to check for possible camera target change
+    private RaycastHit[] overlappingHits;
 
     private readonly int
         layerMask = (1 <<
@@ -153,25 +153,43 @@ public class MainCameraMovementController : MonoBehaviour
         return false;
     }
 
-    /// <summary>
-    /// Raycast from camera through user selected point and check for a possible camera target object
-    /// <remarks>Each spacecraft and celestial body object has a "clickable" collider in the
-    /// TransparentFX layer, if the ray intersects one of these collider, the main camera target is changed.</remarks>
-    /// </summary>
+    /// <summary>Pick the nearest scene object, giving vehicles priority over the inertial axes.</summary>
+    protected GameObject FindCameraTarget(Ray ray, int mask)
+    {
+        float distance = MainCameraUtilities.MainCamera.farClipPlane;
+        if (!Physics.Raycast(ray, out RaycastHit hit, distance, mask)) return null;
+
+        Transform target = hit.collider.transform.parent;
+        if (!target) return null;
+        if (!SpacecraftStateUtilities.SpacecraftMsgOnly || !target.CompareTag("OriginTarget")) return target.gameObject;
+
+        // The origin has a large invisible collider. Look through it, but respect nearer UI hits
+        // on the VR pointer. RaycastNonAlloc returns unordered hits and may fill the entire buffer.
+        overlappingHits ??= new RaycastHit[8];
+        int count;
+        while ((count = Physics.RaycastNonAlloc(ray, overlappingHits, distance, mask)) == overlappingHits.Length)
+        {
+            System.Array.Resize(ref overlappingHits, overlappingHits.Length * 2);
+        }
+
+        float nearest = float.PositiveInfinity;
+        for (int i = 0; i < count; i++)
+        {
+            RaycastHit candidate = overlappingHits[i];
+            if (candidate.collider == hit.collider || candidate.distance >= nearest) continue;
+            nearest = candidate.distance;
+            target = candidate.collider.transform.parent;
+        }
+        return target ? target.gameObject : null;
+    }
+
+    /// <summary>Change the main camera target under the cursor or zoom in on the current one.</summary>
     protected void CheckForChangeTarget()
     {
-        //Cast a ray into the screen at the current cursor position 
-        ray = MainCameraUtilities.MainCamera.ScreenPointToRay(Input.mousePosition);
-        RaycastHit hit;
-
-        //If the ray hits a clickable collider of the TransparentFX layer (the only layer of
-        //objects included in the layerMask), check if change of main camera target
-        //should be initiated
-        if ((Physics.Raycast(ray, out hit, MainCameraUtilities.MainCamera.farClipPlane, layerMask)))
+        Ray ray = MainCameraUtilities.MainCamera.ScreenPointToRay(Input.mousePosition);
+        GameObject newTarget = FindCameraTarget(ray, layerMask);
+        if (newTarget != null)
         {
-            //Set the target object to the top level parent instead of clickable collider child
-            GameObject newTarget = hit.collider.gameObject.transform.parent.gameObject;
-
             // If the raycast hit a target that is already set as the main camera target
             // halve the distance between the main camera and the target
             if (newTarget == MainCameraUtilities.CameraTarget)

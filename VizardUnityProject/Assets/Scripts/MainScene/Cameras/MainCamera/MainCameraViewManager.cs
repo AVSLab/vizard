@@ -34,11 +34,17 @@ public class MainCameraViewManager : MonoBehaviour
     private bool firstUpdate = true; //True until first Update call 
     private bool startupComplete; //True if the initial camera targeting setup has been completed
 
+    private static bool FollowHillFrame =>
+        MainCameraUtilities.CameraTargetIsSpacecraftOrEffector && !SpacecraftStateUtilities.SpacecraftMsgOnly;
+
     //View Transition Flags
     [HideInInspector] public bool triggerZoomTransitionToHelioView;
     [HideInInspector] public bool triggerZoomTransitionToLocalView;
 
-    //Non-Hill Frame camera following (celestial body camera target)
+    // In a spacecraft-only scene, the optional origin marker shares the moving local frame.
+    private Transform inertialOrigin;
+
+    //Non-Hill Frame camera following
     private Vector3 offsetUnity = new Vector3(35, 35, 35); //offset of camera from camera target
     private Vector3 cameraUp = new Vector3(0, 1, 0); //up vector of main camera
 
@@ -65,12 +71,14 @@ public class MainCameraViewManager : MonoBehaviour
     /// <remarks>Used to update Hill Frame and transition to different views</remarks>
     /// <remarks>Keeping this in FixedUpdate stops jitter of bodies in main camera view</remarks>
     /// </summary>
-    void FixedUpdate()
+    internal void FixedUpdate()
     {
         if (firstUpdate)
         {
-            //Calculate the current local planet view scale 
-            CelestialBodyStateUtilities.CalculateLocalPlanetViewScale(MainCameraUtilities.CameraTarget);
+            if (!SpacecraftStateUtilities.SpacecraftMsgOnly)
+            {
+                CelestialBodyStateUtilities.CalculateLocalPlanetViewScale(MainCameraUtilities.CameraTarget);
+            }
             firstUpdate = false;
         }
 
@@ -84,7 +92,7 @@ public class MainCameraViewManager : MonoBehaviour
         }
 
         // Camera will follow spacecraft/effector camera target in its Hill Frame 
-        if (MainCameraUtilities.CameraTargetIsSpacecraftOrEffector)
+        if (FollowHillFrame)
         {
             CalculateTargetHillFrame();
         }
@@ -102,10 +110,20 @@ public class MainCameraViewManager : MonoBehaviour
         else //Update camera rig position and repoint camera at camera target
         {
             UpdateInertialUnityOffset();
-            cameraRigTransform.position =
-                (MainCameraUtilities.CameraTarget.transform).position - offsetUnity;
+            // Spacecraft updates can run after the camera. The selected vehicle will be at zero
+            // once the local scene has been recentered, even if its transform is still stale.
+            Vector3 center = SpacecraftStateUtilities.SpacecraftMsgOnly
+                ? Vector3.zero : MainCameraUtilities.CameraTarget.transform.position;
+            cameraRigTransform.position = center - offsetUnity;
             GetUp();
-            cameraRigTransform.LookAt(MainCameraUtilities.CameraTarget.transform, cameraUp);
+            cameraRigTransform.LookAt(center, cameraUp);
+            if (inertialOrigin && MainCameraUtilities.CameraTargetIsSpacecraftOrEffector)
+            {
+                // Transform the inertial origin into the target's frame, including projected zoom.
+                double scale = offsetUnity.magnitude / MainCameraUtilities.TrueCameraDistanceToTargetMeters;
+                var position = MainCameraUtilities.CameraTargetPositionBSK() * scale;
+                inertialOrigin.position = new Vector3((float)-position.y, (float)-position.z, (float)position.x);
+            }
         }
 
         // Release the user input controlled main camera movement
@@ -362,7 +380,7 @@ public class MainCameraViewManager : MonoBehaviour
                     CelestialBodyStateUtilities.GetCelestialBodyIndex(newTarget.name);
 
                 // Turn on HD atmosphere of new camera target or parent body of camera target, turn off all others
-                if (newTargetIndex != -1)
+                if (newTargetIndex != -1 && !SpacecraftStateUtilities.SpacecraftMsgOnly)
                 {
                     CelestialBodyStateUtilities.AdjustAtmosphereSettingsForNewCameraTarget(newTarget,
                         startupComplete ? MainCameraUtilities.CameraTarget : newTarget, newTargetIsSC);
@@ -374,6 +392,7 @@ public class MainCameraViewManager : MonoBehaviour
 
             // Finalize the change to the new camera target
             ApplyMainCameraTargetChange(newTarget, newTargetIsSC);
+            VizardGUISettings.UpdateCSandLineRenderers();
         }
     }
 
@@ -382,35 +401,78 @@ public class MainCameraViewManager : MonoBehaviour
     /// </summary>
     /// <param name="newTarget">GameObject to set as new main camera target</param>
     /// <param name="newTargetIsSpacecraft">True if the new camera target is a spacecraft or effector</param>
-    private void ApplyMainCameraTargetChange(GameObject newTarget, bool newTargetIsSpacecraft)
+    internal void ApplyMainCameraTargetChange(GameObject newTarget, bool newTargetIsSpacecraft)
     {
+        // Zooming out changes the view scale while the spacecraft remains the target.
+        bool returningFromPlanetView = startupComplete && newTarget == MainCameraUtilities.CameraTarget &&
+                                       CelestialBodyStateUtilities.ViewIsLocal &&
+                                       !CelestialBodyStateUtilities.ViewIsSpacecraftLocal;
         MainCameraUtilities.CameraTarget = newTarget;
         MainCameraUtilities.CameraTargetName = newTarget.name;
         MainCameraUtilities.CameraTargetIsSpacecraftOrEffector = newTargetIsSpacecraft;
+        if (SpacecraftStateUtilities.SpacecraftMsgOnly)
+        {
+            PositionInertialCamera(newTarget, newTargetIsSpacecraft);
+        }
+        else
+        {
+            PositionCameraWithCelestialBodies(newTarget, returningFromPlanetView);
+        }
+
+        mainCameraMovementController.waitUntilCamTransitionComplete = true;
+        startupComplete = true;
+    }
+
+    /// <summary>Follow the selected object with an inertially fixed viewing direction.</summary>
+    private void PositionInertialCamera(GameObject target, bool isSpacecraft)
+    {
+        MainCameraUtilities.SpacecraftLocalViewRequested();
+        MainCameraUtilities.CameraTargetParentBodyIndex = -1;
+        float halfSize;
+        if (isSpacecraft)
+        {
+            var controller = target.GetComponent<SpacecraftController>();
+            MainCameraUtilities.CameraTargetIndex = controller.spacecraftIndex;
+            halfSize = controller.meshDimension;
+        }
+        else
+        {
+            MainCameraUtilities.CameraTargetIndex = -1;
+            inertialOrigin = target.transform;
+            inertialOrigin.position = Vector3.zero;
+            VizardGUISettings.AllPlanetCSOn = true;
+            VizardGUISettings.CameraTargetCSOn = true;
+            inertialOrigin.GetChild(2).gameObject.SetActive(true);
+            halfSize = SpacecraftStateUtilities.GetMeshDimension(0);
+        }
+
+        // Use the original origin-view framing for both the origin and individual vehicles.
+        // The target's current transform is still in the previous frame until the next scene update.
+        var defaultOffset = new Vector3(-4.2f, -2.1f, 4.9f);
+        if (halfSize <= 0) halfSize = 1f; // [m] A custom mesh may still be loading.
+        double range = defaultOffset.magnitude * halfSize; // [m]
+        MainCameraUtilities.TrueCameraDistanceToTargetMeters = range;
+        float projectedRange = (float)System.Math.Min(range * CelestialBodyStateUtilities.SpacecraftLocalViewScale,
+            MainCameraUtilities.DistanceToProjectionWallUnityUnits);
+        Vector3 direction = startupComplete ? cameraRigTransform.forward : defaultOffset.normalized;
+        offsetUnity = projectedRange * direction;
+        cameraRigTransform.position = -offsetUnity;
+        cameraRigTransform.LookAt(Vector3.zero, cameraUp);
+        SetUp();
+        AdjustClippingPlanes(true);
+    }
+
+    private void PositionCameraWithCelestialBodies(GameObject newTarget, bool returningFromPlanetView)
+    {
         double currentScale = 1f;
-        if (MainCameraUtilities.CameraTargetIsSpacecraftOrEffector) //Spacecraft offsets
+        if (MainCameraUtilities.CameraTargetIsSpacecraftOrEffector)
         {
             MainCameraUtilities.CameraTargetIndex = newTarget.GetComponent<SpacecraftController>().spacecraftIndex;
-            //Transition to spacecraft local view scale
             MainCameraUtilities.SpacecraftLocalViewRequested();
-            // If there is a celestial body in the scenario, set the camera to point
-            // through spacecraft target to parent body in Hill Frame
-            if (!SpacecraftStateUtilities.SpacecraftMsgOnly)
-            {
-                PointCameraAlongSpacecraftToPrimaryBody();
-            }
-            else //There is no celestial body in the scenario
-            {
-                cameraRigTransform.position =
-                    -(newTarget.GetComponent<SpacecraftController>().meshDimension * newTarget.transform.localScale.x) *
-                    Vector3.one;
-                SetOffset();
-                cameraRigTransform.LookAt(MainCameraUtilities.CameraTarget.transform);
-            }
-
+            PositionSpacecraftCamera(returningFromPlanetView);
             currentScale = 1 / CelestialBodyStateUtilities.SpacecraftLocalViewScale;
         }
-        else //Planet, Moon, Sun or origin offsets
+        else
         {
             //If new target is a planet or moon, set up planet local view 
             if (newTarget.CompareTag("Planet"))
@@ -443,56 +505,45 @@ public class MainCameraViewManager : MonoBehaviour
                 currentScale = CelestialBodyStateUtilities.HelioCenteredViewScale;
                 triggerZoomTransitionToHelioView=true;
             }
-            // The origin target coordinate frame (available when no celestial bodies are in scenario) is the camera target
-            else if (newTarget.CompareTag("OriginTarget"))
-            {
-                MainCameraUtilities.CameraTargetIndex = -1;
-                MainCameraUtilities.SpacecraftLocalViewRequested();
-                float offsetConstant = (float) CelestialBodyStateUtilities.SpacecraftLocalViewScale *
-                                       SpacecraftStateUtilities.SpacecraftList[0].GetComponent<SpacecraftController>()
-                                           .meshDimension;
-                offsetUnity = offsetConstant * new Vector3(-4.2f, -2.1f, 4.9f);
-                VizardGUISettings.AllPlanetCSOn = true;
-                VizardGUISettings.CameraTargetCSOn = true;
-                newTarget.transform.GetChild(2).gameObject.SetActive(true);
-                currentScale = 1 / CelestialBodyStateUtilities.SpacecraftLocalViewScale;
-            }
 
             cameraRigTransform.position = -offsetUnity;
             SetOffset();
             cameraRigTransform.LookAt(MainCameraUtilities.CameraTarget.transform);
         }
 
-        //Calculate the distance in meters of the main camera from the new camera target
-        MainCameraUtilities.TrueCameraDistanceToTargetMeters=currentScale *
-                                                                ((MainCameraUtilities.CameraTarget.transform).position -
-                                                                 cameraRigTransform.position).magnitude;
-        //Update the scale of coordinate frames and other line renderer objects for the new view scale
-        VizardGUISettings.UpdateCSandLineRenderers();
-        //Do not allow the main camera to take user movement input until the view transition is complete
-        mainCameraMovementController.waitUntilCamTransitionComplete = true;
-        startupComplete = true; //True if all the startup targeting has been completed
+        MainCameraUtilities.TrueCameraDistanceToTargetMeters =
+            currentScale * (newTarget.transform.position - cameraRigTransform.position).magnitude;
     }
 
     /// <summary>
-    /// Point the main camera along the line through the spacecraft to its parent body in the Hill Frame
+    /// Set the close-up range, preserving the current view when returning to the same spacecraft.
     /// </summary>
-    private void PointCameraAlongSpacecraftToPrimaryBody()
+    private void PositionSpacecraftCamera(bool preserveOrientation)
     {
         // Get the size of the spacecraft model to calculate offset outside of mesh
         float meshSize = MainCameraUtilities.CameraTarget.GetComponent<SpacecraftController>()
             .GetMeshOffsetForMainCamera();
 
-        // Set the main camera offset in the Hill Frame
-        SetOffsetInHillFrameBSK(new[]
+        double[] defaultOffset =
         {
             -9.899495f * meshSize * CelestialBodyStateUtilities.SpacecraftLocalViewScale,
             -1.41214 * meshSize * CelestialBodyStateUtilities.SpacecraftLocalViewScale, 0
-        });
-        //Position the main camera rig offset from the spacecraft
-        UpdateInertialUnityOffset();
-        cameraRigTransform.position = (MainCameraUtilities.CameraTarget.transform).position - offsetUnity;
-        cameraRigTransform.up = Vector3.up;
+        };
+        if (preserveOrientation)
+        {
+            // Keep the user's pan and roll and store the new range in the current Hill frame.
+            float range = (float)OrbitVectorMath.Magnitude(defaultOffset); // [Unity units]
+            cameraRigTransform.position = MainCameraUtilities.CameraTarget.transform.position -
+                                          range * cameraRigTransform.forward;
+            SetOffset();
+        }
+        else
+        {
+            SetOffsetInHillFrameBSK(defaultOffset);
+            UpdateInertialUnityOffset();
+            cameraRigTransform.position = MainCameraUtilities.CameraTarget.transform.position - offsetUnity;
+            cameraRigTransform.up = Vector3.up;
+        }
         SetUp();
     }
 
@@ -540,7 +591,7 @@ public class MainCameraViewManager : MonoBehaviour
         }
 
         //Calculate the desired offset in the current hill frame if camera target is a spacecraft or effector
-        if (MainCameraUtilities.CameraTargetIsSpacecraftOrEffector)
+        if (FollowHillFrame)
         {
             //Rotate offset from Unity frame into the BSK frame
             double[] offsetBSK =
@@ -558,7 +609,7 @@ public class MainCameraViewManager : MonoBehaviour
     /// <returns></returns>
     private void UpdateInertialUnityOffset()
     {
-        if ((MainCameraUtilities.CameraTargetIsSpacecraftOrEffector) && (!SpacecraftStateUtilities.SpacecraftMsgOnly))
+        if (FollowHillFrame)
         {
             //Calculate inertial offset in BSK frame using the saved hill frame offset
             double[] hillFrameTranspose = OrbitVectorMath.TransposeMatrix(HillFrame);
@@ -575,7 +626,7 @@ public class MainCameraViewManager : MonoBehaviour
     public void SetUp()
     {
         cameraUp = cameraRigTransform.up;
-        if (MainCameraUtilities.CameraTargetIsSpacecraftOrEffector && (!SpacecraftStateUtilities.SpacecraftMsgOnly))
+        if (FollowHillFrame)
         {
             //Calculate inertial offset in BSK frame using the saved hill frame offset
             double[] upVectorBSK =
@@ -591,7 +642,7 @@ public class MainCameraViewManager : MonoBehaviour
     private void GetUp()
     {
         // If the camera target is a spacecraft or effector and camera rig is following in the Hill Frame
-        if ((MainCameraUtilities.CameraTargetIsSpacecraftOrEffector) && (!SpacecraftStateUtilities.SpacecraftMsgOnly))
+        if (FollowHillFrame)
         {
             double[] hillFrameTranspose = OrbitVectorMath.TransposeMatrix(HillFrame);
             //Update the up direction in the BSK coordinate frame for the latest hill frame

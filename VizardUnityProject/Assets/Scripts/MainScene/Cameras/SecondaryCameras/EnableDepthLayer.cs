@@ -18,6 +18,7 @@
  */
 
 using UnityEngine;
+
 /// <summary>
 /// Enables calculation of depth texture for attached camera
 /// </summary>
@@ -28,10 +29,18 @@ public class EnableDepthLayer : MonoBehaviour
     public RenderTexture camOutput;
     public void OnEnable()
     {
+        // The shared no-display camera adds this effect at runtime.
+        if (!postProcessMaterial) postProcessMaterial = Resources.Load<Material>("Materials/DepthMapMat");
         Camera cam = GetComponent<Camera>();
         cam.depthTextureMode = cam.depthTextureMode | DepthTextureMode.Depth;
     }
-    
+
+    private readonly InstrumentSceneProjection projection = new InstrumentSceneProjection();
+
+    private void OnPreCull() => projection.Apply(transform, depth: true);
+    private void OnPostRender() => projection.RestoreDisplay();
+    private void OnDisable() => projection.RestoreDisplay();
+
     void OnRenderImage(RenderTexture source, RenderTexture destination)
     {
         camOutput = source;

@@ -238,7 +238,7 @@ public class PanelViewManager : MonoBehaviour
 
     public void CreateInstrumentCameraToggleAndPanel(GameObject spacecraft, GameObject instCamera)
     {
-        int camID = instCamera.GetComponent<InstrumentCameraMethods>().cameraID;
+        long camID = instCamera.GetComponent<InstrumentCameraMethods>().cameraID;
         string spacecraftName = spacecraft.name;
         string parentSpacecraftName = spacecraft.GetComponent<SpacecraftController>().parentSpacecraftName;
         string instCameraName = spacecraftName + " Instrument Camera " + camID;

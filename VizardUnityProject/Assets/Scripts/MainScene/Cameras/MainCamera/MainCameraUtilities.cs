@@ -20,6 +20,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using Unity.Mathematics;
 /// <summary>
 /// Maintains static variables and methods used to move the camera rig per user input,
 /// trigger view transitions, and set the current view scale
@@ -48,6 +49,28 @@ public static class MainCameraUtilities
     
     public static double DistanceToProjectionWallUnityUnits = 1000; //[Unity Units] Distance from camera target to projection wall for distance objects in spacecraft and planet local views
     public static double ProjectionWallStackingConstantUnityUnits = 10000; //[Unity Units]
+
+    // All three object types must stack at the same depth for a given range.
+    internal static double ProjectedDistanceMeters(double distance, double wall)
+    {
+        if (distance <= wall) return distance;
+        if (distance <= TrueCameraDistanceToTargetMeters) return wall;
+
+        return StackedDistanceMeters(distance, wall);
+    }
+
+    // The viewer can clamp its own zoom, but that must never change an instrument's rays.
+    internal static double StackedDistanceMeters(double distance, double wall)
+    {
+        // Below e meters use the tangent to log10(x) that passes through zero.
+        // This preserves the distant projection and joins it with matching slope.
+        double excess = distance - wall; // [m]
+        double layers = excess < System.Math.E
+            ? excess / (System.Math.E * System.Math.Log(10.0))
+            : System.Math.Log10(excess);
+        return wall + layers * ProjectionWallStackingConstantUnityUnits /
+            CelestialBodyStateUtilities.SpacecraftLocalViewScale;
+    }
 
     public static float LineAndSpriteProjectionCorrectionThreshold = 1000; //[Unity Units] Use parent body ratioProjectionToTrueDistanceFromCam to project orbit lines and sprites beyond this threshold in spacecraft local view
 
@@ -93,10 +116,19 @@ public static class MainCameraUtilities
             return UnitTestCameraPosition;
         }
 
-        Vector3 camPosition = MainCamera.gameObject.transform.position.normalized;
-        return new [] {camPosition.x*TrueCameraDistanceToTargetMeters, camPosition.y*TrueCameraDistanceToTargetMeters, camPosition.z*TrueCameraDistanceToTargetMeters};
+        var position = CameraPositionMeters();
+        return new[] { position.x, position.y, position.z };
     }
-    
+
+    internal static double3 CameraPositionMeters()
+    {
+        if (CameraInUnitTestMode)
+            return new double3(UnitTestCameraPosition[0], UnitTestCameraPosition[1], UnitTestCameraPosition[2]);
+
+        Vector3 direction = MainCamera.transform.position.normalized;
+        return new double3(direction.x, direction.y, direction.z) * TrueCameraDistanceToTargetMeters;
+    }
+
     /// <summary>
     /// Returns the position for the requested object
     /// relative to the main camera target 
@@ -107,57 +139,51 @@ public static class MainCameraUtilities
     /// <returns>Position of body relative to camera target in Unity Units in current view scale</returns>
     public static double[] GetScaledObjectPositionRelToCamTgt(int bodyIndex, bool isSpacecraft=false)
     {
-        // Raw body position in meters from VizMessage rotated into Unity CS
-        double[] outPositionUnity = (isSpacecraft? SpacecraftStateUtilities.GetAbsSpacecraftPositionUnityCS(bodyIndex): CelestialBodyStateUtilities.GetAbsolutePlanetPositionUnityCS(bodyIndex));
-        // Raw position in meters of camera target from VizMessage rotated into Unity CS
-        double[] cameraTargetPositionUnity = GetCameraTargetAbsolutePositionUnityCS();
-        // Relative position in meters of body from camera target
-        outPositionUnity = OrbitVectorMath.Subtract(outPositionUnity, cameraTargetPositionUnity);
-        // Current view scale meters to Unity Units
-        double scaleToUse = CelestialBodyStateUtilities.GetCurrentScale();
-        if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
-        {
-            scaleToUse = 1 / scaleToUse;
-        }
-        //Scale the relative position in meters to get Unity Units
-        outPositionUnity = OrbitVectorMath.ScaleVector(outPositionUnity, scaleToUse);
-        
-        return outPositionUnity;
+        var position = ScaledObjectOffset(bodyIndex, isSpacecraft);
+        return new[] { position.x, position.y, position.z };
     }
-    
+
+    internal static double3 ScaledObjectOffset(int bodyIndex, bool isSpacecraft)
+    {
+        double scale = CelestialBodyStateUtilities.GetCurrentScale();
+        if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal) scale = 1 / scale;
+        var offset = ObjectPositionBSK(bodyIndex, isSpacecraft) - CameraTargetPositionBSK();
+        return new double3(offset.y, offset.z, -offset.x) * scale;
+    }
+
     /// <summary>
     /// Get the current VizMessage position of the camera target object in meters, rotated into the Unity Frame
     /// </summary>
     /// <returns>Position of camera target in meters rotated into the Unity Left-Handed Frame</returns>
     public static double[] GetCameraTargetAbsolutePositionUnityCS ()
     {
-        double[] targetPosition = GetCameraTargetAbsolutePositionBSK();
-        targetPosition = OrbitVectorMath.TransformFromBSKCStoUnity(targetPosition);
-        return targetPosition;
+        var position = CameraTargetPositionBSK();
+        return new[] { position.y, position.z, -position.x };
     }
-    
+
     /// <summary>
     /// Get the current VizMessage position of the camera target object in meters in the BSK Frame
     /// </summary>
     /// <returns>Position of the camera target in meters in the BSK Right-Handed Frame</returns>
-    public static double[] GetCameraTargetAbsolutePositionBSK (){
-        double[] targetPosition;
-        //Get current target position from message
-        if (CameraTargetIsSpacecraftOrEffector)
-        {
-            // Target is a spacecraft or effector
-            targetPosition = MessageList.CurrentMessage.Spacecraft[CameraTargetIndex].Position.ToArray();
-        }
-        else
-        {
-            //Check if the camera target it the origin target, otherwise it is a celestial body
-            targetPosition = CameraTarget.CompareTag("OriginTarget")
-                ? new double[] {0, 0, 0}
-                : MessageList.CurrentMessage.CelestialBodies[CameraTargetIndex].Position.ToArray();
-        }
-        return targetPosition;
+    public static double[] GetCameraTargetAbsolutePositionBSK()
+    {
+        var position = CameraTargetPositionBSK();
+        return new[] { position.x, position.y, position.z };
     }
-    
+
+    internal static double3 CameraTargetPositionBSK()
+    {
+        if (!CameraTargetIsSpacecraftOrEffector && CameraTarget.CompareTag("OriginTarget")) return double3.zero;
+        return ObjectPositionBSK(CameraTargetIndex, CameraTargetIsSpacecraftOrEffector);
+    }
+
+    internal static double3 ObjectPositionBSK(int index, bool spacecraft)
+    {
+        var message = MessageList.CurrentMessage;
+        var position = spacecraft ? message.Spacecraft[index].Position : message.CelestialBodies[index].Position;
+        return new double3(position[0], position[1], position[2]);
+    }
+
 /// <summary>
 /// Set the CelestialBodyStateUtilities view variables for planet local view scale
 /// </summary>

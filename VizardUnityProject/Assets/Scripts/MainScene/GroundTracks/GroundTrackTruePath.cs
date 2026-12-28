@@ -1,277 +1,261 @@
-using System;
+using System.Buffers;
+using System.Runtime.CompilerServices;
 using UnityEngine;
-using System.Linq;
 using VizProtobufferMessage;
-/// <summary>
-/// Calculates the fixed frame position history for the
-/// true path ground track line of a spacecraft
-/// </summary>
+
+/// <summary>Draws the spacecraft history in the selected celestial body's fixed frame.</summary>
 public class GroundTrackTruePath : MonoBehaviour
 {
     public GameObject markerSphere;
     private TruePathLinePlotter truePathLinePlotter;
-    private SpacecraftController sc;    
+    private SpacecraftController sc;
     private int scIndex;
-    private int bodyIndex=-1;
+    private int bodyIndex = -1;
     private string lastParentBodySetting;
-    private GameObject parentBody;
+    private Transform parentBody;
     private int visibleHistoryUpdateCount = -1;
+    private int firstIndex;
+    private int lastPlottedIndex = -1;
+    private int markerIndex = -1;
 
-    private double[,] mySpacecraftPositionHistoryBSK;
-    private double[,] fixedFrameDCMs;
-    private double[,] fixedFrameRelativePositions_BSK;
+    private const int MaxGroupSize = 16;
+    private const int GroupVertexBudget = 65_536;
+    private const float HelioMarkerScale = 0.02f;
+    private const float PlanetMarkerScale = 0.01f;
+    private const float SpacecraftMarkerScale = 0.005f;
 
-    private bool alreadyInAppend;
-    private int lastIndex;
-    private bool forceGroundTrackUpdate;
-    
-    private readonly float bodyOffsetFactor = 1.001f;
-    private readonly float helioMarkerScale = 0.02f;
-    private readonly float planetMarkerScale = 0.01f;
-    private readonly float scMarkerScale = 0.005f;
-    
-
-    void Awake()
+    private void Awake()
     {
         truePathLinePlotter = GetComponent<TruePathLinePlotter>();
         truePathLinePlotter.isOrbitLine = false;
     }
-    void FixedUpdate()
-    {
-        if (VizardGUISettings.TruePathGroundTrackOn)
-        {
-            bool forceUpdateOfParentBodyData = false;
-            string currentBodyNameSetting = MessageList.CurrentMessage.Spacecraft[scIndex].GroundTrackBodyName;
 
-            if (String.IsNullOrEmpty(currentBodyNameSetting))
-            {
-                if (sc.spacecraftParentBodyIndex != bodyIndex)
-                {
-                    bodyIndex = sc.spacecraftParentBodyIndex;
-                    forceUpdateOfParentBodyData = true;
-                }
-            }
-            else if (currentBodyNameSetting != lastParentBodySetting)
-            {
-                int newParentBodyIndex = CelestialBodyStateUtilities.GetCelestialBodyIndex(currentBodyNameSetting);
-                if (newParentBodyIndex >= 0)
-                {
-                    lastParentBodySetting = MessageList.CurrentMessage.Spacecraft[scIndex].GroundTrackBodyName;
-                    bodyIndex = newParentBodyIndex;
-                    forceUpdateOfParentBodyData = true;
-                }
-            }
-
-            lastParentBodySetting = currentBodyNameSetting;
-
-            if (visibleHistoryUpdateCount!=MessageList.VisibleHistoryUpdateCount)
-            {
-                if (!MessageList.InBufferLoad)
-                {
-                    BuildPositionHistoryBSK();
-                    SetParentBody();
-                    BuildFixedFrameData();
-                    truePathLinePlotter.BuildTrajectoryColorHistory(scIndex);
-                    visibleHistoryUpdateCount = MessageList.VisibleHistoryUpdateCount;
-                }
-            }else if (forceUpdateOfParentBodyData)
-            {
-                    SetParentBody();
-                    BuildFixedFrameData();
-                    forceUpdateOfParentBodyData = false;
-            }else if ((DataManager.IsLiveSim) &&
-                      (mySpacecraftPositionHistoryBSK.GetLength(0) != MessageList.TimestepsTotal))
-            {
-                if (!alreadyInAppend)
-                {
-                    AppendNewMessageData();
-                }
-            }
-            
-            transform.position = parentBody.transform.position;
-            transform.localScale = parentBody.transform.localScale;
-            if ((lastIndex != MessageList.CurrentIndex) || (forceGroundTrackUpdate))
-            {
-                lastIndex = MessageList.CurrentIndex;
-                UpdatePointsToDraw();
-                forceGroundTrackUpdate = false;
-            }
-            
-        }
-    }
     public void InitializeTruePathGroundTrack(int mySCIndex)
     {
         scIndex = mySCIndex;
         sc = SpacecraftStateUtilities.GetSpacecraftObject(scIndex).GetComponent<SpacecraftController>();
         truePathLinePlotter.InitializeDrawTruePathLine();
-        
-        string bodySetting = MessageList.CurrentMessage.Spacecraft[scIndex].GroundTrackBodyName;
-        bodyIndex = sc.spacecraftParentBodyIndex;
-        if (!String.IsNullOrEmpty(bodySetting))
-        {
-            int bodyToDrawOn = CelestialBodyStateUtilities.GetCelestialBodyIndex(bodySetting);
-            if (bodyToDrawOn >= 0)
-            {
-                bodyIndex = bodyToDrawOn;
-            }
-        }
-
-        SetParentBody();
     }
 
-    private void SetParentBody()
+    private void FixedUpdate()
     {
-        parentBody = CelestialBodyStateUtilities.GetCelestialBodyObject(bodyIndex);
-    }
+        if (!VizardGUISettings.TruePathGroundTrackOn || !truePathLinePlotter.plotWithLineRenderers ||
+            MessageList.InBufferLoad || MessageList.DesiredNextIndex != -1) return;
 
-    private void BuildPositionHistoryBSK()
-    {
-        mySpacecraftPositionHistoryBSK = MessageList.GetPositionHistoryBSK(true, scIndex);
-    }
+        int first = MessageList.FirstMessageIndexOfPlottedMessages;
+        int current = MessageList.CurrentIndex;
+        int last = MessageList.LastMessageIndexOfPlottedMessages;
+        if (current < first || current > last) return;
 
-    private void BuildFixedFrameData()
-    {
-        fixedFrameRelativePositions_BSK = MessageList.GetPositionHistoryBSK(false, bodyIndex);
-        fixedFrameDCMs = MessageList.GetRotationHistoryDCM_BSK(VizardGUISettings.FixedBodyIsSpacecraft, bodyIndex);
+        var message = MessageList.CurrentMessage;
+        UpdateParentBody(message.Spacecraft[scIndex].GroundTrackBodyName);
 
-        double[] relativePositionBSK = {0, 0, 0};
-        double[] fixedFrameDCM = new double[9];
-        for (int i = 0; i < Mathf.Min(fixedFrameRelativePositions_BSK.GetLength(0), mySpacecraftPositionHistoryBSK.GetLength(0)); i++)
+        // Camera motion can move or rescale the projected body while playback is paused.
+        transform.position = parentBody.position;
+        transform.localScale = parentBody.localScale;
+
+        int version = MessageList.VisibleHistoryUpdateCount;
+        if (NeedsRebuild(first, last, version))
         {
-            for (int j = 0; j < 9; j++)
-            {
-                fixedFrameDCM[j] = fixedFrameDCMs[i, j];
-            }
-            for (int j = 0; j < 3; j++)
-            {
-                relativePositionBSK[j] =
-                    mySpacecraftPositionHistoryBSK[i, j] - fixedFrameRelativePositions_BSK[i, j];
-            }
-            
-            relativePositionBSK = OrbitVectorMath.ApplyTransformationMatrixToVector(fixedFrameDCM, relativePositionBSK);
-           
-            for (int j = 0; j < 3; j++)
-            {
-                fixedFrameRelativePositions_BSK[i, j] = relativePositionBSK[j];
-            }
+            RebuildTracks(message, first, last, version);
         }
-    }
-
-    private void AppendNewMessageData()
-    {
-        int currentMsgCount = MessageList.TimestepsTotal;
-        double[,] copySpacecraftPositionHistoryBSK = new double[currentMsgCount, 3];
-        double[,] copyScRelativeToFixedBodyPositions_fixedBSK = new double[currentMsgCount, 3];
-        double[,] copyFixedFrameDCMs = new double[currentMsgCount, 9];
-        for (int i = 0; i < mySpacecraftPositionHistoryBSK.GetLength(0); i++)
+        else
         {
-            for (int j = 0; j < 3; j++)
+            // Live messages can arrive in batches, even while the marker is paused on an older sample.
+            while (lastPlottedIndex < last)
             {
-                copySpacecraftPositionHistoryBSK[i, j] = mySpacecraftPositionHistoryBSK[i, j];
-                copyScRelativeToFixedBodyPositions_fixedBSK[i, j] = fixedFrameRelativePositions_BSK[i, j];
+                int index = lastPlottedIndex + 1;
+                var sample = MessageList.GetMessageAtIndex(index);
+                var sampleFrame = new GroundTrackFrame(sample, bodyIndex);
+                var craft = sampleFrame.Spacecraft[scIndex];
+                truePathLinePlotter.AppendGroundTrackPoint(index, sampleFrame.BodyFixedPoint(craft), craft);
+                lastPlottedIndex = index;
             }
-            for (int j = 0; j < 9; j++)
-            {
-                copyFixedFrameDCMs[i, j] = fixedFrameDCMs[i, j];
-            }
+            if (markerIndex == current) return;
         }
 
-        for (int k = mySpacecraftPositionHistoryBSK.GetLength(0); k < currentMsgCount; k++)
-        {
-            alreadyInAppend = true;
-            VizMessage newMsg = MessageList.GetMessageAtIndex(k);
-            if (newMsg != null)
-            {
-                for (int i = 0; i < 3; i++)
-                {
-                    copySpacecraftPositionHistoryBSK[k, i] = newMsg.Spacecraft[scIndex].Position[i];
-                }
-                
-                double[] fixedBodyPosition_inertialBSK = newMsg.CelestialBodies[bodyIndex].Position.ToArray();
-                double[] fixedFrameDCM = newMsg.CelestialBodies[bodyIndex].Rotation.ToArray();
-                double[] relativePositionBSK =
-                    OrbitVectorMath.Subtract(newMsg.Spacecraft[scIndex].Position.ToArray(),
-                        fixedBodyPosition_inertialBSK);
-                double[] relativePositionFixedFrameRighthanded =
-                    OrbitVectorMath.ApplyTransformationMatrixToVector(fixedFrameDCM, relativePositionBSK);
-                for (int j = 0; j < 3; j++)
-                {
-                    copyScRelativeToFixedBodyPositions_fixedBSK[k, j] = relativePositionFixedFrameRighthanded[j];
-                }
-
-                for (int j = 0; j < 9; j++)
-                {
-                    copyFixedFrameDCMs[k, j] = fixedFrameDCM[j];
-                }
-            }
-        }
-        mySpacecraftPositionHistoryBSK = copySpacecraftPositionHistoryBSK;
-        fixedFrameRelativePositions_BSK = copyScRelativeToFixedBodyPositions_fixedBSK;
-        fixedFrameDCMs = copyFixedFrameDCMs;
-        alreadyInAppend = false;
+        // Derive the marker directly from its message so seeks need no second copy of the rendered history.
+        var frame = new GroundTrackFrame(message, bodyIndex);
+        transform.localRotation = frame.BodyRotation();
+        markerSphere.transform.localPosition = frame.BodyFixedPoint(frame.Spacecraft[scIndex]);
+        markerIndex = current;
     }
 
-    private void UpdatePointsToDraw()
+    private void UpdateParentBody(string setting)
     {
-        if (truePathLinePlotter.pointsToDrawOnscreen.Length != fixedFrameRelativePositions_BSK.GetLength(0))
+        int selected = sc.spacecraftParentBodyIndex;
+        if (!string.IsNullOrEmpty(setting))
         {
-            truePathLinePlotter.pointsToDrawOnscreen = new Vector3[fixedFrameRelativePositions_BSK.GetLength(0)];
+            if (setting == lastParentBodySetting) return;
+            int requested = CelestialBodyStateUtilities.GetCelestialBodyIndex(setting);
+            if (requested >= 0) selected = requested;
         }
+        lastParentBodySetting = setting;
+        if (selected == bodyIndex) return;
 
-        int currentIndex = MessageList.CurrentIndex - MessageList.FirstMessageIndexOfPlottedMessages;
-        double[] DCM_T_CurrentIndex = new double[]{1,0,0,0,1,0,0,0,1};
+        bodyIndex = selected;
+        parentBody = CelestialBodyStateUtilities.GetCelestialBodyObject(bodyIndex).transform;
+        visibleHistoryUpdateCount = -1;
+    }
+
+    private bool NeedsRebuild(int first, int last, int version)
+    {
+        return version != visibleHistoryUpdateCount || first != firstIndex || last < lastPlottedIndex;
+    }
+
+    private struct PendingTrack
+    {
+        internal GroundTrackTruePath Track;
+        internal Vector3[] Points;
+    }
+
+    private int CollectTracks(PendingTrack[] group, VizMessage message, int first, int last, int version)
+    {
+        // Partition by spacecraft index so callback order cannot change group boundaries.
+        // Shrink the group for long histories, down to a single track if needed.
+        int width = Mathf.Clamp(GroupVertexBudget / (last - first + 1), 1, MaxGroupSize);
+        int start = scIndex / width * width;
+        var spacecraft = SpacecraftStateUtilities.SpacecraftList;
+        int end = Mathf.Min(start + width, spacecraft.Count);
+        group[0].Track = this;
+        int size = 1;
+        for (int index = start; index < end; index++)
+        {
+            // Effectors have no orbit line. Only include initialized, visible tracks on this body.
+            if (index == scIndex || index >= message.Spacecraft.Count || !spacecraft[index] ||
+                !spacecraft[index].TryGetComponent<SpacecraftController>(out var controller) ||
+                !controller.orbitLine || !controller.orbitLine.TryGetComponent<OsculatingOrbitLine>(out var orbit))
+                continue;
+            var peer = orbit.groundTrackLineTruePath;
+            if (!peer || !peer.isActiveAndEnabled || peer.sc != controller || peer.scIndex != index ||
+                !peer.truePathLinePlotter.plotWithLineRenderers) continue;
+
+            // A controller can change parent after its track ran. Leave completed tracks and
+            // isolated parent changes to their own callback so the line and marker move together.
+            if (!peer.NeedsRebuild(first, last, version)) continue;
+            peer.UpdateParentBody(message.Spacecraft[index].GroundTrackBodyName);
+            if (peer.bodyIndex == bodyIndex) group[size++].Track = peer;
+        }
+        return size;
+    }
+
+    private void RebuildTracks(VizMessage message, int first, int last, int version)
+    {
+        var frames = MessageList.GetGroundTrackFrames(bodyIndex, first, last, version);
+        var group = ArrayPool<PendingTrack>.Shared.Rent(MaxGroupSize);
+        int rented = 0;
         try
         {
-            for (int i = 0; i < 9; i++)
+            int size = CollectTracks(group, message, first, last, version);
+            for (int j = 0; j < size; j++)
             {
-                DCM_T_CurrentIndex[i] = fixedFrameDCMs[currentIndex,i];
+                group[j].Points = ArrayPool<Vector3>.Shared.Rent(frames.Length);
+                rented++;
+                var plotter = group[j].Track.truePathLinePlotter;
+                plotter.lineColors.Clear();
+                plotter.colorChangeIndices.Clear();
             }
 
-            DCM_T_CurrentIndex = OrbitVectorMath.TransposeMatrix(DCM_T_CurrentIndex);
-        }
-        catch
-        {
-            Debug.Log(
-                $"Broken for current Index of {currentIndex} given MessageList.CurrentIndex: {MessageList.CurrentIndex} and FirstIndex of Plotted messages ({MessageList.FirstMessageIndexOfPlottedMessages}");
-        }
-
-        double[] fixedPosition = {0, 0, 0};
-        for (int i = 0; i < truePathLinePlotter.pointsToDrawOnscreen.Length; i++)
-        {
-            for (int j = 0; j < 3; j++)
+            // Messages store all spacecraft for one time step together. Visit each row once per group.
+            for (int i = 0; i < frames.Length; i++)
             {
-                fixedPosition[j] = fixedFrameRelativePositions_BSK[i, j];
+                ref readonly var frame = ref frames[i];
+                for (int j = 0; j < size; j++)
+                {
+                    var track = group[j].Track;
+                    var craft = frame.Spacecraft[track.scIndex];
+                    group[j].Points[i] = frame.BodyFixedPoint(craft);
+                    track.truePathLinePlotter.RecordLineColor(first + i, craft);
+                }
             }
 
-            fixedPosition = OrbitVectorMath.ApplyTransformationMatrixToVector(DCM_T_CurrentIndex, fixedPosition);
-            fixedPosition = OrbitVectorMath.TransformFromBSKCStoUnity(fixedPosition);
-            truePathLinePlotter.pointsToDrawOnscreen[i] = OrbitVectorMath.ReturnVector3(fixedPosition);
-            truePathLinePlotter.pointsToDrawOnscreen[i] = bodyOffsetFactor*truePathLinePlotter.pointsToDrawOnscreen[i].normalized;
+            for (int j = 0; j < size; j++)
+            {
+                var track = group[j].Track;
+                track.truePathLinePlotter.PlotPointsTruePathLineRenderers(group[j].Points, first, frames.Length);
+                track.visibleHistoryUpdateCount = version;
+                track.firstIndex = first;
+                track.lastPlottedIndex = last;
+                // Each track updates its own transform and marker, even if playback is paused.
+                track.markerIndex = -1;
+            }
         }
-
-        markerSphere.transform.localPosition = truePathLinePlotter.pointsToDrawOnscreen[currentIndex];
-        truePathLinePlotter.PlotPointsTruePathLineRenderers();
+        finally
+        {
+            for (int j = 0; j < rented; j++) ArrayPool<Vector3>.Shared.Return(group[j].Points);
+            ArrayPool<PendingTrack>.Shared.Return(group, clearArray: true);
+        }
     }
-    
+
     public void ToggleTruePathGroundTrackLine(bool isOn)
     {
-        truePathLinePlotter.ToggleLinePlotters(false,isOn);
+        truePathLinePlotter.ToggleLinePlotters(false, isOn);
         markerSphere.SetActive(isOn);
-        if (isOn)
-        {
-            UpdateMarkerAppearance();
-        }
+        if (isOn) UpdateMarkerAppearance();
     }
 
     public void UpdateMarkerAndLineRendererLineThickness(float newValue)
     {
         UpdateMarkerAppearance();
         truePathLinePlotter.UpdateLineThickness(newValue);
-        forceGroundTrackUpdate = true;
     }
 
     private void UpdateMarkerAppearance()
     {
-        markerSphere.transform.localScale = (CelestialBodyStateUtilities.ViewIsLocal?(CelestialBodyStateUtilities.ViewIsSpacecraftLocal?scMarkerScale:planetMarkerScale):helioMarkerScale)*Vector3.one;
+        float scale = CelestialBodyStateUtilities.ViewIsSpacecraftLocal ? SpacecraftMarkerScale : PlanetMarkerScale;
+        markerSphere.transform.localScale = (CelestialBodyStateUtilities.ViewIsLocal ? scale : HelioMarkerScale) * Vector3.one;
+    }
+}
+
+/// <summary>Body state and spacecraft at one instant of the visible ground-track history.</summary>
+internal readonly struct GroundTrackFrame
+{
+    private const float BodyOffsetFactor = 1.001f; // body radii
+    internal readonly Google.Protobuf.Collections.RepeatedField<VizMessage.Types.Spacecraft> Spacecraft;
+    private readonly double originX, originY, originZ;
+    private readonly double r00, r01, r02, r10, r11, r12, r20, r21, r22;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal GroundTrackFrame(VizMessage message, int bodyIndex)
+    {
+        Spacecraft = message.Spacecraft;
+        var body = message.CelestialBodies[bodyIndex];
+        var p = body.Position;
+        var r = CelestialBodyStateUtilities.BodyRotationOrIdentity(body);
+        originX = p[0];
+        originY = p[1];
+        originZ = p[2];
+        r00 = r[0];
+        r01 = r[1];
+        r02 = r[2];
+        r10 = r[3];
+        r11 = r[4];
+        r12 = r[5];
+        r20 = r[6];
+        r21 = r[7];
+        r22 = r[8];
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal Quaternion BodyRotation()
+    {
+        // The DCM rows are body axes in inertial coordinates. Unity forward is -X and up is +Z in Basilisk.
+        var forward = new Vector3((float)-r01, (float)-r02, (float)r00);
+        var up = new Vector3((float)r21, (float)r22, (float)-r20);
+        return forward == Vector3.zero ? Quaternion.identity : Quaternion.LookRotation(forward, up);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal Vector3 BodyFixedPoint(VizMessage.Types.Spacecraft craft)
+    {
+        // Keep the inertial subtraction and rotation in double precision before mapping (x, y, z) to (y, z, -x).
+        var position = craft.Position;
+        double x = position[0] - originX;
+        double y = position[1] - originY;
+        double z = position[2] - originZ;
+        double fixedX = r00 * x + r01 * y + r02 * z;
+        double fixedY = r10 * x + r11 * y + r12 * z;
+        double fixedZ = r20 * x + r21 * y + r22 * z;
+        return BodyOffsetFactor * new Vector3((float)fixedY, (float)fixedZ, (float)-fixedX).normalized;
     }
 }

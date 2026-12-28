@@ -25,6 +25,10 @@ using UnityEngine;
 /// </summary>
 public class CSSUtilities : MonoBehaviour
 {
+	internal static bool WithinLimits(double value, double minimum, double maximum) =>
+		double.IsFinite(minimum) && double.IsFinite(maximum) && maximum > minimum &&
+		value >= minimum && value <= maximum;
+
 	public static Dictionary<int, List<int>> GetCSSGroups(int spacecraftIndex){
 		Dictionary<int, List<int>> cssGroups = new Dictionary<int,List<int>>();
 		for(int i = 0; i < MessageList.FirstMessage.Spacecraft[spacecraftIndex].CSS.Count; i++){
@@ -41,7 +45,7 @@ public class CSSUtilities : MonoBehaviour
 		return cssGroups;
 	}
 
-	public static Vector3[] BuildHemisphereMesh(GameObject meshOwner, int numberOfRings, int numVertices, float angle, bool outside, bool inside, float sphereRadius =1f)
+	public static Vector3[] BuildHemisphereMesh(GameObject meshOwner, int numberOfRings, int numVertices, float angle, bool outside, bool inside, float sphereRadius = 1f, Mesh reuse = null)
 	{
 		
 		int numRings = numberOfRings;
@@ -51,10 +55,9 @@ public class CSSUtilities : MonoBehaviour
 		}
 		string meshName = "hemisphere" + numVertices + "Rings" +numRings + "angle" + angle + (outside?"o":"") + (inside?"i":"");
 		meshOwner.name = meshName+"Object";
-		Mesh mesh=new Mesh
-		{
-			name = meshName
-		};
+		Mesh mesh = reuse ? reuse : new Mesh();
+		if (reuse) mesh.Clear();
+		mesh.name = meshName;
 
 		int multiplier=(outside?1:0)+(inside?1:0);
 		int offset=(outside&&inside?(numRings*numVertices+1):0);
@@ -191,13 +194,13 @@ public class CSSUtilities : MonoBehaviour
 			mf=meshOwner.AddComponent<MeshFilter>();
 		}
 
-		mf.mesh = mesh;
+		mf.sharedMesh = mesh;
 
 		MeshRenderer mr = meshOwner.GetComponent<MeshRenderer>();
 		if (mr == null){
 		 	mr = meshOwner.AddComponent<MeshRenderer>();
 		}
-		mr.material = ((Material)Resources.Load("Materials/Spacecraft_HUD/EllipsoidMat"));
+		if (!reuse) mr.sharedMaterial = Resources.Load<Material>("Materials/Spacecraft_HUD/EllipsoidMat");
 		if (!VizardGUISettings.UseShellLighting)
 		{
 			VizardGUISettings.SetShellLighting(true);
@@ -214,7 +217,8 @@ public class CSSUtilities : MonoBehaviour
 	{
 		foreach (var t in MessageList.FirstMessage.Spacecraft[spacecraftIndex].CSS)
 		{
-			Vector3 cssPosition = OrbitVectorMath.ReturnVector3(t.Position.ToArray());
+			if (!HudGeometry.ValidMount(t.Position, t.NormalVector)) continue;
+			Vector3 cssPosition = new Vector3((float)t.Position[0], (float)t.Position[1], (float)t.Position[2]);
 			if (cssPosition !=Vector3.zero){
 				return false;
 			}

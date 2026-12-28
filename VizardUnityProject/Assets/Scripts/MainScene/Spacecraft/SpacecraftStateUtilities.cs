@@ -18,6 +18,7 @@
  */
 using System.Collections.Generic;
 using UnityEngine;
+using Unity.Mathematics;
 using VizProtobufferMessage;
 /// <summary>
 /// Static class providing methods and object references for spacecraft instantiated for the current scenario.
@@ -32,10 +33,10 @@ public static class SpacecraftStateUtilities{
     private static List<string> instrumentsList;
     private static List<string> actuatorsList;
 	
+    private static int chiefHistoryCount;
     public static double[,] ChiefPositions;
     public static double[,] ChiefDCMs;
-    private static int relativeTruePathChangeCount = -2;
-    private static int visibleHistoryUpdateCount = -2;
+    private static (int chief, int parent, int mode, int historyVersion, int firstMessage)? chiefHistoryKey;
 
     public static float DefaultLocalViewSpacecraftScale = 5f;
     public static float DefaultHelioViewSpacecraftScale = 5f;
@@ -119,10 +120,9 @@ public static class SpacecraftStateUtilities{
         {
             return Quaternion.identity;
         }
-        double[] spacecraftMRPBSK = {spacecraft.Rotation[0], spacecraft.Rotation[1], spacecraft.Rotation[2]};
-
-        //Send it off to be converted to a quaternion and into the Unity left handed CS
-        return OrbitVectorMath.ConvertRightHandedMRPtoLeftHandedQuaternion(spacecraftMRPBSK);
+        var rotation = spacecraft.Rotation;
+        return OrbitVectorMath.ConvertRightHandedMRPtoLeftHandedQuaternion(
+            new double3(rotation[0], rotation[1], rotation[2]));
     }
 
 	
@@ -145,141 +145,60 @@ public static class SpacecraftStateUtilities{
         return completeBounds;
     }
 
-    public static void ResetOrbitLines(){
-        //Use this to reset the list of position points when messages get compressed
-        foreach (GameObject sc in ParentSpacecraftList){
-            sc.GetComponent<SpacecraftController>().orbitLine.GetComponent<OsculatingOrbitLine>().truePathOrbitLine.InitializeTruePathLine(sc, sc.GetComponent<SpacecraftController>().spacecraftIndex );
-        }
-    }
-	
-    public static void UpdateChiefSpacecraft(int newChiefIndex=-1, bool parentBodyChange=false)
+    public static void UpdateChiefSpacecraft(int newChiefIndex)
     {
-        if ((VizardGUISettings.RelativeTruePathChangeCount != relativeTruePathChangeCount)||(MessageList.VisibleHistoryUpdateCount!= visibleHistoryUpdateCount)||(parentBodyChange))
-        {
-            VizardGUISettings.ChiefSpacecraftIndex = newChiefIndex;
-            int chiefSCParentBodyIndex = SpacecraftList[newChiefIndex].GetComponent<SpacecraftController>().spacecraftParentBodyIndex;
-            relativeTruePathChangeCount = VizardGUISettings.RelativeTruePathChangeCount;
-            visibleHistoryUpdateCount = MessageList.VisibleHistoryUpdateCount;
-			
-            ChiefPositions = MessageList.GetPositionHistoryBSK(true, newChiefIndex);
-            double[,] chiefVelocities = MessageList.GetVelocityHistoryBSK(true, newChiefIndex);
-            ChiefDCMs = new double[chiefVelocities.GetLength(0), 9];
-			
-            double[,] parentPositions = MessageList.GetPositionHistoryBSK(false, chiefSCParentBodyIndex);
-            double[,] parentVelocities = MessageList.GetVelocityHistoryBSK(false, chiefSCParentBodyIndex);
+        VizardGUISettings.ChiefSpacecraftIndex = newChiefIndex;
+        if (VizardGUISettings.SpacecraftRelativeOrbitMode == 3) return; // Inertial axes need no rotation history.
 
-            double[] relativePosition = {0,0,0};
-            double[] relativeVelocity = {0, 0, 0};
-            for (int i = 0; i < ChiefPositions.GetLength(0); i++)
-            {
-                for (int j = 0; j < 3; j++)
-                {
-                    relativePosition[j] = ChiefPositions[i, j] - parentPositions[i, j];
-                    relativeVelocity[j] = chiefVelocities[i, j] - parentVelocities[i, j];
-                }
-
-                double[] DCM;
-                if (VizardGUISettings.SpacecraftRelativeOrbitMode == 2)
-                {
-                    DCM = OrbitVectorMath.CalculateVelocityFrame(relativePosition, relativeVelocity);
-                }
-                else
-                {
-                    DCM = OrbitVectorMath.CalculateHillFrame(relativePosition, relativeVelocity);
-                }
-                for (int j = 0; j < 9; j++)
-                {
-                    ChiefDCMs[i, j] = DCM[j];
-                }
-            }
-        }
-    }
-	
-    public static void AppendChiefSpacecraftData(int currentMsgCount)
-    {
-        int oldArrayLength = ChiefPositions.GetLength(0);
-        if (oldArrayLength < currentMsgCount)
-        {
-            double[,] newChiefPositions = new double[currentMsgCount, 3];
-            double[,] newChiefDCMs = new double[currentMsgCount, 9];
-			
-            for (int i = 0; i < oldArrayLength; i++)
-            {
-                for (int j = 0; j < 3; j++)
-                {
-                    newChiefPositions[i, j] = ChiefPositions[i, j];
-                }
-				
-                for (int j = 0; j < 9; j++)
-                {
-                    newChiefDCMs[i, j] = ChiefDCMs[i, j];
-                }
-            }
-			
-            int chiefSCParentBodyIndex = SpacecraftList[VizardGUISettings.ChiefSpacecraftIndex]
-                .GetComponent<SpacecraftController>().spacecraftParentBodyIndex;
-
-            for (int k = oldArrayLength; k < currentMsgCount; k++)
-            {
-                VizMessage message = MessageList.GetMessageAtIndex(k);
-                for (int i = 0; i < 3; i++)
-                {
-                    newChiefPositions[k, i] =
-                        message.Spacecraft[VizardGUISettings.ChiefSpacecraftIndex].Position[i];
-                }
-				
-                double[] relativePosition = new double[3];
-                double[] relativeVelocity = new double[3];
-
-                for (int j = 0; j < 3; j++)
-                {
-                    relativePosition[j] = newChiefPositions[k, j] -
-                                          message.CelestialBodies[chiefSCParentBodyIndex].Position[j];
-                    relativeVelocity[j] = message.Spacecraft[VizardGUISettings.ChiefSpacecraftIndex].Velocity[j] -
-                                          message.CelestialBodies[chiefSCParentBodyIndex].Velocity[j];
-                }
-
-                double[] chiefDCM;
-                if (VizardGUISettings.SpacecraftRelativeOrbitMode == 1) //Calc Hill Frame
-                {
-                    chiefDCM = OrbitVectorMath.CalculateHillFrame(relativePosition, relativeVelocity);
-                }
-                else //Velocity Frame
-                {
-                    chiefDCM = OrbitVectorMath.CalculateVelocityFrame(relativePosition, relativeVelocity);
-                }
-
-                for (int j = 0; j < 9; j++)
-                {
-                    newChiefDCMs[k, j] = chiefDCM[j];
-                }
-            }
-
-            ChiefDCMs = newChiefDCMs;
-            ChiefPositions = newChiefPositions;
-        }
+        int parent = SpacecraftList[newChiefIndex].GetComponent<SpacecraftController>().spacecraftParentBodyIndex;
+        int first = MessageList.FirstMessageIndexOfPlottedMessages;
+        EnsureChiefHistory(newChiefIndex, parent, first, MessageList.LastMessageIndexOfPlottedMessages - first + 1);
     }
 
-    public static Color GetOscOrbitColor(int scIndex)
+    internal static void EnsureChiefHistory(int chief, int parent, int firstMessage, int count)
     {
-        Color lineColor= Color.black;
-        int colorCount = MessageList.CurrentMessage.Spacecraft[scIndex].OscOrbitLineColor.Count;
-        if (colorCount >= 3)
+        // Every orbit line shares the same chief. A line changing frames does not invalidate that history.
+        int mode = VizardGUISettings.SpacecraftRelativeOrbitMode;
+        var key = (chief, parent, mode, MessageList.VisibleHistoryUpdateCount, firstMessage);
+        int firstRow = 0;
+        if (chiefHistoryKey == key)
         {
-            if (MessageList.CurrentMessage.Spacecraft[scIndex].OscOrbitLineColor[0] >= 0)
-            {
-                lineColor = new Color(
-                    MessageList.CurrentMessage.Spacecraft[scIndex].OscOrbitLineColor[0] / 255f,
-                    MessageList.CurrentMessage.Spacecraft[scIndex].OscOrbitLineColor[1] / 255f,
-                    MessageList.CurrentMessage.Spacecraft[scIndex].OscOrbitLineColor[2] / 255f, 1f);
-                if (colorCount >= 4)
-                {
-                    lineColor.a = MessageList.CurrentMessage.Spacecraft[scIndex].OscOrbitLineColor[3] / 255f;
-                }
-				
-            }
+            if (count == chiefHistoryCount) return;
+            if (DataManager.IsLiveSim && count > chiefHistoryCount) firstRow = chiefHistoryCount;
         }
-        return lineColor;
+
+        var positions = OrbitHistory.Resize(ChiefPositions, count, 3, firstRow);
+        var rotations = OrbitHistory.Resize(ChiefDCMs, count, 9, firstRow);
+        double3 relativePosition = default;
+        double3 relativeVelocity = default;
+        for (int i = firstRow; i < count; i++)
+        {
+            var message = MessageList.GetMessageAtIndex(firstMessage + i);
+            var spacecraft = message.Spacecraft[chief];
+            var body = parent == -1 ? null : message.CelestialBodies[parent];
+            for (int j = 0; j < 3; j++)
+            {
+                positions[i, j] = spacecraft.Position[j];
+                relativePosition[j] = positions[i, j] - (body?.Position[j] ?? 0);
+                relativeVelocity[j] = spacecraft.Velocity[j] - (body?.Velocity[j] ?? 0);
+            }
+
+            OrbitHistory.StoreFrame(rotations, i, relativePosition, relativeVelocity, hill: mode != 2);
+        }
+
+        chiefHistoryCount = count;
+        ChiefPositions = positions;
+        ChiefDCMs = rotations;
+        chiefHistoryKey = key;
+    }
+
+    public static Color GetOscOrbitColor(int scIndex) => GetOscOrbitColor(scIndex, Color.black);
+
+    internal static Color GetOscOrbitColor(int scIndex, Color fallback)
+    {
+        var rgba = MessageList.CurrentMessage.Spacecraft[scIndex].OscOrbitLineColor;
+        if (rgba.Count < 3 || rgba[0] < 0) return fallback;
+        return new Color(rgba[0] / 255f, rgba[1] / 255f, rgba[2] / 255f, rgba.Count >= 4 ? rgba[3] / 255f : 1f);
     }
 
     public static float GetMeshDimension(int scIndex)
@@ -482,8 +401,9 @@ public static class SpacecraftStateUtilities{
         actuatorsList = null;
         ChiefPositions = new double[,]{};
         ChiefDCMs = new double[,]{};
-        relativeTruePathChangeCount = -2;
-        visibleHistoryUpdateCount = -2;
+        chiefHistoryCount = 0;
+        chiefHistoryKey = null;
+        OsculatingOrbitLine.ResetChiefOrbit();
 
         DefaultLocalViewSpacecraftScale = 5f;
         DefaultHelioViewSpacecraftScale = 5f;

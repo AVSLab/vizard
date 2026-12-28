@@ -17,6 +17,7 @@
 
  */
 using UnityEngine;
+using Unity.Profiling;
 using TMPro;
 /// <summary>
 /// Forces text label to track onscreen object's location 
@@ -26,55 +27,88 @@ public class ObjectLabel : MonoBehaviour
 	public Transform targetTransform;
 	public Vector2 screenOffset;
 	public Camera cameraToUse;
-	public bool updatePosition=true;
+	public bool updatePosition = true;
+	internal SpacecraftController spacecraft;
 	private RectTransform mainCanvasRect;
-	
-    // Start is called before the first frame update
-    void Start()
-    {
+	private RectTransform labelRect;
+	private TextMeshProUGUI labelText;
+	private static readonly ProfilerMarker MoveMarker = new ProfilerMarker("Vizard.MoveLabel");
+	private static readonly ProfilerMarker VisibilityMarker = new ProfilerMarker("Vizard.SetLabelVisibility");
+
+	private void Start()
+	{
 		cameraToUse = Camera.main;
-		mainCanvasRect =VizardGUISettings.GUICanvas.GetComponent<RectTransform>();
-    }
+		mainCanvasRect = VizardGUISettings.GUICanvas.GetComponent<RectTransform>();
+		labelRect = GetComponent<RectTransform>();
+	}
 
 	public void InitializeLabel(string displayText, Transform target, Vector2 offset, int alignment = 1){
-		TextMeshProUGUI myText = GetComponent<TextMeshProUGUI>();
-		myText.text = displayText;
-		myText.fontSize = LabelMaker.FontSize;
+		labelText = GetComponent<TextMeshProUGUI>();
+		labelText.text = displayText;
+		labelText.fontSize = LabelMaker.FontSize;
 		targetTransform = target;
 		screenOffset = offset;
 
 		if (alignment  == 0){
-			myText.alignment = TextAlignmentOptions.MidlineLeft;
+			labelText.alignment = TextAlignmentOptions.MidlineLeft;
 		}else if (alignment  == 2){
-			myText.alignment = TextAlignmentOptions.MidlineRight;
+			labelText.alignment = TextAlignmentOptions.MidlineRight;
 		}
 	}
 
-    // Update is called once per frame
-    void Update()
-    {
-		if (updatePosition){
-			#if VIZARD_OPENXR
-			Vector2 localPoint;
-			Vector2 screenPointOfObject =
-				RectTransformUtility.WorldToScreenPoint(cameraToUse, targetTransform.position);
-			RectTransformUtility.ScreenPointToLocalPointInRectangle(mainCanvasRect, screenPointOfObject, cameraToUse,
-				out localPoint);
-			Vector3 localPoint3D = new Vector3(localPoint.x, localPoint.y, 1f);
-			GetComponent<RectTransform>().localPosition = localPoint3D;
+	private void Update()
+	{
+		if (!updatePosition) return;
+
+#if VIZARD_OPENXR
+		if (spacecraft && !UpdateVisibility(true)) return;
+		Vector2 screen = RectTransformUtility.WorldToScreenPoint(cameraToUse, targetTransform.position);
+		RectTransformUtility.ScreenPointToLocalPointInRectangle(mainCanvasRect, screen, cameraToUse, out var local);
+		var position = new Vector3(local.x, local.y, 1f);
+		if (!labelRect.localPosition.Equals(position)) labelRect.localPosition = position;
 #else
-			Vector3 currentTargetTransformPosition = cameraToUse.WorldToScreenPoint((targetTransform.position));
-			Vector2 maxDims = new Vector2( mainCanvasRect.rect.x, mainCanvasRect.rect.y);
-			float factorScreenScale = 1 / mainCanvasRect.localScale.x;  //x and y scales should be the same value
-			if (currentTargetTransformPosition.z>0){
-				GetComponent<RectTransform>().anchoredPosition =
- factorScreenScale*new Vector2(currentTargetTransformPosition.x+screenOffset.x, currentTargetTransformPosition.y+screenOffset.y); 
-			}else{
-				//Keep the label off the screen if it's behind the main camera
-				GetComponent<RectTransform>().anchoredPosition =
- factorScreenScale*new Vector2(maxDims.x+100,  maxDims.y+100);
-			}
-#endif
+		Vector3 screen = cameraToUse.WorldToScreenPoint(targetTransform.position);
+		Vector2 anchor = new Vector2(screen.x, screen.y) + screenOffset;
+		float scale = mainCanvasRect.localScale.x;
+		if (spacecraft)
+		{
+			bool inView = screen.z > 0 && OverlapsView(anchor, scale);
+			if (!UpdateVisibility(inView)) return;
 		}
-    }
+		else if (screen.z <= 0)
+		{
+			// Other label types manage their own visibility.
+			anchor = mainCanvasRect.rect.position + new Vector2(100, 100);
+		}
+
+		Vector2 position = (1 / scale) * anchor;
+		if (labelRect.anchoredPosition.Equals(position)) return;
+		using (MoveMarker.Auto()) labelRect.anchoredPosition = position;
+#endif
+	}
+
+#if !VIZARD_OPENXR
+	private bool OverlapsView(Vector2 anchor, float scale)
+	{
+		Rect view = cameraToUse.pixelRect;
+		if (view.Contains(anchor)) return true;
+
+		// Floating labels have a zero-size RectTransform. Allow for overflowing text
+		// on either side of the anchor so labels crossing a screen edge stay visible.
+		float width = labelText.preferredWidth * scale;
+		if (anchor.x + width < view.xMin || anchor.x - width > view.xMax) return false;
+		float height = labelText.preferredHeight * scale;
+		return anchor.y + height >= view.yMin && anchor.y - height <= view.yMax;
+	}
+#endif
+
+	private bool UpdateVisibility(bool inView)
+	{
+		bool visible = inView && spacecraft.LabelsVisible();
+		if (labelText.enabled != visible)
+		{
+			using (VisibilityMarker.Auto()) labelText.enabled = visible;
+		}
+		return visible;
+	}
 }

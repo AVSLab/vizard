@@ -50,7 +50,7 @@ public class SaveMessageSubsetPanel : MonoBehaviour
 
 		startIndex.text = startRange.ToString();
 		messageCount = MessageList.TimestepsTotal;
-		endRange = messageCount;
+		endRange = messageCount - 1;
 		endIndex.text = endRange.ToString();
 		fileName.text = "vizSave";
 		startIndex.onEndEdit.AddListener(VerifyValidStart);
@@ -127,18 +127,28 @@ public class SaveMessageSubsetPanel : MonoBehaviour
 	}
 
 	private void ApplyFileSaveOptions(){
-		if (endRange - startRange >0){
+		if (startRange >= 0 && endRange > startRange && endRange < MessageList.TimestepsTotal){
 			if ((filenameToUse != "")&&(filenameToUse!=" ")){
-				MessageList.SaveMessageSubset(filenameToUse+".bin", startRange, endRange);
+				try
+				{
+					MessageList.SaveMessageSubset(filenameToUse + ".bin", startRange, endRange);
+				}
+				catch (System.Exception error)
+				{
+					confirmationPanel.SetActive(false);
+					errorText.color = Color.red;
+					errorText.text = $"Unable to save recording. {error.Message}";
+					return;
+				}
 				confirmationPanel.SetActive(true);
-				confirmationText.text = $"Messages {startRange} to {endRange} were saved to {filenameToUse}.bin. \nFile is available at {filepath}."; //"\nFile is available in the directory containing Vizard application."
+				confirmationText.text = $"Messages {startRange} to {endRange} were saved to {filenameToUse}.bin. \nFile is available at {filepath.text}."; //"\nFile is available in the directory containing Vizard application."
 			}else{
 				errorText.color = Color.red;
 				errorText.text = "Please enter a valid alphanumeric filename string and retry.";
 			}
 		}else{
 			errorText.color = Color.red;
-			errorText.text = "Current message range will create an empty file. Please modify range values and retry.";
+			errorText.text = "Select a valid range of messages and retry.";
 		}
 	}
 

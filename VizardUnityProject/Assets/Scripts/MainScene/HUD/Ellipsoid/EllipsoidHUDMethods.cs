@@ -18,7 +18,6 @@
  */
 using System.Collections.Generic;
 using UnityEngine;
-using VizProtobufferMessage;
 /// <summary>
 /// Sets up and updates an ellipsoid HUD element
 /// </summary>
@@ -31,30 +30,48 @@ public class EllipsoidHUDMethods : MonoBehaviour
     private SpacecraftController mySC;
     private bool inSpriteMode;
     private readonly float alphaValue = 0.6f;
-    // Start is called before the first frame update
+    private Renderer outerSurface;
+    private Renderer innerSurface;
+    private Material plainMaterial;
+    private Material gridMaterial;
+    private MaterialPropertyBlock tint;
+    private bool showingGrid;
+    private static readonly int ColorId = Shader.PropertyToID("_Color");
+
     public void InitializeEllipsoid(int ellipsoidIndex, GameObject parent, int spacecraftIndex, int useGrid)
     {
         eIndex = ellipsoidIndex;
         mySC = parent.GetComponent<SpacecraftController>();
         scIndex = spacecraftIndex;
 
-        if (useGrid == 1)
-        {
-            myEllipsoid.GetComponent<MeshRenderer>().material = Instantiate(Resources.Load("Materials/Spacecraft_HUD/EllipsoidMatWithGrid", typeof(Material)) as Material);
-            myEllipsoidInner.GetComponent<MeshRenderer>().material = Instantiate(Resources.Load("Materials/Spacecraft_HUD/EllipsoidMatWithGrid", typeof(Material)) as Material);
-        }
-
+        outerSurface = myEllipsoid.GetComponent<Renderer>();
+        innerSurface = myEllipsoidInner.GetComponent<Renderer>();
+        plainMaterial = outerSurface.sharedMaterial;
+        tint = new MaterialPropertyBlock();
+        SetGrid(useGrid == 1);
         transform.parent = parent.transform;
+    }
+
+    private void SetGrid(bool show)
+    {
+        if (showingGrid == show) return;
+        if (show && !gridMaterial)
+            gridMaterial = Resources.Load<Material>("Materials/Spacecraft_HUD/EllipsoidMatWithGrid");
+
+        outerSurface.sharedMaterial = innerSurface.sharedMaterial = show ? gridMaterial : plainMaterial;
+        showingGrid = show;
     }
 
     // Update is called once per frame
     void Update()
     {
-
-        VizMessage.Types.Ellipsoid myMsg = MessageList.CurrentMessage.Spacecraft[scIndex].Ellipsoids[eIndex];
-        
-        if ((myMsg.IsOn==1)&&(!inSpriteMode))
+        // A recording can omit a device or have a bad sample. Keep the HUD
+        // active so a later frame or a seek can restore the shape.
+        var shapes = MessageList.CurrentMessage.Spacecraft[scIndex].Ellipsoids;
+        var myMsg = eIndex < shapes.Count ? shapes[eIndex] : null;
+        if (!inSpriteMode && myMsg?.IsOn == 1 && HudGeometry.ValidEllipsoid(myMsg))
         {
+            SetGrid(myMsg.ShowGridLines == 1);
             myEllipsoid.SetActive(true);
  
             //Get position ready 
@@ -94,19 +111,14 @@ public class EllipsoidHUDMethods : MonoBehaviour
                 myEllipsoid.transform.localScale = locScale;
             }
 
-            //Lastly apply color
+            // Keep the tint local to this HUD and preserve it across grid changes.
             if (myMsg.Color.Count >= 3)
             {
-                if (myMsg.Color.Count >= 4)
-                {
-                    myEllipsoid.GetComponent<Renderer>().material.color = new Color(myMsg.Color[0] / 255f, myMsg.Color[1] / 255f, myMsg.Color[2] / 255f, myMsg.Color[3]/255f);
-                    myEllipsoidInner.GetComponent<Renderer>().material.color = new Color(myMsg.Color[0] / 255f, myMsg.Color[1] / 255f, myMsg.Color[2] / 255f, myMsg.Color[3]/255f);
-                }
-                else
-                {
-                   myEllipsoid.GetComponent<Renderer>().material.color = new Color(myMsg.Color[0] / 255f, myMsg.Color[1] / 255f, myMsg.Color[2] / 255f, alphaValue);
-                   myEllipsoidInner.GetComponent<Renderer>().material.color = new Color(myMsg.Color[0] / 255f, myMsg.Color[1] / 255f, myMsg.Color[2] / 255f, alphaValue);
-                }
+                float alpha = myMsg.Color.Count >= 4 ? myMsg.Color[3] / 255f : alphaValue;
+                tint.SetColor(ColorId, new Color(myMsg.Color[0] / 255f, myMsg.Color[1] / 255f,
+                    myMsg.Color[2] / 255f, alpha));
+                outerSurface.SetPropertyBlock(tint);
+                innerSurface.SetPropertyBlock(tint);
             }
         }
         else

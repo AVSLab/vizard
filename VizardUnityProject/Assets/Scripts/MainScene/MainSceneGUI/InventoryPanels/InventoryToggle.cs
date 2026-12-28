@@ -33,6 +33,7 @@ public class InventoryToggle : MonoBehaviour
 	public bool isPrimitive;
 	public bool modelIsSphere; //Needed for selecting appropriate collider for celestial body objects
 	public string pathToModelResource;
+	internal string ImportedModelPath { get; set; }
 	public string modelName;
 
 	//Use this to set up toggles for models that are primitives or are available as resources within the application

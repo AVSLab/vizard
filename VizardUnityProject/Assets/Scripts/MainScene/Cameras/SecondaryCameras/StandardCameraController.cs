@@ -41,6 +41,7 @@ public class StandardCameraController : MonoBehaviour {
 	{
 		secondaryCameraHUD = GetComponent<SecondaryCameraHUDMethods>();
 		MainCameraUtilities.SecondaryCameras.Add(GetComponent<Camera>());
+		gameObject.AddComponent<SpacecraftCameraShadows>();
 		myAttachedBody = SpacecraftStateUtilities.ParentSpacecraftList[0];
 		if (myAttachedBody == null)
 		{

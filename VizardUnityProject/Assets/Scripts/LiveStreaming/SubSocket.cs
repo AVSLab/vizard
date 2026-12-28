@@ -17,10 +17,11 @@
 
  */
 
+using System;
+using System.Collections.Generic;
 using System.Threading;
 using NetMQ;
 using NetMQ.Sockets;
-using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
@@ -28,9 +29,11 @@ using UnityEngine;
 /// </summary>
 public class SubSocket
 {
+    // NetMQ wakes on traffic. The timeout only bounds how long an idle worker waits to notice Stop().
+    private static readonly TimeSpan SocketWait = TimeSpan.FromMilliseconds(25);
     private readonly Thread listenerWorker; //Thread to receive Basilisk NetMQ messages
 
-    private bool listenerCancelled; //Flag to shutdown listenerWorker thread and cleanup
+    private volatile bool listenerCancelled; //Flag to shutdown listenerWorker thread and cleanup
     private SubscriberSocket subSocket; //NetMQ SubscriberSocket
 
     private string address; //Basilisk Broadcast-Only Socket address 
@@ -65,6 +68,7 @@ public class SubSocket
             AsyncIO.ForceDotNet.Force();
             subSocket = new SubscriberSocket();
             subSocket.Options.ReceiveHighWatermark = 1000;
+            Debug.Log("Subscribe socket connecting to " + address + ".");
             subSocket.Connect(address);
         }
         catch
@@ -100,26 +104,28 @@ public class SubSocket
     /// </summary>
     private void ListenerWork(List<string> subscriptions)
     {
-        AsyncIO.ForceDotNet.Force();
-
-        Debug.Log("Subscribe socket connecting to " + address + ".");
-        subSocket.Options.ReceiveHighWatermark = 1000;
-        subSocket.Connect(address);
-        foreach (var subType in subscriptions)
+        using (subSocket)
         {
-            subSocket.Subscribe(subType);
+            foreach (var subType in subscriptions)
+            {
+                subSocket.Subscribe(subType);
+            }
+            ProcessBroadcasts(subSocket);
         }
+    }
 
+    internal void ProcessBroadcasts(IReceivingSocket broadcasts)
+    {
         while (!listenerCancelled)
         {
-            NetMQMessage message = new NetMQMessage();
-            if (!subSocket.TryReceiveMultipartMessage(ref message)) continue;
-            messageDelegate(message);
-        }
+            // NetMQ allocates the message only on receipt. The callback may retain it.
+            NetMQMessage message = null;
+            if (!broadcasts.TryReceiveMultipartMessage(SocketWait, ref message) || listenerCancelled)
+            {
+                continue;
+            }
 
-        if (listenerCancelled)
-        {
-            subSocket.Dispose();
+            messageDelegate(message);
         }
     }
 }

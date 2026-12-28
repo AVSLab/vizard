@@ -40,6 +40,12 @@ public class SkyboxDropdown : MonoBehaviour {
 		{"Black", "solid"}
 	};
 	private AsyncOperationHandle<Material> skyboxHandle;
+	private FileInfo importedFile;
+	private Texture2D importedTexture;
+	private Material importedMaterial;
+	private bool skyboxApplied;
+	// A completed handle can still be waiting for its main-thread callback.
+	internal bool SkyboxReady => !skyboxHandle.IsValid() || skyboxApplied;
 
 	void Start(){
 		
@@ -87,54 +93,94 @@ public class SkyboxDropdown : MonoBehaviour {
 		dropdownTitle.text = "Skybox";
 	}
 
+	private static bool UsesSceneBackground(Camera camera)
+	{
+		return !camera.TryGetComponent<InstrumentCameraMethods>(out var instrument) ||
+		       !instrument.usingCustomSkyboxForCamera;
+	}
+
+	private static void ApplySceneMaterial(Material material)
+	{
+		foreach (Camera camera in Camera.allCameras)
+		{
+			if (!UsesSceneBackground(camera) || !camera.TryGetComponent<Skybox>(out var sky)) continue;
+			camera.clearFlags = CameraClearFlags.Skybox;
+			sky.material = material;
+		}
+	}
+
 	private void UseResourcesSkyboxTexture(string location)
 	{
 		Debug.Log("Trying to load " + location);
-		Material newMaterial =
-			Instantiate(Resources.Load(location) as Material);
+		var newMaterial = Resources.Load<Material>(location);
 
 		VizardGUISettings.SkyboxIsTexture = true;
-		foreach (Camera currentCamera in Camera.allCameras){
-			currentCamera.clearFlags = CameraClearFlags.Skybox;
-			currentCamera.GetComponent<Skybox> ().material = newMaterial;
-		}
-
-		VizardGUISettings.CurrentSkybox = name;
+		ApplySceneMaterial(newMaterial);
+		ReleaseImportedSkybox();
+		VizardGUISettings.CurrentSkybox = skyboxNames[1];
 
 		ReleaseHandle();
 	}
 	
 	private void UseAddressableSkyboxTexture(string address){
+		ReleaseHandle();
 		VizardGUISettings.SkyboxIsTexture = true;
 		skyboxHandle = Addressables.LoadAssetAsync<Material>(address);
 		skyboxHandle.Completed += SkyboxHandleLoaded;
 
 	}
 
-	private static void SkyboxHandleLoaded(AsyncOperationHandle<Material> operation)
+	private void SkyboxHandleLoaded(AsyncOperationHandle<Material> operation)
 	{
-		if (operation.Status == AsyncOperationStatus.Succeeded)
+		if (!skyboxHandle.IsValid() || !operation.Equals(skyboxHandle)) return;
+		var material = operation.Status == AsyncOperationStatus.Succeeded ? operation.Result : null;
+		if (!material)
 		{
-			foreach (Camera currentCamera in Camera.allCameras)
-			{
-				currentCamera.clearFlags = CameraClearFlags.Skybox;
-				currentCamera.GetComponent<Skybox>().material = Instantiate(operation.Result);
-			}
+			Debug.LogWarning("Failed to load the ESO skybox. Using the NASA star map.");
+			material = Resources.Load<Material>("Materials/Skyboxes/NASA_SVS_StarMap");
 		}
-		else
-		{
-			Debug.Log($"Asset for skybox material failed to load.");
-		}
+		ApplySceneMaterial(material);
+		ReleaseImportedSkybox();
+		skyboxApplied = true;
 	}
+
 	private void ChangeCameraBackgroundToSolidColor(Color newColor){
 		VizardGUISettings.SkyboxIsTexture = false;
 		VizardGUISettings.SkyboxColor = newColor;
 		foreach (Camera currentCamera in Camera.allCameras){
+			if (!UsesSceneBackground(currentCamera)) continue;
 			currentCamera.clearFlags = CameraClearFlags.SolidColor;
 			currentCamera.backgroundColor = newColor;
 		}
 
+		ReleaseImportedSkybox();
 		ReleaseHandle();
+	}
+
+	private void ReleaseImportedSkybox()
+	{
+		if (importedMaterial) Destroy(importedMaterial);
+		if (importedTexture) Destroy(importedTexture);
+		importedMaterial = null;
+		importedTexture = null;
+		importedFile = null;
+	}
+
+	// Cache only the active import. A path, length or modification time
+	// change invalidates it even if the dropdown label is unchanged.
+	private static FileInfo FileSnapshot(string path)
+	{
+		try
+		{
+			var file = new FileInfo(path);
+			return file.Exists ? file : null;
+		}
+		catch (System.Exception error) when (error is IOException || error is System.UnauthorizedAccessException ||
+		                                     error is System.ArgumentException || error is System.NotSupportedException)
+		{
+			// A failed metadata lookup must not suppress the normal import error or fallback.
+			return null;
+		}
 	}
 
 	private bool UseImportedSkyboxTexture(string filepath){
@@ -144,42 +190,44 @@ public class SkyboxDropdown : MonoBehaviour {
 		{
 			fullPath = Path.GetFullPath(fullPath, Path.GetDirectoryName(DataManager.FilePath));
 		}
-		Texture2D newTex = CameraMessageUtilities.LoadTextureImage (fullPath);
-		if (newTex != null)
+		var file = FileSnapshot(fullPath);
+		bool reuse = importedMaterial && importedTexture && importedFile != null && file != null &&
+			file.FullName == importedFile.FullName && file.Length == importedFile.Length &&
+			file.LastWriteTimeUtc == importedFile.LastWriteTimeUtc;
+		if (!reuse)
 		{
-			Material newMaterial =
-				Instantiate(Resources.Load("Materials/Skyboxes/InstrumentCamera") as Material);
-			newMaterial.mainTexture = newTex;
-			newMaterial.name = skyboxName;
-			if (!skyboxOptions.ContainsKey(skyboxName))
+			ReleaseImportedSkybox();
+			importedTexture = CameraMessageUtilities.LoadTextureImage(fullPath);
+			if (importedTexture)
 			{
-				skyboxNames.Add(skyboxName);
-				skyboxOptions.Add(skyboxName, filepath);
-				AddListOptionToDropdown();
+				importedFile = file;
+				importedMaterial = Instantiate(Resources.Load<Material>("Materials/Skyboxes/InstrumentCamera"));
+				importedMaterial.mainTexture = importedTexture;
+				importedMaterial.name = skyboxName;
+				if (!skyboxOptions.ContainsKey(skyboxName))
+				{
+					skyboxNames.Add(skyboxName);
+					skyboxOptions.Add(skyboxName, filepath);
+					AddListOptionToDropdown();
+				}
+				else if (skyboxNames.IndexOf(skyboxName) > 3)
+					skyboxOptions[skyboxName] = filepath;
 			}
-
+		}
+		if (importedMaterial)
+		{
 			VizardGUISettings.SkyboxIsTexture = true;
-			foreach (Camera currentCamera in Camera.allCameras)
-			{
-				bool applyForThisCamera = true;
-				InstrumentCameraMethods instrumentCameraMethods = currentCamera.GetComponent<InstrumentCameraMethods>();
-				if ((instrumentCameraMethods != null)&&(instrumentCameraMethods.usingCustomSkyboxForCamera))
-				{
-					applyForThisCamera = false;
-				}
-				if (applyForThisCamera)
-				{
-					currentCamera.clearFlags = CameraClearFlags.Skybox;
-					currentCamera.GetComponent<Skybox>().material = newMaterial;
-				}
-			}
-
+			ApplySceneMaterial(importedMaterial);
 			VizardGUISettings.CurrentSkybox = skyboxName;
 			ReleaseHandle();
 			return true;
 		}
 
-		string errorString = $"Could not load skybox from {filepath}.";
+		// All OpNav instruments share a single camera. A failed import must
+		// replace the previous exposure's background even if NASA is selected.
+		UseResourcesSkyboxTexture(skyboxOptions[skyboxNames[1]]);
+		skyboxDropdown.SetValueWithoutNotify(1);
+		string errorString = $"Could not load skybox from {filepath}. Using the NASA star map.";
 		VizardGUISettings.UpdateErrorMessages(errorString);
 		return false;
 	}
@@ -196,32 +244,28 @@ public class SkyboxDropdown : MonoBehaviour {
 			}
 			else
 			{
-				UseImportedSkyboxTexture(skyboxSetting);
+				if (UseImportedSkyboxTexture(skyboxSetting))
+					skyboxDropdown.SetValueWithoutNotify(skyboxNames.IndexOf(Path.GetFileName(skyboxSetting)));
 			}
 		}
 		dropdownTitle.text = "Skybox";
 	}
 
-	public void SetSkyboxToBlack(){
-		VizardGUISettings.SkyboxIsTexture = false;
-		VizardGUISettings.SkyboxColor = Color.black;
-		foreach (Camera currentCamera in Camera.allCameras){
-			currentCamera.clearFlags = CameraClearFlags.SolidColor;
-			currentCamera.backgroundColor = Color.black;
-		}
-
-		ReleaseHandle();
-	}
+	public void SetSkyboxToBlack() => ChangeCameraBackgroundToSolidColor(Color.black);
 
 	private void ReleaseHandle()
 	{
 		if (skyboxHandle.IsValid())
 		{
+			skyboxHandle.Completed -= SkyboxHandleLoaded;
 			Addressables.Release(skyboxHandle);
+			skyboxHandle = default;
+			skyboxApplied = false;
 		}
 	}
 	private void OnDestroy()
 	{
+		ReleaseImportedSkybox();
 		ReleaseHandle();
 	}
 

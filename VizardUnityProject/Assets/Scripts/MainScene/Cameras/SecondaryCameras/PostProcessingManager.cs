@@ -26,7 +26,7 @@ public class PostProcessingManager : MonoBehaviour
 {
     private int availablePostProcessingLayer; // Only five layers available (so max of 4)
 
-    public GameObject GetPostProcessingVolume(int camID)
+    public GameObject GetPostProcessingVolume(long camID)
     {
         if (availablePostProcessingLayer < 5)
         {

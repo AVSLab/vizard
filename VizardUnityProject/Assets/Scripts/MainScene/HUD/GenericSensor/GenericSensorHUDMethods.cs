@@ -62,6 +62,14 @@ public class GenericSensorHUDMethods : MonoBehaviour
 		VizProtobufferMessage.VizMessage.Types.GenericSensor myMsg = MessageList.FirstMessage
 			.Spacecraft[spacecraftIndex].GenericSensors[sensorIndex];
 
+		string problem = HudGeometry.SensorError(myMsg);
+		if (problem != null)
+		{
+			VizardGUISettings.UpdateErrorMessages($"Skipping generic sensor {sensIndex} on spacecraft {scIndex}. It {problem}");
+			gameObject.SetActive(false);
+			return null;
+		}
+
 		transform.localPosition = OrbitVectorMath.ReturnVector3(OrbitVectorMath.TransformFromBSKCStoUnity(new[]{myMsg.Position[0], myMsg.Position[1], myMsg.Position[2]}));
 		transform.forward = OrbitVectorMath.ReturnVector3(OrbitVectorMath.TransformFromBSKCStoUnity(new[]{myMsg.NormalVector[0], myMsg.NormalVector[1], myMsg.NormalVector[2]}));
 
@@ -75,7 +83,7 @@ public class GenericSensorHUDMethods : MonoBehaviour
 			size = (float) myMsg.Size;
 		}
 
-		if (myMsg.FieldOfView.Count > 1){ //Use rectangular Frustum
+		if (myMsg.FieldOfView.Count == 2 && myMsg.FieldOfView[1] > 0){ //Use rectangular Frustum
 			rectFrustum.SetActive(true);
 			useRectFrustum = true;
 			rectFrustum.GetComponent<DrawSensorFrustum>().InitializeFrustum((float) myMsg.FieldOfView[0], (float) myMsg.FieldOfView[1], size, frustumGray, CUgold);
@@ -196,8 +204,14 @@ public class GenericSensorHUDMethods : MonoBehaviour
 	// Update is called once per frame
 	void FixedUpdate()
 	{
-		VizProtobufferMessage.VizMessage.Types.GenericSensor currentMsg =
-			MessageList.CurrentMessage.Spacecraft[spacecraftIndex].GenericSensors[sensorIndex];
+		var sensors = MessageList.CurrentMessage.Spacecraft[spacecraftIndex].GenericSensors;
+		if (sensorIndex >= sensors.Count)
+		{
+			changeHUDVisibility(true);
+			lastFrameHidden = true;
+			return;
+		}
+		var currentMsg = sensors[sensorIndex];
 		if (!inSpriteMode){
 			if (currentMsg.IsHidden!= lastFrameHidden){
 				changeHUDVisibility(currentMsg.IsHidden);

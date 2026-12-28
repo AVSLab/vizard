@@ -1,0 +1,914 @@
+/*
+ ISC License
+
+ Copyright (c) 2026, Autonomous Vehicle Systems Lab, University of Colorado at Boulder
+
+ Permission to use, copy, modify, and/or distribute this software for any
+ purpose with or without fee is hereby granted, provided that the above
+ copyright notice and this permission notice appear in all copies.
+
+ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+ */
+#if UNITY_INCLUDE_TESTS
+using System.Collections.Generic;
+using System.Reflection;
+using NUnit.Framework;
+using UnityEngine;
+using VizProtobufferMessage;
+using Bodies = CelestialBodyStateUtilities;
+using Cameras = MainCameraUtilities;
+using Craft = SpacecraftStateUtilities;
+
+/// <summary>Local camera rendering with separately modeled docking hardware (Vizard #1).</summary>
+public class SpacecraftRenderingTests : PlaybackTestFixture
+{
+    private GameObject root;
+    private SpacecraftController chaser;
+    private List<GameObject> previousCraft;
+    private List<Camera> previousSecondary;
+    private List<GameObject> previousBodies;
+    private (GameObject target, bool spacecraft, bool local, bool close) previousView;
+    private (double scale, double wall, bool changed, float shadows) previousSettings;
+    private RenderTexture previousActive;
+    private RenderTexture output;
+
+    [SetUp]
+    public void SetUp()
+    {
+        previousCraft = Craft.SpacecraftList;
+        previousSecondary = Cameras.SecondaryCameras;
+        previousBodies = Bodies.CelestialBodiesList;
+        Bodies.CelestialBodiesList = new List<GameObject>();
+        previousView = (Cameras.CameraTarget, Cameras.CameraTargetIsSpacecraftOrEffector,
+            Bodies.ViewIsLocal, Bodies.ViewIsSpacecraftLocal);
+        previousSettings = (Bodies.SpacecraftLocalViewScale, Cameras.DistanceToProjectionWallUnityUnits,
+            Cameras.SpacecraftLocalViewScaleChanged, QualitySettings.shadowDistance);
+        previousActive = RenderTexture.active;
+        root = new GameObject("Docking");
+        Craft.SpacecraftList = new List<GameObject>();
+        Cameras.SecondaryCameras = new List<Camera>();
+        chaser = Body("Chaser", Vector3.one * 0.5f); // [m]
+        Cameras.CameraTarget = chaser.gameObject;
+        Cameras.CameraTargetIsSpacecraftOrEffector = true;
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        Object.DestroyImmediate(root);
+        RenderTexture.active = previousActive;
+        if (output) RenderTexture.ReleaseTemporary(output);
+        Craft.SpacecraftList = previousCraft;
+        Cameras.SecondaryCameras = previousSecondary;
+        Bodies.CelestialBodiesList = previousBodies;
+        (Cameras.CameraTarget, Cameras.CameraTargetIsSpacecraftOrEffector,
+            Bodies.ViewIsLocal, Bodies.ViewIsSpacecraftLocal) = previousView;
+        (Bodies.SpacecraftLocalViewScale, Cameras.DistanceToProjectionWallUnityUnits,
+            Cameras.SpacecraftLocalViewScaleChanged, QualitySettings.shadowDistance) = previousSettings;
+    }
+
+    private SpacecraftController Body(string name, Vector3 dimensions)
+    {
+        var body = new GameObject(name) { tag = "Spacecraft" };
+        body.transform.SetParent(root.transform);
+        var controller = body.AddComponent<SpacecraftController>();
+        controller.enabled = false;
+        controller.spacecraftModel = body;
+        body.AddComponent<ModelBounds>().unitModelExtents = dimensions * 0.5f;
+        controller.minDimension = Mathf.Min(dimensions.x, dimensions.y, dimensions.z);
+        controller.meshDimension = Mathf.Max(dimensions.x, dimensions.y, dimensions.z) * 0.5f;
+        controller.spacecraftIndex = Craft.SpacecraftList.Count;
+        Craft.SpacecraftList.Add(body);
+        return controller;
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void SeparatePadDoesNotRescaleChaserOrTarget(bool effector)
+    {
+        var target = Body("Target", new Vector3(3, 17, 6)); // [m]
+        Cameras.SpacecraftLocalViewRequested();
+        var pad = Body("Pad", new Vector3(0.001f, 0.1f, 0.1f)); // [m]
+        pad.isEffector = effector;
+        Cameras.SpacecraftLocalViewRequested();
+
+        Assert.AreEqual(4, Bodies.SpacecraftLocalViewScale, 1e-5, "Unity units per meter");
+        Assert.AreEqual(4000, Cameras.DistanceToProjectionWallUnityUnits, 1e-3);
+        foreach (var item in new[] { chaser, target, pad })
+            Assert.AreEqual(Vector3.one * 4, item.transform.localScale);
+    }
+
+    [Test]
+    public void SelectingAThinPartUsesItsFaceSizeAndPreservesItsThickness()
+    {
+        var pad = Body("Pad", new Vector3(0.1f, 0.001f, 0.1f)); // [m]
+        Cameras.CameraTarget = pad.gameObject;
+        Cameras.SpacecraftLocalViewRequested();
+        Assert.AreEqual(20, Bodies.SpacecraftLocalViewScale, 1e-4);
+        Assert.AreEqual(0.001f, pad.minDimension, "Keep the physical collider thickness.");
+        Assert.AreEqual(0.5f, pad.GetMeshOffsetForMainCamera(), 1e-5f);
+    }
+
+    [Test]
+    public void SelectingCubeSatThenLargeVehicleRestoresUnitScaleAndWall()
+    {
+        var satellite = Body("3U", new Vector3(0.1f, 0.1f, 0.3f)); // [m]
+        var target = Body("Target", new Vector3(3, 17, 6)); // [m]
+        Cameras.CameraTarget = satellite.gameObject;
+        Cameras.SpacecraftLocalViewRequested();
+        Assert.AreEqual(20, Bodies.SpacecraftLocalViewScale, 1e-4);
+        Cameras.SpacecraftLocalViewScaleChanged = false;
+        Cameras.CameraTarget = target.gameObject;
+        Cameras.SpacecraftLocalViewRequested();
+        Assert.AreEqual(1, Bodies.SpacecraftLocalViewScale);
+        Assert.AreEqual(1000, Cameras.DistanceToProjectionWallUnityUnits);
+        Assert.IsTrue(Cameras.SpacecraftLocalViewScaleChanged);
+        Assert.AreEqual(Vector3.one, satellite.transform.localScale);
+    }
+
+    [Test]
+    public void InertialOriginUsesFirstVehicleEvenWithASeparatePad()
+    {
+        Body("Pad", new Vector3(0.001f, 0.1f, 0.1f)); // [m]
+        Cameras.CameraTarget = root;
+        Cameras.CameraTargetIsSpacecraftOrEffector = false;
+        Cameras.SpacecraftLocalViewRequested();
+        Assert.AreEqual(4, Bodies.SpacecraftLocalViewScale, 1e-5);
+    }
+
+    private Camera Instrument(float scale, bool depth = false)
+    {
+        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+            Assert.Ignore("Camera rendering requires a graphics device.");
+
+        Bodies.ViewIsLocal = Bodies.ViewIsSpacecraftLocal = true;
+        Bodies.SpacecraftLocalViewScale = scale; // [Unity units/m]
+        Cameras.DistanceToProjectionWallUnityUnits = 1000 * scale; // [Unity units]
+        var go = Object.Instantiate(Resources.Load<GameObject>("Prefabs/SpacecraftHUD/InstrumentCamera"), root.transform);
+        var instrument = go.GetComponent<InstrumentCameraMethods>();
+        // Reconfigure the real prefab without creating a GUI panel in the test scene.
+        typeof(InstrumentCameraMethods).GetField("updateConfig", BindingFlags.NonPublic | BindingFlags.Instance)
+            .SetValue(instrument, true);
+        instrument.ConfigureInstrumentCamera(new VizMessage.Types.CameraConfig
+        {
+            CameraID = 1, ParentName = chaser.name, FieldOfView = 50, // [deg]
+            CameraPosB = { 0, 0, 0 }, CameraDirB = { 0, 0, 0 }, Resolution = { 32, 32 },
+            RenderMode = depth ? 1 : 0, DepthMapClippingPlanes = { 0.02, 12 } // [m]
+        });
+        var camera = instrument.myCamera;
+        camera.enabled = false;
+        output = RenderTexture.GetTemporary(32, 32, 24);
+        camera.targetTexture = output;
+        camera.cullingMask = 0;
+        return camera;
+    }
+
+    [TestCase(600000f)] // [Unity units] Near the limb of projected Earth.
+    [TestCase(2100000f)] // [Unity units] Beyond the original far plane.
+    public void DistantBodyRemainsInFrontOfSkyboxAtHighScale(float distance)
+    {
+        var camera = Instrument(2000);
+        var body = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        body.transform.SetParent(root.transform);
+        body.layer = 30;
+        camera.cullingMask = 1 << body.layer;
+        body.transform.position = camera.transform.forward * distance; // [Unity units]
+        body.transform.localScale = Vector3.one * 500000; // [Unity units]
+        var material = new Material(Shader.Find("Unlit/Color")) { color = Color.magenta };
+        var image = new Texture2D(1, 1);
+        try
+        {
+            body.GetComponent<Renderer>().sharedMaterial = material;
+            camera.Render();
+            RenderTexture.active = output;
+            image.ReadPixels(new Rect(16, 16, 1, 1), 0, 0);
+            var pixel = image.GetPixel(0, 0);
+            Assert.IsTrue(pixel.r > 0.9f && pixel.b > 0.9f && pixel.g < 0.1f, pixel.ToString());
+            Assert.LessOrEqual(camera.nearClipPlane / 2000, 0.01f, "Keep nearby geometry visible within 1 cm.");
+        }
+        finally
+        {
+            Object.DestroyImmediate(material);
+            Object.DestroyImmediate(image);
+        }
+    }
+
+    [Test]
+    public void MainCameraZoomDoesNotClipTheDockingTarget()
+    {
+        var camera = Instrument(4);
+        camera.nearClipPlane = 100; // [Unity units] Main camera zoomed out beyond the target.
+        camera.farClipPlane = 1e9f; // [Unity units]
+        camera.Render();
+        Assert.LessOrEqual(camera.nearClipPlane, 0.1f);
+        Assert.Greater(camera.farClipPlane, 72000); // [Unity units] Projected Earth.
+    }
+
+    [Test]
+    public void DepthCapturePreservesExplicitPhysicalRangeOnFirstRender()
+    {
+        var camera = Instrument(20, true);
+        camera.Render();
+        Assert.AreEqual(0.4f, camera.nearClipPlane, 1e-5f);
+        Assert.AreEqual(240, camera.farClipPlane, 1e-4f);
+    }
+
+    [TestCase(20f, false)]
+    [TestCase(2000f, false)]
+    [TestCase(2000f, true)]
+    public void LocalShadowsReachTargetAndStopBeforeProjectedEarth(float scale, bool projected)
+    {
+        var camera = Instrument(scale);
+        if (projected)
+        {
+            // A planet beyond the 1 km wall can appear only 45 m from the camera
+            // after radial projection. It must not receive the spacecraft's shadow.
+            var earth = new GameObject("Earth");
+            earth.transform.SetParent(root.transform);
+            var planet = earth.AddComponent<PlanetController>();
+            planet.enabled = false;
+            typeof(PlanetController).GetField("ratioProjectionToTrueDistanceFromCam",
+                BindingFlags.Instance | BindingFlags.NonPublic).SetValue(planet, 0.00015);
+            earth.transform.position = new Vector3(0, 0, 2059000); // [Unity units]
+            earth.transform.localScale = Vector3.one * 1969000; // [Unity units]
+            Bodies.CelestialBodiesList.Add(earth);
+        }
+        QualitySettings.shadowDistance = 150; // [Unity units]
+        float range = 0;
+        void Measure(Camera rendering)
+        {
+            if (rendering == camera) range = QualitySettings.shadowDistance / scale; // [m]
+        }
+        Camera.onPreRender += Measure;
+        try
+        {
+            camera.Render();
+            Assert.Greater(range, 24, "Target 24 m from the chaser must receive shadows.");
+            if (projected) Assert.Less(range, 45, "Projected Earth is outside the local shadow map.");
+            Assert.AreEqual(150, QualitySettings.shadowDistance);
+            Bodies.ViewIsSpacecraftLocal = false;
+            camera.Render();
+            Assert.AreEqual(150, range * scale, 1e-4f, "Planet view keeps its original shadow distance.");
+        }
+        finally
+        {
+            Camera.onPreRender -= Measure;
+        }
+    }
+
+    [Test]
+    public void OmittedDepthRangeRestoresDefaultsAfterAnExplicitRange()
+    {
+        var camera = Instrument(4, true);
+        camera.GetComponent<InstrumentCameraMethods>().ConfigureInstrumentCamera(new VizMessage.Types.CameraConfig
+        {
+            CameraID = 1, ParentName = chaser.name, FieldOfView = 50,
+            CameraPosB = { 0, 0, 0 }, CameraDirB = { 0, 0, 0 }, Resolution = { 32, 32 }, RenderMode = 1
+        });
+        camera.Render();
+        Assert.AreEqual(0.4f, camera.nearClipPlane, 1e-5f);
+        Assert.AreEqual(400, camera.farClipPlane, 1e-4f);
+    }
+
+    private VizMessage.Types.CameraConfig Reconfigure(int width, int height)
+    {
+        return new VizMessage.Types.CameraConfig
+        {
+            CameraID = 1, ParentName = chaser.name, FieldOfView = 50, PostProcessingOn = -1,
+            CameraPosB = { 0, 0, 0 }, CameraDirB = { 0, 0, 0 }, Resolution = { width, height }
+        };
+    }
+
+    [TestCase(8193L)]
+    [TestCase(long.MaxValue)]
+    public void LegacyCameraWarnsWhenClampingResolution(long width)
+    {
+        var instrument = Instrument(1).GetComponent<InstrumentCameraMethods>();
+        var config = Reconfigure(32, 32);
+        config.Resolution[0] = width; // [pixels]
+        string previous = VizardGUISettings.ConsoleMsgText;
+        try
+        {
+            VizardGUISettings.ConsoleMsgText = "";
+            instrument.ConfigureInstrumentCamera(config);
+            Assert.AreEqual(8192, instrument.reqWidth);
+            Assert.AreEqual(32, instrument.reqHeight);
+            StringAssert.Contains("Camera 1", VizardGUISettings.ConsoleMsgText);
+            StringAssert.Contains("8192 x 32", VizardGUISettings.ConsoleMsgText);
+            Assert.AreEqual(width, config.Resolution[0], "Preserve the recorded request.");
+        }
+        finally { VizardGUISettings.ConsoleMsgText = previous; }
+    }
+
+    [Test]
+    public void ConfigurationResizesOutputAndPreservesPreview()
+    {
+        var camera = Instrument(4);
+        var instrument = camera.GetComponent<InstrumentCameraMethods>();
+        var image = new GameObject("Output", typeof(RectTransform), typeof(UnityEngine.UI.RawImage));
+        image.transform.SetParent(root.transform);
+        instrument.myOutputTexture = image;
+        var view = image.AddComponent<CameraViewImageMethods>();
+        view.InitializeCameraViewImage(camera, false, 32, 32);
+        camera.targetTexture = output;
+        try
+        {
+            instrument.ConfigureInstrumentCamera(Reconfigure(48, 24));
+            Assert.AreEqual(48, view.GetTargetTexture().width);
+            Assert.AreEqual(24, view.GetTargetTexture().height);
+            Assert.AreSame(output, camera.targetTexture);
+            var current = view.GetTargetTexture();
+            instrument.ConfigureInstrumentCamera(Reconfigure(48, 24));
+            Assert.AreSame(current, view.GetTargetTexture());
+        }
+        finally { Object.DestroyImmediate(view.GetTargetTexture()); }
+    }
+
+    [Test]
+    public void ExplicitOffDisablesInstrumentPostProcessing()
+    {
+        var instrument = Instrument(4).GetComponent<InstrumentCameraMethods>();
+        instrument.postProcessVolume = root.AddComponent<UnityEngine.Rendering.PostProcessing.PostProcessVolume>();
+        instrument.ConfigureInstrumentCamera(Reconfigure(32, 32));
+        Assert.IsFalse(instrument.postProcessVolume.enabled);
+    }
+
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void ReusedInstrumentAppliesRestartSettingsEvenWhenFirstFrameWasSkipped(bool initialDepth, bool omit)
+    {
+        var old = (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage);
+        try
+        {
+            DataManager.IsLiveSim = true;
+            var camera = Instrument(2, initialDepth);
+            var instrument = camera.GetComponent<InstrumentCameraMethods>();
+            var initial = Reconfigure(32, 32);
+            initial.RenderMode = initialDepth ? 1 : 0;
+            MessageList.AddLiveMessage(new VizMessage { Settings = new VizMessage.Types.VizSettingsPb(), Cameras = { initial } });
+            var changed = Reconfigure(80, 60);
+            changed.RenderMode = initialDepth ? 0 : 1;
+            MessageList.AddLiveMessage(new VizMessage { Cameras = { changed } });
+            MessageList.CurrentIndex = 1;
+            instrument.SendMessage("Update");
+            Assert.AreEqual(32, instrument.reqWidth, "Ordinary telemetry must respect the update flag.");
+
+            MessageList.AddLiveMessage(new VizMessage { Settings = new VizMessage.Types.VizSettingsPb(), Cameras = { changed } });
+            var next = new VizMessage();
+            if (!omit) next.Cameras.Add(changed.Clone());
+            MessageList.AddLiveMessage(next);
+            MessageList.CurrentIndex = 3;
+            instrument.SendMessage("Update");
+            Assert.AreEqual(!initialDepth, camera.GetComponent<EnableDepthLayer>().enabled);
+            Assert.AreEqual(80, instrument.reqWidth);
+            Assert.AreEqual(60, instrument.reqHeight);
+
+            var update = Reconfigure(40, 40);
+            update.UpdateCameraParameters = true;
+            MessageList.AddLiveMessage(new VizMessage { Cameras = { update } });
+            MessageList.CurrentIndex = 4;
+            instrument.SendMessage("Update");
+            Assert.AreEqual(40, instrument.reqWidth);
+        }
+        finally
+        {
+            (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage) = old;
+        }
+    }
+
+    [TestCase("NASA_SVS")]
+    [TestCase("")]
+    public void InstrumentRestoresStarFieldAfterBlackAndReusesIt(string setting)
+    {
+        var camera = Instrument(1);
+        var instrument = camera.GetComponent<InstrumentCameraMethods>();
+        var config = Reconfigure(32, 32);
+        config.Skybox = "black";
+        instrument.ConfigureInstrumentCamera(config);
+        Assert.AreEqual(CameraClearFlags.SolidColor, camera.clearFlags);
+        config.Skybox = setting;
+        instrument.ConfigureInstrumentCamera(config);
+        Assert.AreEqual(CameraClearFlags.Skybox, camera.clearFlags);
+        var sky = camera.GetComponent<Skybox>();
+        var stars = sky.material;
+        Assert.IsNotNull(stars);
+        StringAssert.Contains("NASA_SVS", stars.name);
+        instrument.ConfigureInstrumentCamera(config.Clone());
+        Assert.AreSame(stars, sky.material);
+        config.Skybox = "black";
+        instrument.ConfigureInstrumentCamera(config);
+        Assert.AreEqual(CameraClearFlags.SolidColor, camera.clearFlags);
+    }
+
+    [TestCase(2147483648L)]
+    [TestCase(long.MaxValue)]
+    public void InstrumentPreservesTheFullCameraId(long id)
+    {
+        var camera = Instrument(1).GetComponent<InstrumentCameraMethods>();
+        var config = Reconfigure(32, 32);
+        config.CameraID = id;
+        camera.ConfigureInstrumentCamera(config);
+        Assert.AreEqual(id, camera.cameraID);
+        Assert.AreEqual($"InstrumentCamera{id}", camera.name);
+    }
+
+    [TestCase(0f, false)]
+    [TestCase(50f, false)]
+    [TestCase(50f, true)]
+    public void InstrumentColorProjectsFromMountAndRestoresViewer(float offset, bool planetView)
+    {
+        const float scale = 4; // [Unity units/m]
+        const double center = 1.5e11; // [m]
+        var camera = Instrument(scale);
+        camera.transform.localPosition = new Vector3(offset, 0, 0.4f); // [m]
+        var target = Body("Target", Vector3.one);
+        Cameras.CameraTarget = target.gameObject;
+        Bodies.ViewIsSpacecraftLocal = !planetView;
+        chaser.transform.position = new Vector3(20, 50, 100);
+        chaser.transform.localScale = Vector3.one * 5;
+        target.transform.position = Vector3.right * 800;
+        MessageList.AddLiveMessage(new VizMessage
+        {
+            Spacecraft =
+            {
+                new VizMessage.Types.Spacecraft { Position = { center, 0, 0 } },
+                new VizMessage.Types.Spacecraft { Position = { center - 1200, offset, 0 } }
+            }
+        });
+        var observed = Vector3.zero;
+        void Measure(Camera rendering)
+        {
+            if (rendering == camera) observed = camera.WorldToViewportPoint(target.transform.position);
+        }
+
+        Camera.onPreRender += Measure;
+        try { camera.Render(); }
+        finally { Camera.onPreRender -= Measure; }
+
+        Assert.AreEqual(0.5f, observed.x, 1e-5f);
+        Assert.AreEqual(0.5f, observed.y, 1e-5f);
+        Assert.Greater(observed.z, camera.nearClipPlane);
+        Assert.Less(observed.z, camera.farClipPlane);
+        Assert.AreEqual(Vector3.right * 800, target.transform.position);
+        Assert.AreEqual(new Vector3(20, 50, 100), chaser.transform.position);
+        Assert.AreEqual(Vector3.one * 5, chaser.transform.localScale);
+    }
+
+    [Test]
+    public void InstrumentColorUsesMeshAndRestoresDisplaySprite()
+    {
+        var camera = Instrument(1);
+        var target = Body("Target", Vector3.one);
+        target.spacecraftModel = new GameObject("Model");
+        target.spacecraftModel.transform.SetParent(target.transform);
+        target.spacecraftModel.SetActive(false);
+        target.spacecraftSprite = new GameObject("Sprite");
+        target.spacecraftSprite.transform.SetParent(target.transform);
+        MessageList.AddLiveMessage(new VizMessage
+        {
+            Spacecraft =
+            {
+                new VizMessage.Types.Spacecraft { Position = { 0, 0, 0 } },
+                new VizMessage.Types.Spacecraft { Position = { -1200, 0, 0 } } // [m]
+            }
+        });
+        bool meshOnly = false;
+        void Measure(Camera rendering)
+        {
+            if (rendering == camera)
+                meshOnly = target.spacecraftModel.activeSelf && !target.spacecraftSprite.activeSelf;
+        }
+        Camera.onPreRender += Measure;
+        try { camera.Render(); }
+        finally { Camera.onPreRender -= Measure; }
+
+        Assert.IsTrue(meshOnly);
+        Assert.IsFalse(target.spacecraftModel.activeSelf);
+        Assert.IsTrue(target.spacecraftSprite.activeSelf);
+    }
+
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    public void SeekingAcrossCameraChangesRestoresSetup(int seek)
+    {
+        var old = (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage);
+        try
+        {
+            DataManager.IsLiveSim = true;
+            var instrument = Instrument(2).GetComponent<InstrumentCameraMethods>();
+            var first = Reconfigure(32, 32);
+            var second = Reconfigure(80, 60);
+            second.RenderMode = 1;
+            var update = Reconfigure(40, 40);
+            update.UpdateCameraParameters = true;
+            MessageList.AddLiveMessage(new VizMessage { Settings = new VizMessage.Types.VizSettingsPb(), Cameras = { first } });
+            MessageList.AddLiveMessage(new VizMessage { Cameras = { first.Clone() } });
+            MessageList.AddLiveMessage(new VizMessage { Settings = new VizMessage.Types.VizSettingsPb(), Cameras = { second } });
+            MessageList.AddLiveMessage(new VizMessage { Cameras = { second.Clone() } });
+            MessageList.AddLiveMessage(new VizMessage { Cameras = { update } });
+            MessageList.AddLiveMessage(new VizMessage());
+            void Check(int index, int width, bool depth)
+            {
+                MessageList.CurrentIndex = index;
+                instrument.SendMessage("Update");
+                Assert.AreEqual(width, instrument.reqWidth, $"Frame {index}");
+                Assert.AreEqual(depth, instrument.GetComponent<EnableDepthLayer>().enabled);
+            }
+            Check(5, 40, false);
+            DataManager.DisplayMostRecentMessage = false;
+            Check(seek, seek < 2 ? 32 : 80, seek >= 2);
+            Check(5, 40, false);
+            MessageList.CompressLiveMessages(1, 3); // Retain frame 3, dropping setup 2.
+            Check(0, 32, false);
+            Check(1, 80, true);
+        }
+        finally { (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage) = old; }
+    }
+
+    [Test]
+    public void SeekingAcrossCameraChangesInBufferedRecordingUsesSkippedSetup()
+    {
+        var path = System.IO.Path.GetTempFileName();
+        var old = DataManager.IsLiveSim;
+        try
+        {
+            DataManager.IsLiveSim = false;
+            var instrument = Instrument(2).GetComponent<InstrumentCameraMethods>();
+            using (var stream = System.IO.File.Create(path))
+            {
+                for (int i = 0; i < 80; i++)
+                {
+                    var frame = new VizMessage { CurrentTime = new VizMessage.Types.TimeStamp { FrameNumber = i } };
+                    if (i == 0 || i == 40)
+                    {
+                        frame.Settings = new VizMessage.Types.VizSettingsPb();
+                        frame.Cameras.Add(i == 0 ? Reconfigure(32, 32) : Reconfigure(80, 60));
+                    }
+                    else frame.Cameras.Add(Reconfigure(24, 24)); // Telemetry without an update flag.
+                    Google.Protobuf.MessageExtensions.WriteDelimitedTo(frame, stream);
+                }
+            }
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(path, 1));
+            Assert.Less(MessageList.NumberOfMessagesInBuffer(), 40);
+            foreach (int i in new[] { 60, 5 })
+            {
+                MessageList.SetNextIndex(i);
+                MessageList.SetNextIndex(i);
+                instrument.SendMessage("Update");
+                Assert.AreEqual(i == 60 ? 80 : 32, instrument.reqWidth);
+            }
+        }
+        finally
+        {
+            System.IO.File.Delete(path);
+            DataManager.IsLiveSim = old;
+        }
+    }
+
+    [Test]
+    public void CompressedCameraChangesSurviveRecordingAndReload()
+    {
+        var path = System.IO.Path.GetTempFileName();
+        var old = (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage);
+        try
+        {
+            DataManager.IsLiveSim = true;
+            var instrument = Instrument(2).GetComponent<InstrumentCameraMethods>();
+            var setup = Reconfigure(80, 60);
+            setup.RenderMode = 1;
+            for (int i = 0; i < 3; i++)
+            {
+                var frame = new VizMessage { CurrentTime = new VizMessage.Types.TimeStamp { FrameNumber = i } };
+                if (i != 2) frame.Settings = new VizMessage.Types.VizSettingsPb();
+                frame.Cameras.Add(i == 0 ? Reconfigure(32, 32) : setup.Clone());
+                MessageList.AddLiveMessage(frame);
+            }
+            MessageList.CompressLiveMessages(1, 2);
+            using (var stream = System.IO.File.Create(path))
+                for (int i = 0; i < MessageList.TimestepsTotal; i++)
+                    Google.Protobuf.MessageExtensions.WriteDelimitedTo(MessageList.MessageForRecording(i, 0), stream);
+            Assert.IsFalse(MessageList.GetMessageAtIndex(1).Cameras[0].UpdateCameraParameters);
+            DataManager.IsLiveSim = false;
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(path));
+            MessageList.SetNextIndex(1);
+            instrument.SendMessage("Update");
+            Assert.AreEqual(80, instrument.reqWidth);
+            Assert.IsTrue(instrument.GetComponent<EnableDepthLayer>().enabled);
+        }
+        finally
+        {
+            System.IO.File.Delete(path);
+            (DataManager.IsLiveSim, DataManager.DisplayMostRecentMessage) = old;
+        }
+    }
+
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void InstrumentLightFollowsHostAndRestoresDisplay(bool local, bool eclipsed)
+    {
+        var camera = Instrument(1);
+        Bodies.ViewIsLocal = Bodies.ViewIsSpacecraftLocal = local;
+        var sun = new GameObject("Sun").AddComponent<SunBuilder>();
+        sun.transform.SetParent(root.transform);
+        sun.sunPointLight = new GameObject("Point").AddComponent<Light>();
+        sun.sunDirectionalLight = new GameObject("Directional").AddComponent<Light>();
+        var light = sun.sunDirectionalLight;
+        light.type = LightType.Directional;
+        light.transform.SetParent(sun.transform);
+        sun.sunPointLight.transform.SetParent(sun.transform);
+        light.gameObject.SetActive(local);
+        sun.sunPointLight.gameObject.SetActive(!local);
+        light.intensity = 3;
+        Bodies.CelestialBodiesList.Add(sun.gameObject);
+        double distance = 2e3 * Bodies.GetAveDistanceToSun("earth"); // [m]
+        var frame = new VizMessage
+        {
+            Spacecraft = { new VizMessage.Types.Spacecraft { Position = { 0, 0, 0 } } },
+            CelestialBodies = { new VizMessage.Types.CelestialBody { Position = { 0, distance, 0 } } }
+        };
+        if (eclipsed)
+        {
+            var planet = new GameObject("Planet").AddComponent<PlanetController>();
+            planet.transform.SetParent(root.transform);
+            planet.planetIndex = 1;
+            planet.planetRadius = 1000; // [m]
+            Bodies.CelestialBodiesList.Add(planet.gameObject);
+            frame.CelestialBodies.Add(new VizMessage.Types.CelestialBody { Position = { 0, 10000, 0 } });
+        }
+        MessageList.AddLiveMessage(frame);
+        chaser.gameObject.layer = eclipsed ? 11 : 7;
+        var settings = PersistentUserSettings.persistentSettingsFromLastSave;
+        var projection = new InstrumentSceneProjection();
+        try
+        {
+            PersistentUserSettings.persistentSettingsFromLastSave = new VizMessage.Types.VizSettingsPb
+                { AttenuateSunLightWithDistance = 1, SunIntensity = 2 };
+            projection.Apply(camera.transform, false);
+            Assert.IsTrue(light.gameObject.activeSelf);
+            Assert.IsFalse(sun.sunPointLight.gameObject.activeSelf);
+            Assert.Less(Vector3.Angle(Vector3.left, light.transform.forward), 0.01f);
+            Assert.AreEqual(0.5f, light.intensity, 1e-5f);
+            Assert.AreEqual(eclipsed ? 7 : 11, chaser.gameObject.layer);
+        }
+        finally
+        {
+            projection.RestoreDisplay();
+            PersistentUserSettings.persistentSettingsFromLastSave = settings;
+        }
+        Assert.AreEqual(local, light.gameObject.activeSelf);
+        Assert.AreEqual(!local, sun.sunPointLight.gameObject.activeSelf);
+        Assert.AreEqual(Vector3.forward, light.transform.forward);
+        Assert.AreEqual(3, light.intensity);
+        Assert.AreEqual(eclipsed ? 11 : 7, chaser.gameObject.layer);
+    }
+
+    [TestCase("NASA_SVS")]
+    [TestCase("black")]
+    public void ChangingTheDisplaySkyPreservesExplicitInstrumentSettings(string background)
+    {
+        var camera = Instrument(1);
+        var instrument = camera.GetComponent<InstrumentCameraMethods>();
+        var config = Reconfigure(32, 32);
+        config.Skybox = background;
+        instrument.ConfigureInstrumentCamera(config);
+        camera.enabled = true;
+        Assert.IsTrue(instrument.usingCustomSkyboxForCamera);
+        var expected = camera.clearFlags;
+        var dropdown = root.AddComponent<SkyboxDropdown>();
+        var old = (VizardGUISettings.SkyboxIsTexture, VizardGUISettings.SkyboxColor, VizardGUISettings.CurrentSkybox);
+        try
+        {
+            if (background == "black")
+                dropdown.SendMessage("UseResourcesSkyboxTexture", "Materials/Skyboxes/NASA_SVS_StarMap");
+            else
+                dropdown.SetSkyboxToBlack();
+            instrument.ConfigureInstrumentCamera(config.Clone());
+            Assert.AreEqual(expected, camera.clearFlags);
+        }
+        finally { (VizardGUISettings.SkyboxIsTexture, VizardGUISettings.SkyboxColor, VizardGUISettings.CurrentSkybox) = old; }
+    }
+
+    [TestCase(4, 800, true)]
+    [TestCase(4, 995, true)]
+    [TestCase(1, 1200, true)]
+    [TestCase(4, 15000, true)]
+    [TestCase(1, 14000000, false)]
+    public void InstrumentOrdersTargetAgainstNearSurface(float scale, double range, bool inFront)
+    {
+        var camera = Instrument(scale);
+        camera.transform.localPosition = Vector3.forward * 1.5f; // [m]
+        var target = Body("Target", Vector3.one);
+        var planet = new GameObject("Earth").AddComponent<PlanetController>();
+        planet.transform.SetParent(root.transform);
+        planet.planetRadius = 6378137; // [m]
+        Bodies.CelestialBodiesList.Add(planet.gameObject);
+        const double radius = 6700000; // [m]
+        MessageList.AddLiveMessage(new VizMessage
+        {
+            Spacecraft =
+            {
+                new VizMessage.Types.Spacecraft { Position = { radius, 0, 0 } },
+                new VizMessage.Types.Spacecraft { Position = { radius - range, 0, 0 } }
+            },
+            CelestialBodies = { new VizMessage.Types.CelestialBody { Position = { 0, 0, 0 } } }
+        });
+        var projection = new InstrumentSceneProjection();
+        try
+        {
+            projection.Apply(camera.transform, false);
+            float surface = planet.transform.position.z - planet.transform.localScale.z;
+            Assert.Greater(surface, camera.transform.position.z);
+            Assert.AreEqual(inFront, target.transform.position.z < surface);
+        }
+        finally { projection.RestoreDisplay(); }
+    }
+
+    // Exercise conventional depth even on the Metal test host. The camera looks
+    // down -X in Basilisk, which is +Z after conversion to Unity coordinates.
+    private Camera PlanetCamera(float scale, double distance)
+    {
+        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+            Assert.Ignore("Camera rendering requires a graphics device.");
+
+        Bodies.SpacecraftLocalViewScale = scale;
+        var camera = new GameObject("Color instrument").AddComponent<Camera>();
+        camera.enabled = false;
+        camera.transform.SetParent(chaser.transform, false);
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.backgroundColor = Color.black;
+        camera.fieldOfView = 50; // [deg]
+        camera.cullingMask = 1 << 30;
+        output = RenderTexture.GetTemporary(64, 64, 24);
+        camera.targetTexture = output;
+        CameraMessageUtilities.SetLocalColorClippingPlanes(camera);
+        var planet = new GameObject("Earth").AddComponent<PlanetController>();
+        planet.transform.SetParent(root.transform);
+        planet.planetRadius = 6378137; // [m]
+        planet.planetModel = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        planet.planetModel.layer = 30;
+        planet.planetModel.transform.SetParent(planet.transform, false);
+        planet.planetModel.transform.localScale = Vector3.one * 2;
+        Bodies.CelestialBodiesList.Add(planet.gameObject);
+        MessageList.AddLiveMessage(new VizMessage
+        {
+            Spacecraft = { new VizMessage.Types.Spacecraft { Position = { 0, 0, 0 } } },
+            CelestialBodies = { new VizMessage.Types.CelestialBody { Position = { -distance, 0, 0 } } }
+        });
+        return camera;
+    }
+
+    [TestCase(1f, 6378137f)]
+    [TestCase(4f, 3396190f)]
+    [TestCase(2000f, 6051800f)]
+    public void ColorDepthSeparatesPlanetAndRearAtmosphere(float scale, float radius)
+    {
+        var camera = PlanetCamera(scale, 4.0 * radius);
+        Bodies.CelestialBodiesList[0].GetComponent<PlanetController>().planetRadius = radius;
+        float originalNear = camera.nearClipPlane;
+        var projection = new InstrumentSceneProjection();
+        try
+        {
+            projection.Apply(camera.transform, depth: false, reversedZ: false);
+            // Count depth codes between the sub-camera surface and the far
+            // atmosphere. The old 1 mm plane collapses both to the last code.
+            double separation = camera.nearClipPlane / scale * (1.0 / (3 * radius) - 1.0 / (5.015 * radius));
+            Assert.Greater(separation * 16777215, 8);
+            Assert.Less(camera.nearClipPlane, 3 * radius * scale);
+            Assert.Greater(camera.farClipPlane, 5.015 * radius * scale);
+            Assert.AreEqual(CameraClearFlags.SolidColor, camera.clearFlags);
+        }
+        finally { projection.RestoreDisplay(); }
+        Assert.AreEqual(originalNear, camera.nearClipPlane);
+    }
+
+    [TestCase(90f)]
+    [TestCase(180f)]
+    public void OffAxisPlanetLeavesLocalRangeAlone(float angle)
+    {
+        var camera = PlanetCamera(1, 25512548); // [m]
+        camera.transform.localRotation = Quaternion.Euler(0, angle, 0);
+        float near = camera.nearClipPlane;
+        var projection = new InstrumentSceneProjection();
+        try
+        {
+            projection.Apply(camera.transform, depth: false, reversedZ: false);
+            Assert.AreEqual(near, camera.nearClipPlane);
+            Assert.AreEqual(CameraClearFlags.SolidColor, camera.clearFlags);
+        }
+        finally { projection.RestoreDisplay(); }
+    }
+
+    [Test]
+    public void BackgroundPlanetDoesNotMoveNearSurfaceIntoLowPrecisionPass()
+    {
+        var camera = PlanetCamera(1, 6700000); // [m]
+        var other = new GameObject("Mars").AddComponent<PlanetController>();
+        other.transform.SetParent(root.transform);
+        other.planetRadius = 3396190; // [m]
+        other.planetIndex = 1;
+        other.planetModel = new GameObject("Mars model");
+        other.planetModel.transform.SetParent(other.transform, false);
+        Bodies.CelestialBodiesList.Add(other.gameObject);
+        MessageList.CurrentMessage.CelestialBodies.Add(
+            new VizMessage.Types.CelestialBody { Position = { -2e11, 0, 0 } }); // [m]
+        var projection = new InstrumentSceneProjection();
+        try
+        {
+            projection.Apply(camera.transform, depth: false, reversedZ: false);
+            Assert.Greater(camera.nearClipPlane, 100f); // [m]
+            Assert.Less(camera.nearClipPlane, 6700000 - 6378137); // [m]
+            Assert.Greater(camera.farClipPlane, 2e11); // [m]
+        }
+        finally { projection.RestoreDisplay(); projection.Dispose(); }
+    }
+
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void ReversedColorAndMetricDepthKeepTheirNearPlane(bool reversed, bool depth)
+    {
+        var camera = PlanetCamera(4, 25512548); // [m]
+        if (depth) CameraMessageUtilities.SetDepthClippingPlanes(camera, 0.01f, 50f);
+        float near = camera.nearClipPlane, far = camera.farClipPlane;
+        var projection = new InstrumentSceneProjection();
+        try
+        {
+            projection.Apply(camera.transform, depth, reversed);
+            Assert.AreEqual(near, camera.nearClipPlane);
+            if (depth) Assert.AreEqual(far, camera.farClipPlane);
+            Assert.AreEqual(CameraClearFlags.SolidColor, camera.clearFlags);
+        }
+        finally { projection.RestoreDisplay(); }
+    }
+
+    [TestCase(0.01f, 1f)]
+    [TestCase(24f, 4f)]
+    public void SplitColorPreservesDistantAndNearbyPixels(float meters, float scale)
+    {
+        var camera = PlanetCamera(scale, 25512548); // [m]
+        var planet = Bodies.CelestialBodiesList[0].GetComponent<PlanetController>();
+        var target = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        target.layer = 30;
+        target.transform.SetParent(chaser.transform, false);
+        target.transform.localPosition = Vector3.forward * meters;
+        target.transform.localScale = Vector3.one * (0.1f * meters);
+        var surface = new Material(Shader.Find("Unlit/Color")) { color = Color.red };
+        var nearby = new Material(Shader.Find("Unlit/Color")) { color = Color.green };
+        var image = new Texture2D(64, 64);
+        var projection = new InstrumentSceneProjection();
+        try
+        {
+            planet.planetModel.GetComponent<Renderer>().sharedMaterial = surface;
+            target.GetComponent<Renderer>().sharedMaterial = nearby;
+            projection.Apply(camera.transform, depth: false, reversedZ: false);
+            Assert.Greater(camera.farClipPlane, meters * scale);
+            Assert.Less(camera.farClipPlane, 3 * planet.planetRadius * scale);
+            Assert.Less(camera.nearClipPlane, meters * scale);
+            camera.Render();
+            RenderTexture.active = output;
+            image.ReadPixels(new Rect(0, 0, 64, 64), 0, 0);
+            Assert.Greater(image.GetPixel(32, 32).g, 0.9f, "Near target clipped");
+            Assert.Greater(image.GetPixel(42, 32).r, 0.9f, "Distant color lost");
+            Assert.Less(image.GetPixel(2, 2).maxColorComponent, 0.1f, "Background changed");
+            projection.RestoreDisplay();
+            Assert.AreEqual(CameraClearFlags.SolidColor, camera.clearFlags);
+            Assert.AreSame(output, camera.targetTexture);
+
+            // A target behind the camera must not force the second pass.
+            target.transform.localPosition = Vector3.back * meters;
+            projection.Apply(camera.transform, depth: false, reversedZ: false);
+            Assert.Greater(camera.farClipPlane, 5 * planet.planetRadius * scale);
+            Assert.Greater(camera.nearClipPlane, meters * scale);
+        }
+        finally
+        {
+            projection.RestoreDisplay();
+            projection.Dispose();
+            Object.DestroyImmediate(surface);
+            Object.DestroyImmediate(nearby);
+            Object.DestroyImmediate(image);
+        }
+    }
+
+
+    [TestCase(1f)]
+    [TestCase(4f)]
+    [TestCase(2000f)]
+    public void InstrumentColorNearPlaneUsesPhysicalDistance(float scale)
+    {
+        var camera = Instrument(scale);
+        CameraMessageUtilities.SetLocalColorClippingPlanes(camera);
+        Assert.AreEqual(0.001f, camera.nearClipPlane / scale, 1e-7f); // [m]
+    }
+}
+#endif

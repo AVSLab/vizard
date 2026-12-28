@@ -202,7 +202,7 @@ public class UserGUISettings : MonoBehaviour
 				}
 			}
 
-			if (mySettings.RelativeOrbitFrame is < 3 and >= 1)
+			if (mySettings.RelativeOrbitFrame is <= 3 and >= 1)
 			{
 				VizardGUISettings.SpacecraftRelativeOrbitMode = mySettings.RelativeOrbitFrame;
 			}

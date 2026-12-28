@@ -34,8 +34,8 @@ public class CSSHUDMethods : MonoBehaviour
 	private readonly Color maxSignalColor = new(1f,1f,0f,0.1f);
 	private readonly Color alertColor = new(1f, 0.453f, 0.102f, 0.1f);
 
-	private float maxMeasurement;
-	private float minMeasurement;
+	private double maxMeasurement;
+	private double minMeasurement;
 	private Vector3 cssPosition;
 	private Vector3 cssNormal; 
 	private bool allCSSPositionsOnThisSpacecraftZeroed;
@@ -53,8 +53,8 @@ public class CSSHUDMethods : MonoBehaviour
 		coverageIsOn = coverageOn;
 		VizMessage.Types.CoarseSunSensor myMsg = MessageList.FirstMessage.Spacecraft[spacecraftIndex].CSS[cssID];
 		CSSUtilities.BuildHemisphereMesh(cssCoverageMesh, 8, 36, (float) myMsg.FieldOfView, true, true);
-		maxMeasurement = (float) myMsg.MaxMsmt;
-		minMeasurement = (float) myMsg.MinMsmt;
+		maxMeasurement = myMsg.MaxMsmt;
+		minMeasurement = myMsg.MinMsmt;
 		cssNormal = OrbitVectorMath.ReturnVector3(OrbitVectorMath.TransformFromBSKCStoUnity(myMsg.NormalVector.ToArray()));
 		if (allCSSPositionsOnThisSpacecraftZeroed){//Place CSS along its normal vector as no positions were provided
 			cssPosition = (meshDimension*0.6f)*cssNormal.normalized;
@@ -88,10 +88,11 @@ public class CSSHUDMethods : MonoBehaviour
     void FixedUpdate()
     {
 		if (!inSpriteMode){
-			float currentMeasurement = (float) MessageList.CurrentMessage.Spacecraft[spacecraftIndex].CSS[cssID].CurrentMsmt;
+			var readings = MessageList.CurrentMessage.Spacecraft[spacecraftIndex].CSS;
+			double currentMeasurement = cssID < readings.Count ? readings[cssID].CurrentMsmt : double.NaN;
 			Color currentColor = alertColor;
-			if ((currentMeasurement <= maxMeasurement)||(currentMeasurement >= minMeasurement)){
-				float measurementRatio = (currentMeasurement-minMeasurement)/(maxMeasurement-minMeasurement);
+			if (CSSUtilities.WithinLimits(currentMeasurement, minMeasurement, maxMeasurement)){
+				float measurementRatio = (float)((currentMeasurement - minMeasurement) / (maxMeasurement - minMeasurement));
 				currentColor = Color.Lerp(minSignalColor, maxSignalColor, measurementRatio);
 			}
 			cssCoverageMesh.GetComponent<MeshRenderer>().material.color = currentColor;

@@ -1027,6 +1027,8 @@ public class MessageLoggingPanelMethods : MonoBehaviour
     //**************************************QuadMaps********************************************
     public void CreateToggleForQuadMapSubMessage(VizMessage.Types.QuadMap qm)
     {
+        // Logging covers the recording, so a reused ID shares its existing toggle.
+        if (quadMapToggles.ContainsKey(qm.ID)) return;
         if (quadMapToggles.Keys.Count == 0) //Build the basic toggle
         {
             allQuadMapsToggle = CreateToggleForSubMessage("Show All QuadMaps");

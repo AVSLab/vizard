@@ -94,9 +94,9 @@ public class ViewMenuMethods : MonoBehaviour
 		
 		if (DataManager.SocketIsReceiveOnly)
 		{
-			if (MessageList.LatestBroadcastSyncSettings != null)
+			if (MessageList.LatestBroadcastSyncSettings is { } trainer)
 			{
-				BroadcastSyncToggleMode(MessageList.LatestBroadcastSyncSettings.ForceTrainerSettings);
+				BroadcastSyncToggleMode(trainer.ForceTrainerSettings);
 			}
 		}
 	}
@@ -396,8 +396,8 @@ void Start ()
 			{
 				if (CelestialBodyStateUtilities.CelestialBodiesList.Count == 2)
 				{
-					float mu0 = (float) CelestialBodyStateUtilities.GetMu(CelestialBodyStateUtilities.CelestialBodiesList[0].name);
-					float mu1 = (float) CelestialBodyStateUtilities.GetMu(CelestialBodyStateUtilities.CelestialBodiesList[1].name);
+					double mu0 = CelestialBodyStateUtilities.GetMu(CelestialBodyStateUtilities.CelestialBodiesList[0].name);
+					double mu1 = CelestialBodyStateUtilities.GetMu(CelestialBodyStateUtilities.CelestialBodiesList[1].name);
 					if (mu0 < mu1)
 					{
 						VizardGUISettings.RotatingFrameBody1Index = 1;

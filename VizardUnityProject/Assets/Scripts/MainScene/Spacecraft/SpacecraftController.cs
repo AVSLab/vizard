@@ -20,7 +20,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
-using TMPro;
+using Unity.Profiling;
+using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
 using UnityEngine.Rendering;
@@ -56,14 +57,18 @@ public class SpacecraftController : MonoBehaviour {
     public GameObject antennaCollider;
     public List<Vector3> hillFrameAxes = new List<Vector3>();
 
-    private GameObject nameLabel;
-    private List<GameObject> allMyLabels = new List<GameObject>();
     private Dictionary<string, GameObject> HUDcontainers = new Dictionary<string, GameObject>();
 
-    private bool isVisible=true;
+    private static readonly ProfilerMarker LabelVisibilityMarker = new ProfilerMarker("Vizard.SpacecraftLabelVisibility");
+    private bool? labelsVisible;
     private Camera cameraToUse;
 #if !VIZARD_OPENXR
-    private readonly int layerMask = ((1 << 7)| (1 << 9)|(1 << 11)); //7 = Unlit Spacecraft 9 = True Body Size Colliders, 11 = Spacecraft 
+    private Vector3 lastLabelEye;
+    private const int LabelOccluders = (1 << 7) | (1 << 9) | (1 << 11); // Unlit spacecraft, bodies, lit spacecraft
+#else
+    private int labelFrame;
+    private readonly Plane[] labelPlanes = new Plane[6];
+    private Collider labelCollider;
 #endif
 
     private double ratioProjectionToTrueDistanceFromCam=1f;
@@ -83,9 +88,10 @@ public class SpacecraftController : MonoBehaviour {
 
     private AsyncOperationHandle<GameObject> modelHandle;
 
-    private bool usingHillFrame;
+    private bool hasEllipsoids;
 
     private bool inNoDisplayMode;
+    private bool visibilityPending;
 
     private bool needRemoteModel;
     private bool inLoad;
@@ -94,10 +100,6 @@ public class SpacecraftController : MonoBehaviour {
 
     public string InitializeSpacecraft(int index, bool inTestMode = false)
     {
-        if (DataManager.UseVR)
-        {
-            usingHillFrame = true;
-        }
         spacecraftIndex = index;
         VizMessage.Types.Spacecraft myMsg = MessageList.FirstMessage.Spacecraft[index];
         parentSpacecraftName = myMsg.ParentSpacecraftName;
@@ -145,9 +147,7 @@ public class SpacecraftController : MonoBehaviour {
             Scale = {1, 1, 1},
         };
 		
-        int[] parentBodies = OrbitVectorMath.FindPrimaryBody(spacecraftIndex, true);
-        spacecraftParentBodyIndex = parentBodies[0];
-        spacecraftNearbySmallBodyIndex = parentBodies[1];
+        UpdatePrimaryBodies();
 
         cameraToUse = Camera.main;
 
@@ -194,151 +194,105 @@ public class SpacecraftController : MonoBehaviour {
         return parentSpacecraftName;
     }
 
-    // Update is called once per frame
-    void FixedUpdate () {
+    private void FixedUpdate()
+    {
+        if (needRemoteModel && GoodEnoughAddressables.AllRemoteCatalogsLoaded && !inLoad)
+        {
+            ApplyModelKeySetting(modelKey);
+        }
 
-            if ((needRemoteModel) && (GoodEnoughAddressables.AllRemoteCatalogsLoaded) && (!inLoad))
-            {
-                ApplyModelKeySetting(modelKey);
-            }
+        if (askForCameraUpdate)
+        {
+            MainCameraUtilities.MainCamera.GetComponent<MainCameraViewManager>()
+                .SetupChangeOfMainCameraTarget(MainCameraUtilities.CameraTarget);
+            askForCameraUpdate = false;
+        }
 
-            if (askForCameraUpdate)
-            {
-                MainCameraUtilities.MainCamera.GetComponent<MainCameraViewManager>()
-                    .SetupChangeOfMainCameraTarget(MainCameraUtilities.CameraTarget);
-                askForCameraUpdate = false;
-            }
+        if (inNoDisplayMode) return;
 
-            if (!inNoDisplayMode)
-            {
-                if (isEffector)
-                {
-                    UpdateEffector();
-                }
-                else
-                {
-                    UpdateSpacecraft();
-                }
-            }
-        
+        if (isEffector) UpdateEffector();
+        else UpdateSpacecraftPose();
+        visibilityPending = true;
     }
 
-    public void UpdateSpacecraft(){
-        double[] myPosition = SpacecraftStateUtilities.GetAbsSpacecraftPositionUnityCS (spacecraftIndex);
-        bool scBeyondThresholdForSprites = false;
-        ratioProjectionToTrueDistanceFromCam = 1f;
-		
-        if (CelestialBodyStateUtilities.ViewIsLocal) {
-            if (MainCameraUtilities.CameraTarget == this.gameObject)
-            {
-                myPosition = new double[] {0, 0, 0};
-                if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
-                {
-                    double[] camPositionMeters = MainCameraUtilities.GetAbsoluteMainCameraPositionInMeters();
-                    double[] truePositionFromCameraMeters = OrbitVectorMath.Subtract(myPosition, camPositionMeters);
-                    double trueDistanceFromCamMeters = OrbitVectorMath.Magnitude(truePositionFromCameraMeters);
-                    double distanceFromCameraUnityUnits = MainCameraUtilities.MainCamera.transform.position.magnitude/CelestialBodyStateUtilities.SpacecraftLocalViewScale;
+    // The physics step has synchronized all spacecraft and planets by Update. Raycasting
+    // between pose writes would repeatedly flush moved colliders and mix two timesteps.
+    private void Update()
+    {
+        if (!visibilityPending) return;
+        visibilityPending = false;
+        if (!isEffector) UpdateSpacecraftVisibility();
+    }
 
-                    ratioProjectionToTrueDistanceFromCam = distanceFromCameraUnityUnits / trueDistanceFromCamMeters;
-                    if (trueDistanceFromCamMeters > 1000f*CelestialBodyStateUtilities.SpacecraftLocalViewScale)
-                    {
-                        scBeyondThresholdForSprites = true;
-                    }
-                }
-            }
-            else
-            {
-                double[] cameraTargetPosition = MainCameraUtilities.GetCameraTargetAbsolutePositionUnityCS(); //This returns the BSK position rotated into Unity CS
+    private void UpdatePrimaryBodies()
+    {
+        (spacecraftParentBodyIndex, spacecraftNearbySmallBodyIndex) =
+            OrbitVectorMath.PrimaryBodies(spacecraftIndex, true);
+    }
 
-                //Calculate relative position:
-                myPosition = OrbitVectorMath.Subtract(myPosition, cameraTargetPosition); //meters
-                if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
-                {
-                    double[] camPositionMeters = MainCameraUtilities.GetAbsoluteMainCameraPositionInMeters();
-                    double[] truePositionFromCameraMeters = OrbitVectorMath.Subtract(myPosition, camPositionMeters);
-                    double trueDistanceFromCamMeters = OrbitVectorMath.Magnitude(truePositionFromCameraMeters);
-                    double distanceToProjectionWallMeters =
-                        MainCameraUtilities.DistanceToProjectionWallUnityUnits /
-                        CelestialBodyStateUtilities.SpacecraftLocalViewScale;
-                    double projectionWallStackingConstantMeters = MainCameraUtilities.ProjectionWallStackingConstantUnityUnits /
-                                                                  CelestialBodyStateUtilities.SpacecraftLocalViewScale;
-
-                    if (trueDistanceFromCamMeters > distanceToProjectionWallMeters)
-                    {
-                        if (trueDistanceFromCamMeters > MainCameraUtilities.TrueCameraDistanceToTargetMeters)
-                        {
-                            ratioProjectionToTrueDistanceFromCam =
-                                (distanceToProjectionWallMeters + projectionWallStackingConstantMeters * Math.Log10(trueDistanceFromCamMeters-distanceToProjectionWallMeters)) / trueDistanceFromCamMeters;
-                        }
-                        else
-                        {
-                            ratioProjectionToTrueDistanceFromCam = distanceToProjectionWallMeters/ trueDistanceFromCamMeters;
-                        }
-                        myPosition = OrbitVectorMath.ScaleVector(truePositionFromCameraMeters,
-                            ratioProjectionToTrueDistanceFromCam); //meters
-                        myPosition = OrbitVectorMath.ScaleVector(myPosition,
-                            CelestialBodyStateUtilities.SpacecraftLocalViewScale); //Unity Units
-                        myPosition = OrbitVectorMath.Add(OrbitVectorMath.ReturnDoubleArray(MainCameraUtilities.MainCamera.transform.position),myPosition); //Unity units
-                    }
-                    else
-                    {
-                        myPosition = OrbitVectorMath.ScaleVector(myPosition, CelestialBodyStateUtilities.SpacecraftLocalViewScale); //Unity units
-                    }
-					
-                    if (trueDistanceFromCamMeters > 1000f*CelestialBodyStateUtilities.SpacecraftLocalViewScale)
-                    {
-                        scBeyondThresholdForSprites = true;
-                    }
-                }
-                else
-                {
-                    myPosition = OrbitVectorMath.ScaleVector(myPosition,
-                        1 / CelestialBodyStateUtilities.LocalPlanetViewScale);
-                    scBeyondThresholdForSprites = true;
-                }
-            }
-            CheckForEclipsed();
-        } else {
-            myPosition = OrbitVectorMath.ScaleVector (myPosition, 1 / CelestialBodyStateUtilities.HelioCenteredViewScale);
-            scBeyondThresholdForSprites = true;
+    private double3 CalculatePosition(out bool beyondSpriteThreshold)
+    {
+        ratioProjectionToTrueDistanceFromCam = 1;
+        beyondSpriteThreshold = true;
+        var position = MainCameraUtilities.ObjectPositionBSK(spacecraftIndex, true);
+        if (!CelestialBodyStateUtilities.ViewIsLocal)
+        {
+            return OrbitVectorMath.TransformFromBSKCStoUnity(position) *
+                   (1 / CelestialBodyStateUtilities.HelioCenteredViewScale);
         }
 
+        // Subtract the target in double precision before converting to Unity coordinates.
+        bool isTarget = MainCameraUtilities.CameraTarget == gameObject;
+        var offset = isTarget ? double3.zero :
+            OrbitVectorMath.TransformFromBSKCStoUnity(position - MainCameraUtilities.CameraTargetPositionBSK());
+        if (!CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
+        {
+            beyondSpriteThreshold = !isTarget;
+            return offset * (1 / CelestialBodyStateUtilities.LocalPlanetViewScale);
+        }
+
+        double scale = CelestialBodyStateUtilities.SpacecraftLocalViewScale;
+        var fromCamera = offset - MainCameraUtilities.CameraPositionMeters(); // [m]
+        double distance = math.length(fromCamera); // [m]
+        beyondSpriteThreshold = distance > 1000f * scale;
+        if (isTarget)
+        {
+            double displayedDistance = MainCameraUtilities.MainCamera.transform.position.magnitude / scale; // [m]
+            ratioProjectionToTrueDistanceFromCam = distance > 0 ? displayedDistance / distance : 1;
+            return double3.zero;
+        }
+
+        double wall = MainCameraUtilities.DistanceToProjectionWallUnityUnits / scale; // [m]
+        if (distance > wall)
+        {
+            ratioProjectionToTrueDistanceFromCam =
+                MainCameraUtilities.ProjectedDistanceMeters(distance, wall) / distance;
+            double3 eye = (float3)MainCameraUtilities.MainCamera.transform.position; // [Unity units]
+            return eye + fromCamera * ratioProjectionToTrueDistanceFromCam * scale;
+        }
+        return offset * scale;
+    }
+
+    public void UpdateSpacecraft()
+    {
+        UpdateSpacecraftPose();
+        UpdateSpacecraftVisibility();
+    }
+
+    internal void UpdateSpacecraftPose()
+    {
+        labelsVisible = null;
+        Vector3 proposedPosition = (float3)CalculatePosition(out bool scBeyondThresholdForSprites);
         float scaleToUse = GetDesiredSpacecraftScale();
 
-        if (VizardGUISettings.SomeSpacecraftLabelsAreOn){
-            int scVisible = CheckForVisibleInCamera();
-            if ((scVisible==1)|(scVisible==2)){
-                if ((scVisible==1)&&(!isVisible)){
-                    isVisible = true;
-                }else if((scVisible ==2)&&(isVisible)){
-                    isVisible = false;
-                }
-                UpdateLabelVisibility();
-            }
-        }
-        else
-        {
-            isVisible = false;
-        }
-
+        if (!SpacecraftStateUtilities.SpacecraftMsgOnly) UpdatePrimaryBodies();
         UpdateHillFrame();
         UpdateVelocityFrame();
 
+        if (!math.isfinite(proposedPosition.sqrMagnitude)) proposedPosition = Vector3.zero;
+        transform.SetPositionAndRotation(proposedPosition,
+            SpacecraftStateUtilities.GetSpacecraftOrientationUnityCS(spacecraftIndex));
 
-        //Update the position of the spacecraft
-        Vector3 proposedPosition = OrbitVectorMath.ReturnVector3(myPosition);
-        transform.position = proposedPosition.magnitude < Double.PositiveInfinity ? proposedPosition : Vector3.zero;
-		
-        //Update spacecraft orientation
-        transform.rotation = SpacecraftStateUtilities.GetSpacecraftOrientationUnityCS(spacecraftIndex);
-
-        //Update spacecraft's primary body
-        if (!SpacecraftStateUtilities.SpacecraftMsgOnly) {
-            int[] bodiesToWorryAbout = OrbitVectorMath.FindPrimaryBody (spacecraftIndex,true);
-            spacecraftParentBodyIndex = bodiesToWorryAbout[0];
-            spacecraftNearbySmallBodyIndex = bodiesToWorryAbout[1];
-        }
-		
         UpdateSprite(scBeyondThresholdForSprites, scaleToUse);
 			
         SetScale (scaleToUse);
@@ -346,18 +300,17 @@ public class SpacecraftController : MonoBehaviour {
 
     private void UpdateEffector()
     {
-        double[] myPosition = SpacecraftStateUtilities.GetAbsSpacecraftPositionUnityCS (spacecraftIndex);
-        double[] parentPosition = SpacecraftStateUtilities.GetAbsSpacecraftPositionUnityCS(parentSpacecraftIndex);
-        double[] positionRelativeToParentSC = OrbitVectorMath.Subtract(myPosition, parentPosition);
-        ratioProjectionToTrueDistanceFromCam = 1f;
-		
-        Vector3 myOffset = OrbitVectorMath.ReturnVector3(positionRelativeToParentSC);
+        labelsVisible = null;
+        var offset = MainCameraUtilities.ObjectPositionBSK(spacecraftIndex, true) -
+                     MainCameraUtilities.ObjectPositionBSK(parentSpacecraftIndex, true);
+        var parentController = parentSpacecraft.GetComponent<SpacecraftController>();
+        Vector3 myOffset = (float3)OrbitVectorMath.TransformFromBSKCStoUnity(offset);
+        ratioProjectionToTrueDistanceFromCam = 1;
         if (CelestialBodyStateUtilities.ViewIsLocal)
         {
             if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
             {
-                ratioProjectionToTrueDistanceFromCam = parentSpacecraft.GetComponent<SpacecraftController>()
-                    .ratioProjectionToTrueDistanceFromCam;
+                ratioProjectionToTrueDistanceFromCam = parentController.ratioProjectionToTrueDistanceFromCam;
                 myOffset *= (float) ratioProjectionToTrueDistanceFromCam *
                             (float) CelestialBodyStateUtilities.SpacecraftLocalViewScale;
             }
@@ -370,44 +323,25 @@ public class SpacecraftController : MonoBehaviour {
         {
             myOffset *= SpacecraftStateUtilities.DefaultHelioViewSpacecraftScale;
         }
-        //Double check you need all this
-		
+
         transform.position = parentSpacecraft.transform.position + myOffset;
         float scaleToUse = GetDesiredSpacecraftScale();
 
-        if (VizardGUISettings.SomeSpacecraftLabelsAreOn){
-            int scVisible = CheckForVisibleInCamera();
-            if ((scVisible==1)|(scVisible==2)){
-                if ((scVisible==1)&&(!isVisible)){
-                    isVisible = true;
-                    UpdateLabelVisibility();
-                }else if((scVisible ==2)&&(isVisible)){
-                    isVisible = false;
-                    UpdateLabelVisibility();
-                }
-            }
-            else
-            {
-                isVisible = false;
-            }
-        }
-
-        UpdateHillFrame(); // Do i need this as effectors don't have orbit lines?
+        if (!SpacecraftStateUtilities.SpacecraftMsgOnly) UpdatePrimaryBodies();
+        UpdateHillFrame();
         UpdateVelocityFrame();
 		
         //Update spacecraft orientation
         transform.rotation = SpacecraftStateUtilities.GetSpacecraftOrientationUnityCS(spacecraftIndex);
 
-        //Update spacecraft's primary body
-        if (!SpacecraftStateUtilities.SpacecraftMsgOnly) {
-            int[] bodiesToWorryAbout = OrbitVectorMath.FindPrimaryBody (spacecraftIndex,true);
-            spacecraftParentBodyIndex = bodiesToWorryAbout[0];
-            spacecraftNearbySmallBodyIndex = bodiesToWorryAbout[1];
-        }
-		
-        UpdateSprite(parentSpacecraft.GetComponent<SpacecraftController>().GetSpriteOnLastFrame(), scaleToUse);
+        UpdateSprite(parentController.GetSpriteOnLastFrame(), scaleToUse);
 			
         SetScale (scaleToUse);
+    }
+
+    internal void UpdateSpacecraftVisibility()
+    {
+        if (CelestialBodyStateUtilities.ViewIsLocal) CheckForEclipsed();
     }
 
     public float GetDesiredSpacecraftScale()
@@ -443,7 +377,6 @@ public class SpacecraftController : MonoBehaviour {
                 antennaCollider.transform.localScale = Vector3.one;
             }
         }
-        BroadcastMessage("ApplySpacecraftScaleChange", newRadius, SendMessageOptions.DontRequireReceiver);
     }
 
     private void UpdateClickableCollider()
@@ -474,6 +407,16 @@ public class SpacecraftController : MonoBehaviour {
             clickableCollider.GetComponent<SphereCollider>().radius = myBounds.modelExtents.sqrMagnitude;
             clickableCollider.GetComponent<SphereCollider>().center = myBounds.modelCenter;
         }
+    }
+
+    // An old recording or a late broadcast setup can lack a device mount.
+    // Leave the telemetry indices unchanged for the other devices and panels.
+    private bool SkipInvalidMount(bool valid, string device, int index)
+    {
+        if (valid) return false;
+        VizardGUISettings.UpdateErrorMessages(
+            $"Skipping {device} {index} on {spacecraftName} because its mount geometry is invalid.");
+        return true;
     }
 
     private void AddActuators(){
@@ -514,6 +457,8 @@ public class SpacecraftController : MonoBehaviour {
             HUDcontainers[HUDtype] = reactionWheelGroup;
             
             for (int i = 0; i < wheelCount; i++) {
+                var mount = MessageList.FirstMessage.Spacecraft[spacecraftIndex].ReactionWheels[i];
+                if (SkipInvalidMount(HudGeometry.ValidDirection(mount.SpinAxisVector), "reaction wheel", i)) continue;
                 GameObject rwHUDUnit = Instantiate(Resources.Load("Prefabs/SpacecraftHUD/ReactionWheelHUD")as GameObject, reactionWheelGroup.transform, true);
                 rwHUDUnit.GetComponent<ReactionWheelHUDMethods>().InitializeReactionWheelHUDUnit(spacecraftIndex, i, meshDimension);
                 rwHUDUnit.name = "ReactionWheelHUD_" + i;
@@ -521,12 +466,13 @@ public class SpacecraftController : MonoBehaviour {
                 string rwName = $"RW{i}";
                 Vector2 rwScreenOffset = new Vector2(10,-20);
                 GameObject rwLabel=LabelMaker.CreateLabel(rwName, spacecraftName, rwHUDUnit, rwScreenOffset, "ReactionWheels");
-                allMyLabels.Add(rwLabel);
+                RegisterLabel(rwLabel);
                 rwHUDUnit.GetComponent<ReactionWheelHUDMethods>().rwLabel = rwLabel;
                 if ((!labelsOn)||(!HUDon)){
                     rwLabel.SetActive(false);
                 }
             }
+            if (reactionWheelGroup.transform.childCount == 0) return;
             reactionWheelGroup.transform.localScale = new Vector3 (1f, 1f, 1f);
             reactionWheelGroup.SetActive(HUDon);
             VizardGUISettings.PanelViewMgr.AddHUDToggle (spacecraftName, "Reaction Wheels", "HUD", reactionWheelGroup, true, HUDon, parentSpacecraftName);
@@ -568,19 +514,18 @@ public class SpacecraftController : MonoBehaviour {
 				
             float particleScaleFactor = 0.05f;
             
-            GameObject thrusterGroupContainer = new GameObject();
-            thrusterGroupContainer.transform.SetParent(allThrustersContainer.transform);
-
-            bool setGroupValues = false;
+            GameObject thrusterGroupContainer = null;
             foreach (int i in thrusterGroup)
             {
                 float geomScaleFactor = 0.002f;
-                if (setGroupValues == false)
+                var setup = MessageList.FirstMessage.Spacecraft[spacecraftIndex].Thrusters[i];
+                if (SkipInvalidMount(HudGeometry.ValidMount(setup.Position, setup.ThrustVector), "thruster", i)) continue;
+                if (!thrusterGroupContainer)
                 {
-                    currentMaxThrust = MessageList.CurrentMessage.Spacecraft[spacecraftIndex].Thrusters[i]
-                        .MaxThrust;
-                    var currentThrusterTag = MessageList.CurrentMessage.Spacecraft[spacecraftIndex].Thrusters[i]
-                        .ThrusterTag;
+                    thrusterGroupContainer = new GameObject();
+                    thrusterGroupContainer.transform.SetParent(allThrustersContainer.transform);
+                    currentMaxThrust = setup.MaxThrust;
+                    var currentThrusterTag = setup.ThrusterTag;
                     if ((currentThrusterTag == null) || (currentThrusterTag == ""))
                     {
                         thrusterGroupContainer.name = $"Thruster Group:{currentMaxThrust}";
@@ -589,8 +534,6 @@ public class SpacecraftController : MonoBehaviour {
                     {
                         thrusterGroupContainer.name = $"Thruster Group {currentThrusterTag}:{currentMaxThrust}";
                     }
-
-                    setGroupValues = true;
                 }
 
                 GameObject thrusterHUDUnit =
@@ -599,7 +542,7 @@ public class SpacecraftController : MonoBehaviour {
                     .InitializeThrusterHUDUnit(spacecraftIndex, i, gameObject);
                 thrusterHUDUnit.name = "Thruster_" + i;
                 //thrusterHUDUnit.transform.SetParent(thrusterGroupContainer.transform);
-                if (MessageList.FirstMessage.Spacecraft[spacecraftIndex].Thrusters[i].MaxThrust > 0)
+                if (currentMaxThrust > 0)
                 {
                     geomScaleFactor *= (float) currentMaxThrust;
                 }
@@ -610,7 +553,7 @@ public class SpacecraftController : MonoBehaviour {
                 string thrusterName = $"Th{i}";
                 GameObject thrusterLabel = LabelMaker.CreateLabel(thrusterName, spacecraftName, thrusterHUDUnit,
                     Vector2.zero, "Thrusters");
-                allMyLabels.Add(thrusterLabel);
+                RegisterLabel(thrusterLabel);
                 thrusterHUDUnit.GetComponent<ThrusterHUDMethods>().thrusterLabel = thrusterLabel;
                 if ((!labelsOn) || (!HUDon))
                 {
@@ -618,9 +561,10 @@ public class SpacecraftController : MonoBehaviour {
                 }
             }
 
-            thrusterGroupContainer.transform.localScale = new Vector3(1f, 1f, 1f);
+            if (thrusterGroupContainer) thrusterGroupContainer.transform.localScale = Vector3.one;
         }
 
+        if (allThrustersContainer.transform.childCount == 0) return;
         allThrustersContainer.transform.localScale = new Vector3(1f, 1f, 1f);
         //thrusters HUD is on by default,
         allThrustersContainer.SetActive(HUDon);
@@ -636,13 +580,13 @@ public class SpacecraftController : MonoBehaviour {
         {
             labelType = "Effectors";
         }
-        nameLabel = LabelMaker.CreateLabel(spacecraftName, "Label", transform.gameObject, screenOffset, labelType);
+        var nameLabel = LabelMaker.CreateLabel(spacecraftName, "Label", transform.gameObject, screenOffset, labelType);
 
         nameLabel.SetActive(labelType == "Spacecraft"
             ? VizardGUISettings.ShowSpacecraftLabels
             : VizardGUISettings.ShowEffectorLabels);
 
-        allMyLabels.Add(nameLabel);
+        RegisterLabel(nameLabel);
         //Inertial Coordinate System
         char prefix = '\u0062';
         string xLabel = $"{prefix.ToString()}{LabelMaker.Circumflex.ToString()}<sub>1</sub>";
@@ -652,9 +596,9 @@ public class SpacecraftController : MonoBehaviour {
         GameObject y = LabelMaker.CreateLabel(yLabel, spacecraftName, inertialCoordinateAxes.transform.GetChild(1).gameObject, Vector2.zero, "CoordinateSystems");
         GameObject z = LabelMaker.CreateLabel(zLabel, spacecraftName, inertialCoordinateAxes.transform.GetChild(2).gameObject, Vector2.zero, "CoordinateSystems");
         inertialCoordinateAxes.GetComponent<DrawAxes>().AttachCSLabels(x,y,z);
-        allMyLabels.Add(x);
-        allMyLabels.Add(y);
-        allMyLabels.Add(z);
+        RegisterLabel(x);
+        RegisterLabel(y);
+        RegisterLabel(z);
 
         //Hill Frame Coordinate System
         xLabel = "i<sub>r</sub>";
@@ -664,9 +608,9 @@ public class SpacecraftController : MonoBehaviour {
         y = LabelMaker.CreateLabel(yLabel, spacecraftName, hillFrameCoordinateAxes.transform.GetChild(1).gameObject, Vector2.zero, "CoordinateSystems");
         z = LabelMaker.CreateLabel(zLabel, spacecraftName, hillFrameCoordinateAxes.transform.GetChild(2).gameObject, Vector2.zero, "CoordinateSystems");
         hillFrameCoordinateAxes.GetComponent<DrawAxes>().AttachCSLabels(x,y,z);
-        allMyLabels.Add(x);
-        allMyLabels.Add(y);
-        allMyLabels.Add(z);
+        RegisterLabel(x);
+        RegisterLabel(y);
+        RegisterLabel(z);
 
         //Velocity Frame Coordinate System
         xLabel = "i<sub>n</sub>";
@@ -676,59 +620,56 @@ public class SpacecraftController : MonoBehaviour {
         y = LabelMaker.CreateLabel(yLabel, spacecraftName, velocityFrameCoordinateAxes.transform.GetChild(1).gameObject, Vector2.zero, "CoordinateSystems");
         z = LabelMaker.CreateLabel(zLabel, spacecraftName, velocityFrameCoordinateAxes.transform.GetChild(2).gameObject, Vector2.zero, "CoordinateSystems");
         velocityFrameCoordinateAxes.GetComponent<DrawAxes>().AttachCSLabels(x,y,z);
-        allMyLabels.Add(x);
-        allMyLabels.Add(y);
-        allMyLabels.Add(z);
+        RegisterLabel(x);
+        RegisterLabel(y);
+        RegisterLabel(z);
     }
 	
-    private void UpdateLabelVisibility(){
-        foreach(GameObject label in allMyLabels){
-            label.GetComponent<TextMeshProUGUI>().enabled = isVisible;
-        }
+    private void RegisterLabel(GameObject label)
+    {
+        label.GetComponent<ObjectLabel>().spacecraft = this;
     }
 
-    private int CheckForVisibleInCamera(){
+    // Only active, on-screen labels request a check. Share it until the next pose write,
+    // allowing the camera to move between physics ticks.
+    internal bool LabelsVisible()
+    {
 #if VIZARD_OPENXR
-		Plane[] planes = GeometryUtility.CalculateFrustumPlanes(cameraToUse);
-		if (GeometryUtility.TestPlanesAABB(planes, clickableCollider.GetComponent<Collider>().bounds))
-			return 1;
-		else
-		{
-			return 2;
-		}
+        if (labelsVisible.HasValue && labelFrame == Time.frameCount) return labelsVisible.Value;
+        labelFrame = Time.frameCount;
 #else
-
         Vector3 origin = cameraToUse.transform.position;
-        Vector3 direction = transform.position - origin;
-        int maxDistance = (int) direction.magnitude;
-
-        if (Physics.Raycast(origin, direction, out var hit, maxDistance, layerMask)){
-				
-            if (transform.gameObject == hit.collider.gameObject.transform.parent.gameObject){
-                return 1;
-            } else{
-                return 2;
-            }
-        }
-        return 0;
+        if (labelsVisible.HasValue && lastLabelEye.Equals(origin)) return labelsVisible.Value;
+        lastLabelEye = origin;
 #endif
+        using (LabelVisibilityMarker.Auto())
+        {
+#if VIZARD_OPENXR
+            if (!labelCollider) labelCollider = clickableCollider.GetComponent<Collider>();
+            GeometryUtility.CalculateFrustumPlanes(cameraToUse, labelPlanes);
+            labelsVisible = GeometryUtility.TestPlanesAABB(labelPlanes, labelCollider.bounds);
+#else
+            Vector3 direction = transform.position - origin;
+            // A hit on any part of this spacecraft's model is not an obstruction.
+            labelsVisible = !Physics.Raycast(origin, direction, out var hit, direction.magnitude, LabelOccluders)
+                            || hit.collider.transform.IsChildOf(transform);
+#endif
+            return labelsVisible.Value;
+        }
     }
 
     private void CalculateMeshDimension()
     {
-        Vector3
-            size = spacecraftModel.GetComponent<ModelBounds>()
-                .unitModelExtents; //(SpacecraftStateUtilities.CalculateModelBounds(spacecraftModel)).size;
-        minDimension = Mathf.Min(size.x, size.y, size.z) * 2f;
-        if (minDimension < 1f)
-        {
-            CelestialBodyStateUtilities.CalculateSpacecraftLocalViewScale();
-        }
+        var bounds = spacecraftModel.GetComponent<ModelBounds>();
+        Vector3 size = bounds.unitModelExtents;
+        minDimension = Mathf.Min(size.x, Mathf.Min(size.y, size.z)) * 2f;
+        meshDimension = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
+        meshCenter = bounds.unitModelCenter;
 
-        meshDimension = Mathf.Max(new float[] {size.x, size.y, size.z});
-        meshCenter = spacecraftModel.GetComponent<ModelBounds>().unitModelCenter;
-
-        if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
+        // Initialization frames the camera after all models have been registered.
+        // Only a later change to the target or its scale reference requires reframing.
+        if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal && MainCameraUtilities.CameraTarget &&
+            (MainCameraUtilities.CameraTarget == gameObject || CelestialBodyStateUtilities.SpacecraftScaleReference() == this))
         {
             askForCameraUpdate = true;
         }
@@ -740,70 +681,31 @@ public class SpacecraftController : MonoBehaviour {
         velocityFrameCoordinateAxes.GetComponent<DrawAxes>().CalculateLineScale();
     }
 
-    private void CalculateHillFrameVectors(){
-        double[] camTgtBodyPosition = SpacecraftStateUtilities.GetAbsSpacecraftPositionUnityCS (spacecraftIndex);
-        double[] camTgtBodyVelocity = SpacecraftStateUtilities.GetAbsSpacecraftVelocityUnityCS (spacecraftIndex);
+    private void UpdateFrameAxes(bool hill)
+    {
+        var message = MessageList.CurrentMessage;
+        var craft = message.Spacecraft[spacecraftIndex];
+        var parent = message.CelestialBodies[spacecraftParentBodyIndex];
+        var position = MainCameraUtilities.ObjectPositionBSK(spacecraftIndex, true) -
+                       MainCameraUtilities.ObjectPositionBSK(spacecraftParentBodyIndex, false);
+        var velocity = new double3(craft.Velocity[0] - parent.Velocity[0],
+            craft.Velocity[1] - parent.Velocity[1], craft.Velocity[2] - parent.Velocity[2]);
 
-        double[] camTgtParentPosition = CelestialBodyStateUtilities.GetAbsolutePlanetPositionUnityCS (spacecraftParentBodyIndex);
-        double[] camTgtParentVelocity = CelestialBodyStateUtilities.GetAbsPlanetVelocityUnityCS (spacecraftParentBodyIndex);
-
-        //Note that I am also putting these vectors back into BSK CS 
-        double[] rvec = new double[]{
-            (-camTgtBodyPosition [2] + camTgtParentPosition [2]),
-            (camTgtBodyPosition [0] - camTgtParentPosition [0]),
-            (camTgtBodyPosition [1] - camTgtParentPosition [1])};
-
-        double[] vvec = new double[]{
-            (-camTgtBodyVelocity [2] + camTgtParentVelocity [2]),
-            (camTgtBodyVelocity [0] - camTgtParentVelocity [0]),
-            (camTgtBodyVelocity [1] - camTgtParentVelocity [1])};
-
-        double[] HillFrameTranspose = OrbitVectorMath.TransposeMatrix(OrbitVectorMath.CalculateHillFrame(rvec, vvec));
-
-        Vector3 v1 = OrbitVectorMath.ReturnVector3(OrbitVectorMath.ApplyTransformationMatrixToVector(HillFrameTranspose, new double[]{1,0,0}));
-        Vector3 v2 = OrbitVectorMath.ReturnVector3(OrbitVectorMath.ApplyTransformationMatrixToVector(HillFrameTranspose, new double[]{0,1,0}));
-        Vector3 v3 = OrbitVectorMath.ReturnVector3(OrbitVectorMath.ApplyTransformationMatrixToVector(HillFrameTranspose, new double[]{0,0,1}));
-
-        //Convert back to Unity CS from inertial
-        v1 = new Vector3(v1.y, v1.z, -v1.x);
-        v2 = new Vector3(v2.y, v2.z, -v2.x);
-        v3 = new Vector3(v3.y, v3.z, -v3.x);
-
-        hillFrameAxes = new List<Vector3>{v1, v2,v3};
-
-        hillFrameCoordinateAxes.GetComponent<DrawAxes>().ChangeAxes(v1,v2,v3);
-    }
-
-    private void UpdateVelocityFrameDisplay(){
-        double[] camTgtBodyPosition = SpacecraftStateUtilities.GetAbsSpacecraftPositionUnityCS (spacecraftIndex);
-        double[] camTgtBodyVelocity = SpacecraftStateUtilities.GetAbsSpacecraftVelocityUnityCS (spacecraftIndex);
-
-        double[] camTgtParentPosition = CelestialBodyStateUtilities.GetAbsolutePlanetPositionUnityCS (spacecraftParentBodyIndex);
-        double[] camTgtParentVelocity = CelestialBodyStateUtilities.GetAbsPlanetVelocityUnityCS (spacecraftParentBodyIndex);
-
-        //Note that I am also putting these vectors back into BSK CS 
-        double[] rvec = new double[]{
-            (-camTgtBodyPosition [2] + camTgtParentPosition [2]),
-            (camTgtBodyPosition [0] - camTgtParentPosition [0]),
-            (camTgtBodyPosition [1] - camTgtParentPosition [1])};
-
-        double[] vvec = new double[]{
-            (-camTgtBodyVelocity [2] + camTgtParentVelocity [2]),
-            (camTgtBodyVelocity [0] - camTgtParentVelocity [0]),
-            (camTgtBodyVelocity [1] - camTgtParentVelocity [1])};
-
-        double[] velFrameTranspose = OrbitVectorMath.TransposeMatrix(OrbitVectorMath.CalculateVelocityFrame(rvec, vvec));
-
-        Vector3 v1 = OrbitVectorMath.ReturnVector3(OrbitVectorMath.ApplyTransformationMatrixToVector(velFrameTranspose, new double[]{1,0,0}));
-        Vector3 v2 = OrbitVectorMath.ReturnVector3(OrbitVectorMath.ApplyTransformationMatrixToVector(velFrameTranspose, new double[]{0,1,0}));
-        Vector3 v3 = OrbitVectorMath.ReturnVector3(OrbitVectorMath.ApplyTransformationMatrixToVector(velFrameTranspose, new double[]{0,0,1}));
-
-        //Convert back to Unity CS from inertial
-        v1 = new Vector3(v1.y, v1.z, -v1.x);
-        v2 = new Vector3(v2.y, v2.z, -v2.x);
-        v3 = new Vector3(v3.y, v3.z, -v3.x);
-
-        velocityFrameCoordinateAxes.GetComponent<DrawAxes>().ChangeAxes(v1,v2,v3);
+        // RelativeFrame stores the frame axes as rows in Basilisk inertial coordinates.
+        var axes = math.transpose(OrbitVectorMath.RelativeFrame(position, velocity, hill));
+        Vector3 first = (float3)OrbitVectorMath.TransformFromBSKCStoUnity(axes.c0);
+        Vector3 second = (float3)OrbitVectorMath.TransformFromBSKCStoUnity(axes.c1);
+        Vector3 third = (float3)OrbitVectorMath.TransformFromBSKCStoUnity(axes.c2);
+        if (hill)
+        {
+            // Ellipsoid HUDs also read these axes when the frame itself is hidden.
+            hillFrameAxes.Clear();
+            hillFrameAxes.Add(first);
+            hillFrameAxes.Add(second);
+            hillFrameAxes.Add(third);
+        }
+        var display = hill ? hillFrameCoordinateAxes : velocityFrameCoordinateAxes;
+        display.GetComponent<DrawAxes>().ChangeAxes(first, second, third);
     }
 
     private void AddInstruments(){
@@ -851,6 +753,8 @@ public class SpacecraftController : MonoBehaviour {
             bool allCSSPositionsZeroed = CSSUtilities.CheckAllCSSPositionsZero(spacecraftIndex);
 
             for (int i = 0; i < cssCount; i++){
+                var mount = MessageList.FirstMessage.Spacecraft[spacecraftIndex].CSS[i];
+                if (SkipInvalidMount(HudGeometry.ValidMount(mount.Position, mount.NormalVector), "sun sensor", i)) continue;
                 GameObject cssHUDUnit = Instantiate(Resources.Load("Prefabs/SpacecraftHUD/CoarseSunSensorHUD")as GameObject, cssGroup.transform, true);
                 cssHUDUnit.GetComponent<CSSHUDMethods>().InitializeCSSHUDUnit(spacecraftIndex, i, meshDimension, boresightOn, coverageOn, allCSSPositionsZeroed);
                 cssHUDUnit.name = "CSS_HUD_"+i;
@@ -858,13 +762,14 @@ public class SpacecraftController : MonoBehaviour {
                 string cssName = "CSS "+i;
                 Vector2 cssScreenOffset = new Vector2(10,-10);
                 GameObject cssLabel=LabelMaker.CreateLabel(cssName, spacecraftName, cssHUDUnit.transform.GetChild(1).GetChild(0).GetChild(0).gameObject, cssScreenOffset, "CoarseSunSensors");
-                allMyLabels.Add(cssLabel);
+                RegisterLabel(cssLabel);
                 cssHUDUnit.GetComponent<CSSHUDMethods>().cssLabel = cssLabel;
                 if ((!labelsOn)||(!boresightOn)){
                     cssLabel.SetActive(false);
                 }
             }
 	
+            if (cssGroup.transform.childCount == 0) return;
             VizardGUISettings.PanelViewMgr.AddHUDToggle(spacecraftName, "Coarse Sun Sensors", "Coverage", cssGroup, false, coverageOn, parentSpacecraftName);
             VizardGUISettings.PanelViewMgr.AddHUDToggle(spacecraftName, "Coarse Sun Sensors", "Boresight", cssGroup, false, boresightOn, parentSpacecraftName);
         }
@@ -894,7 +799,8 @@ public class SpacecraftController : MonoBehaviour {
                 GameObject gsHUDUnit = Instantiate(Resources.Load("Prefabs/SpacecraftHUD/GenericSensorHUD")as GameObject, gsGroup.transform, true);
                 GameObject gsHUDUnitLabel = gsHUDUnit.GetComponent<GenericSensorHUDMethods>().InitializeGenericSensorHUDUnit(spacecraftIndex,  i, meshDimension, labelsOn);
 
-                allMyLabels.Add(gsHUDUnitLabel);
+                if (gsHUDUnitLabel) RegisterLabel(gsHUDUnitLabel);
+                else Destroy(gsHUDUnit);
             }
 
             VizardGUISettings.PanelViewMgr.AddHUDToggle(spacecraftName, "Generic Sensors", "HUD", gsGroup, false, true, parentSpacecraftName);
@@ -930,12 +836,15 @@ public class SpacecraftController : MonoBehaviour {
 
             for (int i = 0; i < txCount; i++){
                 //VizProtobufferMessage.VizMessage.Types.Transceiver txMsg = TransceiverUtilities.getTransceiverMsg(spacecraftIndex,i);
+                var mount = MessageList.FirstMessage.Spacecraft[spacecraftIndex].Transceivers[i];
+                if (SkipInvalidMount(HudGeometry.ValidMount(mount.Position, mount.NormalVector), "transceiver", i)) continue;
                 GameObject txHUDUnit = Instantiate(Resources.Load("Prefabs/SpacecraftHUD/TransceiverHUD")as GameObject, txGroup.transform, true);
                 GameObject txLabel = txHUDUnit.GetComponent<TransceiverHUDMethods>().InitializeTransceiverHUDUnit(spacecraftIndex, spacecraftName, i, meshDimension, frustumOn,labelsOn);
 
-                allMyLabels.Add(txLabel);
+                RegisterLabel(txLabel);
             }
 
+            if (txGroup.transform.childCount == 0) return;
             VizardGUISettings.PanelViewMgr.AddHUDToggle(spacecraftName, "Transceivers", "Comm", txGroup, false, true, parentSpacecraftName);
             VizardGUISettings.PanelViewMgr.AddHUDToggle(spacecraftName, "Transceivers", "Frustum", txGroup, false, frustumOn, parentSpacecraftName);
         }
@@ -948,6 +857,7 @@ public class SpacecraftController : MonoBehaviour {
         if (lightCount>0){
             for (int i = 0; i < lightCount; i++){
                 VizProtobufferMessage.VizMessage.Types.Light lightMsg = scMsg.Lights[i];
+                if (SkipInvalidMount(HudGeometry.ValidMount(lightMsg.Position, lightMsg.NormalVector), "light", i)) continue;
                 lightsPanel.AddLightFromMessage(lightMsg, this.gameObject, spacecraftIndex, i);
             }
         }
@@ -957,15 +867,12 @@ public class SpacecraftController : MonoBehaviour {
     {
         VizMessage myMsg = MessageList.FirstMessage;
         int eCount = myMsg.Spacecraft[spacecraftIndex].Ellipsoids.Count;
+        hasEllipsoids = eCount != 0;
         for (int i = 0; i < eCount; i++)
         {
             GameObject newEllipsoid = Instantiate(Resources.Load("Prefabs/SpacecraftHUD/EllipsoidHUD")as GameObject);
             newEllipsoid.GetComponent<EllipsoidHUDMethods>().InitializeEllipsoid(i, this.gameObject, spacecraftIndex, myMsg.Spacecraft[spacecraftIndex].Ellipsoids[i].ShowGridLines);
             VizardGUISettings.SetShellLighting(true);
-            if (myMsg.Spacecraft[spacecraftIndex].Ellipsoids[i].UseBodyFrame <= 0)
-            {
-                usingHillFrame = true;
-            }
         }
     }
 
@@ -1023,7 +930,8 @@ public class SpacecraftController : MonoBehaviour {
 
     private void UpdateAntennaCollider()
     {
-        antennaCollider.transform.position = meshCenter;
+        // Unit model bounds are stored in spacecraft coordinates, in meters.
+        antennaCollider.transform.localPosition = meshCenter;
         antennaCollider.GetComponent<SphereCollider>().radius = minDimension/2f;
     }
     public void ApplyCurrentEmissionSetting(){
@@ -1253,7 +1161,7 @@ public class SpacecraftController : MonoBehaviour {
         bool turnSpriteOnThisFrame = false;
 
         float distanceFromCamera = (transform.position-cameraToUse.transform.position).magnitude;
-        if (VizardGUISettings.ShowSpritesForSpacecraft)
+        if (!DataManager.InNoDisplayMode && VizardGUISettings.ShowSpritesForSpacecraft)
         {
             if (scBeyondThreshold)
             {
@@ -1279,20 +1187,39 @@ public class SpacecraftController : MonoBehaviour {
 
     private void UpdateHillFrame()
     {
+        if (SpacecraftStateUtilities.SpacecraftMsgOnly)
+        {
+            hillFrameCoordinateAxes.SetActive(false);
+            return;
+        }
 #if VIZARD_OPENXR
 		bool frameShouldBeOn = VizardGUISettings.ShowHillFrame;
 #else
         bool frameShouldBeOn = VizardGUISettings.ShowHillFrame&&(spacecraftName == MainCameraUtilities.CameraTargetName);
 #endif
-        if ((usingHillFrame)||(frameShouldBeOn))
+        // The number of ellipsoids belongs to the setup. The reference
+        // frame of each ellipsoid can change on any sample or seek.
+        bool needsAxes = DataManager.UseVR || frameShouldBeOn;
+        if (hasEllipsoids && !needsAxes)
         {
-            CalculateHillFrameVectors();
+            var ellipsoids = MessageList.CurrentMessage.Spacecraft[spacecraftIndex].Ellipsoids;
+            for (int i = 0; !needsAxes && i < ellipsoids.Count; i++)
+                needsAxes = ellipsoids[i].UseBodyFrame != 1;
+        }
+        if (needsAxes)
+        {
+            UpdateFrameAxes(hill: true);
         }
         hillFrameCoordinateAxes.SetActive(frameShouldBeOn);
     }
 
     private void UpdateVelocityFrame()
     {
+        if (SpacecraftStateUtilities.SpacecraftMsgOnly)
+        {
+            velocityFrameCoordinateAxes.SetActive(false);
+            return;
+        }
 #if VIZARD_OPENXR
 		bool frameShouldBeOn = VizardGUISettings.ShowVelocityFrame;
 #else
@@ -1300,7 +1227,7 @@ public class SpacecraftController : MonoBehaviour {
 #endif
         if ((frameShouldBeOn))
         {
-            UpdateVelocityFrameDisplay();
+            UpdateFrameAxes(hill: false);
         }
         velocityFrameCoordinateAxes.SetActive(frameShouldBeOn);
     }
@@ -1365,15 +1292,24 @@ public class SpacecraftController : MonoBehaviour {
         }
     }
 
+    // The middle axis ignores both a thin panel's thickness and a long boom's length.
+    // Keep the minimum dimension for physical colliders.
+    internal float ViewDimension
+    {
+        get
+        {
+            if (!spacecraftModel || !spacecraftModel.TryGetComponent<ModelBounds>(out var bounds))
+                return minDimension;
+
+            var half = bounds.unitModelExtents;
+            return 2f * Mathf.Clamp(half.z, Mathf.Min(half.x, half.y), Mathf.Max(half.x, half.y));
+        }
+    }
+
     public float GetMeshOffsetForMainCamera()
     {
-        float meshSize = meshDimension;
-        if (minDimension < 1f)
-        {
-            meshSize *= 1f / minDimension;
-        }
-
-        return meshSize;
+        float dimension = ViewDimension; // [m]
+        return dimension > 0 && dimension < 1 ? meshDimension / dimension : meshDimension;
     }
 
     public int GetParentSpacecraftIndex()

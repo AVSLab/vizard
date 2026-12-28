@@ -54,10 +54,13 @@ public class ItsAboutTime : MonoBehaviour
     private int fps;
     private bool firstCycle = true;
 
-    private DateTime epoch;
+    private DateTime epoch = new DateTime(2019, 1, 1);
+    private VizMessage.Types.EpochDateTime appliedEpoch;
+    private (DateTime time, bool use24Hours)? displayedMissionTime;
     private DateTime systemRestartTime;
     private double simRestartSeconds;
-    private DateTime missionMsgRolloverSystemTime;
+    private double PlaybackSeconds => simRestartSeconds +
+        (DateTime.Now - systemRestartTime).TotalSeconds * playbackControlMultiplier;
     
     private readonly double playbackFilter = 0.95f;
 
@@ -67,7 +70,6 @@ public class ItsAboutTime : MonoBehaviour
     //Real time playback calculation variables
     private DateTime systemTimeAtCurrentMsgDisplayStart;
     private double simTimeOfCurrentMsg;
-    private bool archiveFractionSet;
 
     // Start is called before the first frame update
     void Start()
@@ -107,15 +109,19 @@ public class ItsAboutTime : MonoBehaviour
 
     private void CalculateEpoch()
     {
-        VizMessage.Types.EpochDateTime vizEpoch = MessageList.FirstMessage.Epoch;
+        var vizEpoch = MessageList.CurrentEpoch;
+        if (vizEpoch == appliedEpoch) return;
+        appliedEpoch = vizEpoch;
         if (vizEpoch != null)
         {
             try
             {
                 Debug.LogFormat("{0}/{1}/{2} - {3}:{4}:{5}", vizEpoch.Year, vizEpoch.Month, vizEpoch.Day,
                     vizEpoch.Hours, vizEpoch.Minutes, vizEpoch.Seconds);
+                int wholeSeconds = (int)vizEpoch.Seconds;
+                long fraction = (long)Math.Round((vizEpoch.Seconds - wholeSeconds) * TimeSpan.TicksPerSecond);
                 epoch = new DateTime(vizEpoch.Year, vizEpoch.Month, vizEpoch.Day, vizEpoch.Hours, vizEpoch.Minutes,
-                    (int) vizEpoch.Seconds);
+                    wholeSeconds).AddTicks(fraction);
             }
             catch
             {
@@ -132,12 +138,50 @@ public class ItsAboutTime : MonoBehaviour
         }
     }
 
+    // Instrument cameras request a hold in Update. Latch it after all cameras
+    // run, so even several physics ticks cannot advance past a pending exposure.
+    private VizMessage.Types.TimeStamp requestedExposure, heldExposure;
+    // File playback can start on a due sample while the HD catalog is still cold.
+    private const double ScheduledExposureTimeout = 15; // [s]
+    private double exposureWaitStart;
+
+    private bool HoldingCurrentExposure => heldExposure != null && !DataManager.IsLiveSim &&
+        MessageList.TimestepsTotal > 0 && MessageList.DesiredNextIndex == -1 &&
+        ReferenceEquals(heldExposure, MessageList.CurrentMessage.CurrentTime);
+
+    internal bool ReadyForScheduledImage(VizMessage.Types.TimeStamp sample)
+    {
+        if (!VizardGUISettings.UseAtmosphereShaderIfAvailable ||
+            !CelestialBodyStateUtilities.AnyAtmosphereLoadPending) return true;
+
+        double now = Time.realtimeSinceStartupAsDouble;
+        if (!ReferenceEquals(heldExposure, sample)) exposureWaitStart = now;
+        if (CameraAtmosphereWait.SelectedAtmospheresReady(now - exposureWaitStart >= ScheduledExposureTimeout)) return true;
+        requestedExposure = sample;
+        return false;
+    }
+
+    private void LateUpdate()
+    {
+        // A disabled or removed camera stops renewing its request. Exclude
+        // time spent waiting from the real-time playback clock.
+        if (requestedExposure == null && runInRealTimeMode && HoldingCurrentExposure)
+            ResetSystemAndSimStartTimes();
+        heldExposure = requestedExposure;
+        requestedExposure = null;
+    }
+
     void FixedUpdate()
     {
         if ((VizardGUISettings.AssetLoadingComplete) && (DataManager.FirstMessageDisplayed))
         {
+            // Let the camera render the selected live or recorded sample before advancing.
+            if (AtomicImageBuffer.IsRequestPending || HoldingCurrentExposure) return;
             if (DataManager.IsLiveSim && DataManager.DisplayMostRecentMessage)
             {
+                // Consume this notification before reading the tail. A later
+                // arrival can raise it again, while an idle stream stays seekable.
+                DataManager.DisplayMostRecentMessage = false;
                 CheckForEndOfAvailableMessagesAndSetNextIndex(MessageList.TimestepsTotal - 1);
             }
  
@@ -213,25 +257,50 @@ public class ItsAboutTime : MonoBehaviour
 
     private void RealTimePlaybackUpdate()
     {
-        TimeSpan systemInterval = DateTime.Now - systemRestartTime;
-        double systemSecondsElapsed = systemInterval.TotalSeconds;
-        double simSecondsElapsed = MessageList.CurrentMessage.CurrentTime.SimTimeElapsed / (1e9) -
-                                   simRestartSeconds;
-        if (systemSecondsElapsed * playbackControlMultiplier >= simSecondsElapsed)
+        int current = MessageList.CurrentIndex;
+        int next = current + 1;
+        if (MessageList.DesiredNextIndex != -1)
         {
-            CheckForEndOfAvailableMessagesAndSetNextIndex(MessageList.CurrentIndex + 1);
-            missionMsgRolloverSystemTime = DateTime.Now;
+            CheckForEndOfAvailableMessagesAndSetNextIndex(MessageList.DesiredNextIndex);
+            return;
         }
 
-        if (archiveFractionSet)
+        double deadline;
+        if (next < MessageList.TimestepsTotal && !MessageList.IsRunStart(next))
         {
-            ResetSystemAndSimStartTimes();
-            archiveFractionSet = false;
+            // Multiple samples can fall within one physics tick. Select the
+            // last one due, leaving command consumers to replay the whole span.
+            double elapsed = PlaybackSeconds;
+            if (MessageList.PlaybackSecondsAt(next) > elapsed) return;
+            while (next + 1 < MessageList.TimestepsTotal && !MessageList.IsRunStart(next + 1) &&
+                   MessageList.GetMessageAtIndex(next) != null &&
+                   MessageList.PlaybackSecondsAt(next + 1) <= elapsed)
+                next++;
+            if (MessageList.GetMessageAtIndex(next) == null)
+                next = MessageList.LastDueFileIndex(next, elapsed);
+            CheckForEndOfAvailableMessagesAndSetNextIndex(next);
+            // A synchronous refill leaves the selection pending. Finish it
+            // on this tick so small buffers do not throttle the playback clock.
+            if (MessageList.DesiredNextIndex != -1)
+                CheckForEndOfAvailableMessagesAndSetNextIndex(MessageList.DesiredNextIndex);
+            return;
         }
+        else
+        {
+            // A new run or file wrap has no increasing next timestamp. Give
+            // the final sample one local interval before rebasing the clock.
+            if (next >= MessageList.TimestepsTotal && DataManager.IsLiveSim) return;
+            double now = MessageList.CurrentMessage.CurrentTime.SimTimeElapsed / 1e9;
+            double interval = current > 0 && !MessageList.IsRunStart(current)
+                ? now - MessageList.PlaybackSecondsAt(current - 1) : 0;
+            deadline = now + Math.Max(0, interval);
+        }
+        if (PlaybackSeconds >= deadline) CheckForEndOfAvailableMessagesAndSetNextIndex(next);
     }
 
     public void EnablePlaybackControls(bool controlsOn, bool stayPaused = false)
     {
+        if (SingleFrameRecording) controlsOn = false;
         playPauseButton.gameObject.SetActive(controlsOn);
         if (controlsOn)
         {
@@ -308,9 +377,11 @@ public class ItsAboutTime : MonoBehaviour
         UpdateDataRateDisplay();
     }
 
+    private static bool SingleFrameRecording => !DataManager.IsLiveSim && MessageList.TimestepsTotal == 1;
+
     public void TogglePlaybackPause()
     {
-        if (VizardGUISettings.AssetLoadingComplete)
+        if (VizardGUISettings.AssetLoadingComplete && !SingleFrameRecording)
         {
             if (MessageList.PlaybackPaused)
             {
@@ -330,63 +401,29 @@ public class ItsAboutTime : MonoBehaviour
 
     private void UpdateSimElapsedTimeDisplay()
     {
-        double currentSimElapsedSeconds =
-            MessageList.CurrentMessage.CurrentTime.SimTimeElapsed / (1e9); //Gets sim time in seconds
-
-        int simDays = (int) currentSimElapsedSeconds / 86400;
-        string simDayString = simDays.ToString();
-        if (simDays < 10)
-        {
-            simDayString = "0" + simDayString;
-        }
-
-        //Calculate how many hours in day fraction:
-        int simHours = (int) (currentSimElapsedSeconds - simDays * 86400) / 3600;
-        string simHourString = simHours.ToString();
-        if (simHours < 10)
-        {
-            simHourString = "0" + simHourString;
-        }
-
-        //Calculate how many minutes in hour fraction:
-        int simMins = (int) (currentSimElapsedSeconds - simDays * 86400 - simHours * 3600) / 60;
-        string simMinuteString = simMins.ToString();
-        if (simMins < 10)
-        {
-            simMinuteString = "0" + simMinuteString;
-        }
-
-        //Calculate how many seconds in minute fraction:
-        double simSecs = currentSimElapsedSeconds - simDays * 86400 - simHours * 3600 - simMins * 60;
-        string simSecondString = simSecs.ToString("F1");
-        if (simSecs < 10)
-        {
-            simSecondString = "0" + simSecondString;
-        }
-
-        simTimeElapsedText.text = $"Sim Time Elapsed: {simDayString}:{simHourString}:{simMinuteString}:{simSecondString}";
+        displayedMissionTime = null;
+        // Round once so the carry reaches minutes, hours and days.
+        double elapsed = MessageList.CurrentMessage.CurrentTime.SimTimeElapsed; // [ns]
+        long tenths = (long)Math.Round(Math.Abs(elapsed) / 1e8, MidpointRounding.AwayFromZero);
+        long seconds = tenths / 10; // [s]
+        string sign = elapsed < 0 && tenths > 0 ? "-" : "";
+        simTimeElapsedText.text = $"Sim Time Elapsed: {sign}{seconds / 86400:D2}:{seconds / 3600 % 24:D2}:" +
+                                  $"{seconds / 60 % 60:D2}:{seconds % 60:D2}.{tenths % 10}";
     }
 
     private void UpdateMissionDateTimeDisplay()
     {
-        double currentSimElapsedSeconds =
-            MessageList.CurrentMessage.CurrentTime.SimTimeElapsed / (1e9); //time in seconds
-        if (!MessageList.PlaybackPaused)
-        {
-            if (runInRealTimeMode)
-            {
-                TimeSpan systemInterval = DateTime.Now - missionMsgRolloverSystemTime;
-                double systemSecondsElapsed = systemInterval.TotalSeconds;
-                DateTime currentMissionTime =
-                    epoch.AddSeconds(currentSimElapsedSeconds + systemSecondsElapsed * playbackControlMultiplier);
-                simTimeElapsedText.text = CreateEpochDisplayString(currentMissionTime);
-            }
-            else
-            {
-                DateTime currentMissionTime = epoch.AddSeconds(currentSimElapsedSeconds);
-                simTimeElapsedText.text = CreateEpochDisplayString(currentMissionTime);
-            }
-        }
+        CalculateEpoch();
+        double seconds = MessageList.CurrentMessage.CurrentTime.SimTimeElapsed / 1e9; // [s]
+        if (runInRealTimeMode && !MessageList.PlaybackPaused &&
+            !(DataManager.IsLiveSim && MessageList.CurrentIndex == MessageList.TimestepsTotal - 1))
+            seconds = PlaybackSeconds;
+
+        // A paused seek can change both the elapsed time and the applicable epoch.
+        DateTime missionTime = epoch.AddTicks((long)Math.Round(seconds * TimeSpan.TicksPerSecond));
+        if (displayedMissionTime == (missionTime, show24HrClock)) return;
+        displayedMissionTime = (missionTime, show24HrClock);
+        simTimeElapsedText.text = CreateEpochDisplayString(missionTime);
     }
 
     private string CreateEpochDisplayString(DateTime missionTime)
@@ -469,6 +506,7 @@ public class ItsAboutTime : MonoBehaviour
 
     private void CheckForEndOfAvailableMessagesAndSetNextIndex(int proposedNextIndex)
     {
+        int previous = MessageList.CurrentIndex;
         if (proposedNextIndex >= MessageList.TimestepsTotal)
         {
             if (DataManager.IsLiveSim)
@@ -480,24 +518,26 @@ public class ItsAboutTime : MonoBehaviour
             else
             {
                 MessageList.SetNextIndex(0);
-                if (runInRealTimeMode)
-                {
-                    //Reset the system and sim reference times
-                    ResetSystemAndSimStartTimes();
-                }
             }
         }
         else
         {
             MessageList.SetNextIndex(proposedNextIndex);
         }
+
+        // A buffered selection can take two calls. Rebase only when the
+        // new run's frame is actually selected, never on the held sample.
+        int selected = MessageList.CurrentIndex;
+        if (runInRealTimeMode && MessageList.DesiredNextIndex == -1 &&
+            ((selected != previous && MessageList.IsRunStart(selected)) || selected < previous ||
+             (!DataManager.IsLiveSim && MessageList.TimestepsTotal == 1)))
+            ResetSystemAndSimStartTimes();
     }
 
     private void ResetSystemAndSimStartTimes()
     {
         systemRestartTime = DateTime.Now;
         simRestartSeconds = MessageList.CurrentMessage.CurrentTime.SimTimeElapsed / (1e9);
-        missionMsgRolloverSystemTime = DateTime.Now;
     }
 
     public void SetArchiveFraction(float fractionValue)
@@ -512,14 +552,15 @@ public class ItsAboutTime : MonoBehaviour
             nextIndex = 0;
         }
 
-        MessageList.SetNextIndex(nextIndex, true);
-        if (runInRealTimeMode)
-        {
-            archiveFractionSet = true;
+        SeekToIndex(nextIndex);
+    }
+
+    private void SeekToIndex(int index)
+    {
+        MessageList.SetNextIndex(index, true);
+        if (MessageList.DesiredNextIndex != -1) MessageList.SetNextIndex(index, true);
+        if (runInRealTimeMode && MessageList.CurrentIndex == index && MessageList.DesiredNextIndex == -1)
             ResetSystemAndSimStartTimes();
-        }
-        
-        MessageList.SetNextIndex(nextIndex, true);
     }
 
     public float GetArchiveFraction()
@@ -651,11 +692,7 @@ public class ItsAboutTime : MonoBehaviour
         int messageID = int.Parse(goToID);
         if ((messageID > 0) && (messageID <= MessageList.TimestepsTotal))
         {
-            MessageList.SetNextIndex(messageID - 1, true);
-            if (MessageList.PlaybackPaused)
-            {
-                MessageList.SetNextIndex(messageID - 1, true);
-            }
+            SeekToIndex(messageID - 1);
         }
     }
 

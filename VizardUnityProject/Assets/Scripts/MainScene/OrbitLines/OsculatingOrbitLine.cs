@@ -18,9 +18,14 @@
  */
 
 using UnityEngine;
+using Unity.Mathematics;
+using Unity.Profiling;
 /// <summary>
 /// Calculates the instantaneous osculating orbit line for a scenario object
 /// </summary>
+// The camera controllers pan and zoom in LateUpdate at the default order. Beyond
+// the projection wall even a single frame of camera motion can displace the arc.
+[DefaultExecutionOrder(10)]
 public class OsculatingOrbitLine : MonoBehaviour
 {
 	public int bodyIndex;
@@ -35,41 +40,122 @@ public class OsculatingOrbitLine : MonoBehaviour
 	private float fullRange=2*Mathf.PI;
 	private int segmentCount = 180;
 	private int pastSegmentCount = 90;
-	private double TAincrementRad;
 	private bool currentTAInsideRange = true;
 	
 	private double currentScale = 1;
-	private double[] OE = new double[10]; //Orbit elements returned from orbitalMotion.rv2elem
-	private double[] bodyPosition = new double[]{0,0,0};
-	private double[] parentPosition = new double[]{0,0,0};
-	private double[] bodyVelocity = new double[]{0,0,0};
-	private double[] parentVelocity = new double[]{0,0,0};
+	// The ground track reads the deputy's elements. The chief must never overwrite them.
+	private readonly double[] OE = new double[10];
+	private readonly OsculatingOrbitSampler sampler = new OsculatingOrbitSampler();
+	private Vector3[] relativePoints = System.Array.Empty<Vector3>();
+	private GravityParameter bodyGravity;
 
-	private Vector3[] pointsToPlot = new Vector3[1];
-	private double[,] chief_dT_Pos_Vel = new double[1, 7];
-	private double[] chief0 = new double[7];
-	
+	// Replaced live messages can have the same index. Compare physical inputs instead.
+	private (int parent, double mu, double3 position, double3 velocity)? elementState;
+	internal int ElementRevision { get; private set; }
+	private static readonly ProfilerMarker ElementsMarker = new ProfilerMarker("Vizard.OsculatingElements");
+	private static readonly ProfilerMarker RedrawMarker = new ProfilerMarker("Vizard.RedrawOsculatingOrbit");
+	private static readonly ProfilerMarker DeputyMarker = new ProfilerMarker("Vizard.PropagateDeputyOrbit");
+
+	private (int elements, int? chief, int segments, float start, float end) lastSampling;
+	private double3 lastOrigin;
+	private double lastScale;
+	private OrbitLineProjection.DepthProjection lastDepth;
+	private double3[] relativeOffsets = System.Array.Empty<double3>(); // [km]
+	private int lastSplit;
+	private Color lastColor;
+	private Color? defaultLineColor;
+	private bool lastUseRenderer;
+
+	// All deputies draw on the main thread and share one chief and sampling range.
+	// Keep only the most recent trajectory, independent of the camera and deputy.
+	private static ChiefOrbit sharedChief = new ChiefOrbit();
+	// Increment only when the shared samples change, including the first draw after a reset.
+	private static int chiefRevision;
+	private static readonly ProfilerMarker PropagateChiefMarker = new ProfilerMarker("Vizard.PropagateChiefOrbit");
+
+	private sealed class ChiefOrbit
+	{
+		public GravityParameter gravity;
+		public readonly double[] elements = new double[10];
+		public ChiefSample[] samples = System.Array.Empty<ChiefSample>();
+		public (int chief, int parent, double mu, double3 position, double3 velocity, RelativeAxes axes)? state;
+		public (int count, int split, float start, float end, bool includesCurrent) sampling;
+	}
+
+	private enum RelativeAxes { Hill = 1, Velocity = 2, Inertial = 3 }
+
+	private readonly struct ChiefSample
+	{
+		public readonly double deltaT; // [s]
+		public readonly double wholeOrbitSeconds; // [s] separate from the residual deltaT
+		private readonly double3 position; // [km]
+		private readonly double3x3 toCurrentFrame;
+
+		public ChiefSample(double deltaT, double3 position, double3 velocity, RelativeAxes axes,
+			in double3x3 initialToInertial, double wholeOrbitSeconds = 0)
+		{
+			this.deltaT = deltaT;
+			this.wholeOrbitSeconds = wholeOrbitSeconds;
+			this.position = position;
+			// All deputies use the same rotation from this sample to the current chief orientation.
+			toCurrentFrame = axes == RelativeAxes.Inertial ? double3x3.identity :
+				math.mul(initialToInertial, OrbitVectorMath.RelativeFrame(position, velocity, axes == RelativeAxes.Hill));
+		}
+
+		public double3 RelativeOffset(double3 deputy)
+		{
+			// Subtract in inertial coordinates before rotating to preserve small separations.
+			double x = deputy.x - position.x, y = deputy.y - position.y, z = deputy.z - position.z; // [km]
+			return new double3(
+				toCurrentFrame.c0.x * x + toCurrentFrame.c1.x * y + toCurrentFrame.c2.x * z,
+				toCurrentFrame.c0.y * x + toCurrentFrame.c1.y * y + toCurrentFrame.c2.y * z,
+				toCurrentFrame.c0.z * x + toCurrentFrame.c1.z * y + toCurrentFrame.c2.z * z);
+		}
+	}
+
+	internal static void ResetChiefOrbit()
+	{
+		sharedChief = new ChiefOrbit();
+	}
+
+	// Reading Unity's object name allocates a string. Gravity is fixed for a scene
+	// body, but the selected parent can change as the spacecraft moves.
+	private struct GravityParameter
+	{
+		private GameObject body;
+		private double mu; // [km^3/s^2]
+
+		public double ForParent(int index)
+		{
+			var parent = CelestialBodyStateUtilities.CelestialBodiesList[index];
+			if (parent != body)
+			{
+				body = parent;
+				mu = CelestialBodyStateUtilities.GetMu(parent.name);
+			}
+			return mu;
+		}
+	}
+
 	private const double PI = System.Math.PI;
 
 	private bool drawThisOrbitLine = true;
 	private bool plotRelativeOrbitLine = false;
+	private int? fallbackChief;
 	
 	public OsculatingOrbitLinePlotter osculatingOrbitLinePlotter;
 	public TruePathOrbitLine truePathOrbitLine;
 	public GroundTrackOsculating groundTrackOsculating;
 	public GroundTrackTruePath groundTrackLineTruePath;
 
-	private double[] saveRvec;
-	private double[] saveVvec;
-	
 	public void InitializeOrbitLine(GameObject body, int BodyIndex, bool bodyIsSpacecraft){//string name, string parentName, bool bodyIsSpacecraft, bool bodyIsMoon, bool updateParentBody){
 		isSpacecraft = bodyIsSpacecraft;
 		gameObject.name = body.name+"OrbitLine";
 		bodyIndex = BodyIndex;
 		updatePrimaryBody = (isSpacecraft) || (body.GetComponent<PlanetController>().updateParentBody);
 		parentBodyIndex = updatePrimaryBody
-			? OrbitVectorMath.FindPrimaryBody(bodyIndex, isSpacecraft)[0]
-			: parentBodyIndex = body.GetComponent<PlanetController>().parentBodyIndex;
+			? OrbitVectorMath.PrimaryBodies(bodyIndex, isSpacecraft).primary
+			: body.GetComponent<PlanetController>().parentBodyIndex;
 
 		if (isSpacecraft)
 		{
@@ -85,40 +171,108 @@ public class OsculatingOrbitLine : MonoBehaviour
 			Destroy(groundTrackLineTruePath.gameObject);
 		}
 		
-		parentBodyMu = CelestialBodyStateUtilities.GetMu (CelestialBodyStateUtilities.CelestialBodiesList[parentBodyIndex].name);
+		parentBodyMu = bodyGravity.ForParent(parentBodyIndex);
 		
 		UpdateOrbitLineSegmentCountAndOrbitRange();
 	}
 
-	void Update () {
-		if (VizardGUISettings.OsculatingOrbitLinesVisible || VizardGUISettings.OsculatingGroundTrackOn)
+	internal void LateUpdate()
+	{
+		bool showOrbits = VizardGUISettings.OsculatingOrbitLinesVisible &&
+		                  (osculatingOrbitLinePlotter.plotWithLineRenderer || osculatingOrbitLinePlotter.plotWithOpenGL);
+		if (showOrbits || VizardGUISettings.OsculatingGroundTrackOn)
 		{
 			CalculateOrbitalElements();
+			// Playback can advance during FixedUpdate. The parent and orbital elements
+			// are now both current, even when the orbit line itself is hidden.
+			if (isSpacecraft && VizardGUISettings.OsculatingGroundTrackOn)
+			{
+				groundTrackOsculating.RefreshFromOrbit();
+			}
 		}
 		drawThisOrbitLine = false;
-		osculatingOrbitLinePlotter.enabled = false;
-		if (VizardGUISettings.OsculatingOrbitLinesVisible){ //if orbit lines are turned off, don't go any further
+		if (showOrbits && HasOrbit)
+		{
 			SetOrbitLineVisibility();
 			if (isSpacecraft)
 			{
-				Color newLineColor = SpacecraftStateUtilities.GetOscOrbitColor(bodyIndex);
-				if (newLineColor != Color.black)
-				{
-					osculatingOrbitLinePlotter.lineColor = newLineColor;
-				}
-			}
-
-			osculatingOrbitLinePlotter.enabled = drawThisOrbitLine;
-			if (drawThisOrbitLine){
-				if (plotRelativeOrbitLine){
-					DrawSpacecraftRelativeOrbitLine();
-				}else{
-					DrawParentBodyRelativeOrbitLine();
-				}
-				osculatingOrbitLinePlotter.PlotLine(pointsToPlot,pastSegmentCount);
+				// Remember the configured color before the first sample can override it.
+				defaultLineColor ??= osculatingOrbitLinePlotter.lineColor;
+				osculatingOrbitLinePlotter.lineColor =
+					SpacecraftStateUtilities.GetOscOrbitColor(bodyIndex, defaultLineColor.Value);
 			}
 		}
+
+		// Keep a visible plotter enabled across frames. Toggling it every update
+		// reconfigures both renderers and their materials even when nothing changed.
+		if (osculatingOrbitLinePlotter.enabled != drawThisOrbitLine)
+			osculatingOrbitLinePlotter.enabled = drawThisOrbitLine;
+		if (!drawThisOrbitLine) return;
+
+		DrawOrbit();
 	}
+
+	private void DrawOrbit()
+	{
+		int? chief = null;
+		if (plotRelativeOrbitLine && !CalculateChiefSpacecraftPositionsAndVelocities())
+		{
+			// Propagating the two local states together would discard the distance
+			// between their primaries. Show the ordinary orbit until they match.
+			plotRelativeOrbitLine = false;
+			int requested = VizardGUISettings.ChiefSpacecraftIndex;
+			if (fallbackChief != requested)
+			{
+				fallbackChief = requested;
+				var craft = MessageList.CurrentMessage.Spacecraft;
+				VizardGUISettings.UpdateErrorMessages(
+					$"Showing the ordinary osculating orbit for {craft[bodyIndex].SpacecraftName} " +
+					$"because the chief {craft[requested].SpacecraftName} has a different primary body or no defined orbital plane.");
+			}
+		}
+		else
+		{
+			fallbackChief = null;
+			if (plotRelativeOrbitLine) chief = chiefRevision;
+		}
+
+		// A hidden orbit can miss several element updates while its ground track stays visible.
+		var sampling = (ElementRevision, chief, segmentCount, pastOrbitDegreeRangeRadians,
+			futureOrbitDegreeRangeRadians);
+		bool resample = lastSampling != sampling;
+		double unitsPerKm = 1000.0 / currentScale;
+		var origin = OrbitLineProjection.ProjectOrigin(parentBodyIndex, OrbitOrigin(), ref unitsPerKm);
+		var depth = OrbitLineProjection.GetDepthProjection(parentBodyIndex);
+		Camera camera = CelestialBodyStateUtilities.ViewIsSpacecraftLocal ? MainCameraUtilities.MainCamera : null;
+		bool redraw = resample || !lastOrigin.Equals(origin) || lastScale != unitsPerKm ||
+		              !lastDepth.Matches(depth) || (!plotRelativeOrbitLine && !sampler.MatchesView(camera));
+		var plotter = osculatingOrbitLinePlotter;
+		if (!redraw && lastColor.Equals(plotter.lineColor) && lastUseRenderer == plotter.plotWithLineRenderer) return;
+
+		if (redraw)
+		{
+			using (RedrawMarker.Auto())
+			{
+				lastSplit = plotRelativeOrbitLine
+					? ProjectDeputyOrbit(origin, unitsPerKm, resample)
+					: sampler.Sample(OE, origin, unitsPerKm, pastOrbitDegreeRangeRadians,
+						futureOrbitDegreeRangeRadians, segmentCount, camera, reuseSamples: !resample);
+				OrbitLineProjection.ProjectDistantVertices(depth, Vertices, PointCount);
+			}
+			lastSampling = sampling;
+			lastOrigin = origin;
+			lastScale = unitsPerKm;
+			lastDepth = depth;
+		}
+
+		// Switching back from GL-only mode needs an upload even if the vertices did not change.
+		plotter.PlotLine(Vertices, lastSplit, PointCount);
+		lastColor = plotter.lineColor;
+		lastUseRenderer = plotter.plotWithLineRenderer;
+	}
+
+	private Vector3[] Vertices => plotRelativeOrbitLine ? relativePoints : sampler.Vertices;
+	private int PointCount => plotRelativeOrbitLine ? relativePoints.Length : sampler.PointCount;
 
 	private void SetOrbitLineVisibility(){
 		if (isSpacecraft)
@@ -128,8 +282,6 @@ public class OsculatingOrbitLine : MonoBehaviour
 			if((plotRelativeOrbitLine)&&(VizardGUISettings.ChiefSpacecraftIndex == bodyIndex))
 			{
 				drawThisOrbitLine = false;
-				chief_dT_Pos_Vel = new double[1, 7];
-				pointsToPlot = new Vector3[1];
 			}
 		}else{ // it's a celestial body (not sun, because no orbit line for sun)
 			plotRelativeOrbitLine = false;
@@ -156,6 +308,8 @@ public class OsculatingOrbitLine : MonoBehaviour
 		}
 	}
 
+	internal bool HasOrbit { get; private set; }
+
 	void CalculateOrbitalElements()
 	{
 		currentScale = CelestialBodyStateUtilities.GetCurrentScale ();
@@ -164,440 +318,189 @@ public class OsculatingOrbitLine : MonoBehaviour
 			currentScale = 1f/currentScale;
 		}
 
-		if (isSpacecraft) {
-			bodyPosition = SpacecraftStateUtilities.GetAbsSpacecraftPositionUnityCS (bodyIndex);
-			bodyVelocity = SpacecraftStateUtilities.GetAbsSpacecraftVelocityUnityCS (bodyIndex);
-			parentBodyIndex = (OrbitVectorMath.FindPrimaryBody (bodyIndex, true))[0];
-			parentBodyMu = CelestialBodyStateUtilities.GetMu (CelestialBodyStateUtilities.CelestialBodiesList[parentBodyIndex].name);
-		} else {
-			if (updatePrimaryBody){
-				parentBodyIndex = OrbitVectorMath.FindPrimaryBody(bodyIndex, false)[0];
-			}
-			bodyPosition = CelestialBodyStateUtilities.GetAbsolutePlanetPositionUnityCS (bodyIndex);
-			bodyVelocity = CelestialBodyStateUtilities.GetAbsPlanetVelocityUnityCS(bodyIndex);
-		}
-
-		parentPosition = CelestialBodyStateUtilities.GetAbsolutePlanetPositionUnityCS (parentBodyIndex);
-		parentVelocity = CelestialBodyStateUtilities.GetAbsPlanetVelocityUnityCS (parentBodyIndex);
-
-		//Note that I am also putting these vectors back into BSK CS and  changing them into km instead of meters at the same time
-		double[] rvec = new double[]{
-			(-bodyPosition [2] + parentPosition [2])/1000,
-			(bodyPosition [0] - parentPosition [0])/1000,
-			(bodyPosition [1] - parentPosition [1])/1000};
-		saveRvec = rvec;
-		double[] vvec = new double[]{
-			(-bodyVelocity [2] + parentVelocity [2])/1000,
-			(bodyVelocity [0] - parentVelocity [0])/1000,
-			(bodyVelocity [1] - parentVelocity [1])/1000};
-		saveVvec = vvec;
-		//Calculate the orbital elements
-		OE = OrbitalMotion.rv2elem (parentBodyMu, saveRvec, saveVvec);
-	}
-	void DrawParentBodyRelativeOrbitLine(){
-		if (pointsToPlot.Length != segmentCount + 1)
+		if (isSpacecraft || updatePrimaryBody)
 		{
-			pointsToPlot = new Vector3[segmentCount + 1];
-		}
-		double[] parentPVec = new double[]{ parentPosition [0] / currentScale, parentPosition [1] / currentScale, parentPosition [2] / currentScale};
-		if (CelestialBodyStateUtilities.ViewIsLocal) { 
-			parentPVec = MainCameraUtilities.GetScaledObjectPositionRelToCamTgt (parentBodyIndex);
-		} 
-		//Now use the orbital elements to calculate line positions for the line renderer
-		// Feed r,v into orbitalMotion script
-		//starting true anomaly
-		double currentTA = OE[5];
-		double startTA = currentTA + pastOrbitDegreeRangeRadians;
-		double endTA = currentTA + futureOrbitDegreeRangeRadians;
-		double eccentricity = OE[1];
-		double a = OE[0];
-		bool setPastSegmentCount = true;
-		if ((1/a) > 0.0) {//Closed orbit
-			double CTA = startTA;
-			for (int i = 0; i <= segmentCount; i++) {
-				if ((setPastSegmentCount)&& (currentTAInsideRange)&&(CTA>=currentTA))
-				{
-					pastSegmentCount = i;
-					CTA = currentTA;
-					setPastSegmentCount = false;
-				}
-				if (i == segmentCount)
-				{
-					CTA = endTA;
-				}
-				//Calculate orbit position relative to center of parent body
-				double[] positionforCurrentTA = OrbitVectorMath.ScaleVector(OrbitalMotion.elem2pos (CTA, OE),1000.0f / currentScale);
-
-				//Offset the position with the position of the parent body in Unity space (will be relative to the current camera target)
-				double[] positionUnityCF =OrbitVectorMath.Add(new double[] {positionforCurrentTA [1], positionforCurrentTA [2], -positionforCurrentTA [0]}, parentPVec);
-
-				pointsToPlot[i]=new Vector3((float)positionUnityCF[0],(float) positionUnityCF[1],(float)positionUnityCF[2]);
-				CTA += TAincrementRad;
-			}
-		} else{//Orbit is parabolic or hyperbolic and true anomaly range is limited
-			double minTALimit = .99*(-PI+System.Math.Acos((1.0/eccentricity))); //radians
-			double maxTALimit = .99*(PI-System.Math.Acos(1.0/eccentricity));
-			if (startTA < minTALimit)
-			{
-				startTA = minTALimit;
-			}
-
-			bool endTAGreaterThanTALimit = false;
-			if (endTA > maxTALimit)
-			{
-				endTA = maxTALimit;
-				endTAGreaterThanTALimit = true;
-			}
-			double totalRange = endTA - startTA;
-			double totalIncrement = totalRange / segmentCount;
-			currentTAInsideRange = ((startTA < currentTA) && (endTA > currentTA));
-			
-			double CTA = startTA;
-			setPastSegmentCount = true;
-			for (int i=0; i<=segmentCount;i++)
-			{
-				if ((setPastSegmentCount)&& (currentTAInsideRange)&&(CTA>=currentTA))
-				{
-					pastSegmentCount = i;
-					CTA = currentTA;
-					setPastSegmentCount = false;
-				}
-				if ((endTAGreaterThanTALimit) && (i == segmentCount))
-				{
-					CTA = endTA;
-				}
-				double[] positionforCurrentTA = OrbitVectorMath.ScaleVector(OrbitalMotion.elem2pos (CTA, OE),1000/currentScale);
-				double[] positionUnityCF = OrbitVectorMath.Add(new double[] {positionforCurrentTA [1], positionforCurrentTA [2], -positionforCurrentTA [0]}, parentPVec);
-				pointsToPlot[i]=new Vector3((float)positionUnityCF[0],(float) positionUnityCF[1],(float)positionUnityCF[2]);
-				CTA += totalIncrement;
-			}
+			parentBodyIndex = OrbitVectorMath.PrimaryBodies(bodyIndex, isSpacecraft).primary;
+			parentBodyMu = bodyGravity.ForParent(parentBodyIndex);
 		}
 
-		if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
-		{	//Absolute Osc. Orbit
-			GameObject parentBody = CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex);
-			float ratioWallDistToTrueDist = 0;
-			if (parentBodyIndex != CelestialBodyStateUtilities.SunIndex)
-			{
-				ratioWallDistToTrueDist = (float) parentBody.GetComponent<PlanetController>()
-					.GetRatioProjectionToTrueDistanceFromCam();
-			}
-			else
-			{
-				ratioWallDistToTrueDist = (float) parentBody.GetComponent<SunBuilder>()
-					.GetRatioProjectionToTrueDistanceFromCam();
-			}
+		RelativeState(bodyIndex, isSpacecraft, parentBodyIndex, out var position, out var velocity);
+		if (elementState is { } state && state.parent == parentBodyIndex && state.mu == parentBodyMu &&
+		    state.position.Equals(position) && state.velocity.Equals(velocity)) return;
 
-			Vector3 camPositionUU = OrbitVectorMath.ReturnVector3(MainCameraUtilities.GetAbsoluteMainCameraPositionInMeters());
-			float camDistance = camPositionUU.magnitude;
-			
-			Vector3 planetCenterCoordAbsUnityUnits = OrbitVectorMath.ReturnVector3(OrbitVectorMath.ScaleVector(
-				OrbitVectorMath.Subtract(CelestialBodyStateUtilities.GetAbsolutePlanetPositionUnityCS(parentBodyIndex),
-					MainCameraUtilities.GetCameraTargetAbsolutePositionUnityCS()), CelestialBodyStateUtilities.SpacecraftLocalViewScale));
-			Vector3 asDrawnPlanetCenterUnityUnits = parentBody.transform.position;
-			if (camDistance>MainCameraUtilities.LineAndSpriteProjectionCorrectionThreshold*CelestialBodyStateUtilities.SpacecraftLocalViewScale)
-			{
-				for (int i = 0; i < (pointsToPlot.Length); i++)
-				{
-					Vector3 vectorFromPlanetCenterToPoint = pointsToPlot[i] - planetCenterCoordAbsUnityUnits;
-					pointsToPlot[i] = asDrawnPlanetCenterUnityUnits +
-					                  vectorFromPlanetCenterToPoint * ratioWallDistToTrueDist;
-				}
-			}
-		}
+		using (ElementsMarker.Auto()) HasOrbit = OrbitalMotion.TryWriteElements(parentBodyMu, position, velocity, OE);
+		elementState = (parentBodyIndex, parentBodyMu, position, velocity);
+		ElementRevision++;
 	}
 
-	public bool CalculateChiefSpacecraftPositionsAndVelocities(){
-		
-		if (chief_dT_Pos_Vel.GetLength(0) != segmentCount + 1)
-		{
-			chief_dT_Pos_Vel = new double[segmentCount + 1, 7];
-		}
+	private static void RelativeState(int index, bool spacecraft, int parentIndex,
+		out double3 position, out double3 velocity)
+	{
+		// Subtract in Basilisk axes before converting metres to kilometres.
+		var message = MessageList.CurrentMessage;
+		var v = spacecraft ? message.Spacecraft[index].Velocity : message.CelestialBodies[index].Velocity;
+		var parentV = message.CelestialBodies[parentIndex].Velocity;
+		position = (MainCameraUtilities.ObjectPositionBSK(index, spacecraft)
+			- MainCameraUtilities.ObjectPositionBSK(parentIndex, false)) / 1000.0;
+		velocity = new double3(v[0] - parentV[0], v[1] - parentV[1], v[2] - parentV[2]) / 1000.0;
+	}
+
+	private double3 OrbitOrigin()
+	{
+		int index = plotRelativeOrbitLine ? VizardGUISettings.ChiefSpacecraftIndex : parentBodyIndex;
+		if (CelestialBodyStateUtilities.ViewIsLocal)
+			return MainCameraUtilities.ScaledObjectOffset(index, plotRelativeOrbitLine);
+
+		var p = MainCameraUtilities.ObjectPositionBSK(index, plotRelativeOrbitLine);
+		return new double3(p.y, p.z, -p.x) * (1.0 / currentScale);
+	}
+
+	public bool CalculateChiefSpacecraftPositionsAndVelocities()
+	{
 		int chiefIndex = VizardGUISettings.ChiefSpacecraftIndex;
-		double[] chiefBodyPosition = SpacecraftStateUtilities.GetAbsSpacecraftPositionUnityCS (chiefIndex);
-		double[] chiefBodyVelocity = SpacecraftStateUtilities.GetAbsSpacecraftVelocityUnityCS (chiefIndex);
+		int parent = OrbitVectorMath.PrimaryBodies(chiefIndex, true).primary;
+		if (parent != parentBodyIndex) return false;
+		double mu = sharedChief.gravity.ForParent(parent);
+		RelativeState(chiefIndex, true, parent, out var position, out var velocity);
+		var axes = (RelativeAxes)VizardGUISettings.SpacecraftRelativeOrbitMode;
 
-		int chiefParentBodyIndex = (OrbitVectorMath.FindPrimaryBody (chiefIndex, true))[0];
-		double chiefParentBodyMu = CelestialBodyStateUtilities.GetMu (CelestialBodyStateUtilities.CelestialBodiesList[chiefParentBodyIndex].name);
+		// A live buffer can replace the state at an unchanged playback index.
+		// Match the physical inputs exactly, including the parent's motion and gravity.
+		var sampling = (segmentCount, pastSegmentCount, pastOrbitDegreeRangeRadians,
+			futureOrbitDegreeRangeRadians, currentTAInsideRange);
+		if (sharedChief.state is { } state && state.chief == chiefIndex && state.parent == parent
+			&& state.mu == mu && state.axes == axes && state.position.Equals(position)
+			&& state.velocity.Equals(velocity) && sharedChief.sampling == sampling)
+		{
+			return true;
+		}
 
-		double[] chiefParentPosition = CelestialBodyStateUtilities.GetAbsolutePlanetPositionUnityCS (chiefParentBodyIndex);
-		double[] chiefParentVelocity = CelestialBodyStateUtilities.GetAbsPlanetVelocityUnityCS (chiefParentBodyIndex);
+		// Publish the key only after every sample has been overwritten successfully.
+		sharedChief.state = null;
+		using (PropagateChiefMarker.Auto())
+		{
+			if (!OrbitalMotion.TryWriteElements(mu, position, velocity, sharedChief.elements)) return false;
+			var initialToInertial = axes == RelativeAxes.Inertial ? double3x3.identity :
+				math.transpose(OrbitVectorMath.RelativeFrame(position, velocity, axes == RelativeAxes.Hill));
+			if (sharedChief.samples.Length != segmentCount + 1)
+			{
+				sharedChief.samples = new ChiefSample[segmentCount + 1];
+			}
+			PropagateChiefOrbit(mu, axes, initialToInertial);
+		}
+		chiefRevision++;
+		sharedChief.sampling = sampling;
+		sharedChief.state = (chiefIndex, parent, mu, position, velocity, axes);
+		return true;
+	}
 
-		//Note that I am also putting these vectors back into BSK CS and  changing them into km instead of meters at the same time
-		double[] chiefToParentRelativePosition = new double[]{
-			(-chiefBodyPosition [2] + chiefParentPosition [2])/1000,
-			(chiefBodyPosition [0] - chiefParentPosition [0])/1000,
-			(chiefBodyPosition [1] - chiefParentPosition [1])/1000};
+	// Split at the measured epoch and hit both requested endpoints, including
+	// when the past and future are not integer multiples of the nominal step.
+	private double ChiefSampleCoordinate(int i, double start, double current, double end)
+	{
+		if (!currentTAInsideRange) return math.lerp(start, end, (double)i / segmentCount);
+		if (i == pastSegmentCount) return current;
+		if (i < pastSegmentCount) return math.lerp(start, current, (double)i / pastSegmentCount);
+		return math.lerp(current, end, (double)(i - pastSegmentCount) / (segmentCount - pastSegmentCount));
+	}
 
-		double[] chiefToParentRelativeVelocity = new double[]{
-			(-chiefBodyVelocity [2] + chiefParentVelocity [2])/1000,
-			(chiefBodyVelocity [0] - chiefParentVelocity [0])/1000,
-			(chiefBodyVelocity [1] - chiefParentVelocity [1])/1000};
-
-		//Now get the orbital elements calculated
-		// order in returned array: a,  e,  i,  OMEGA, omega,  f,  rmag,  alpha,  rPeriap,  rApoap
-		double[] chiefElem =  OrbitalMotion.rv2elem(chiefParentBodyMu, chiefToParentRelativePosition, chiefToParentRelativeVelocity);
-
+	private void PropagateChiefOrbit(double chiefParentBodyMu, RelativeAxes axes, in double3x3 initialToInertial)
+	{
+		var chiefElem = sharedChief.elements;
 		double currentTA = chiefElem[5];
 		double eccentricity = chiefElem[1];
-		
-		chief0 = new double[] {
-			0,
-			chiefToParentRelativePosition[0],
-			chiefToParentRelativePosition[1],
-			chiefToParentRelativePosition[2],
-			chiefToParentRelativeVelocity[0],
-			chiefToParentRelativeVelocity[1],
-			chiefToParentRelativeVelocity[2]
-		};
-		
-		//Check for ellipticity
-		if (1/chiefElem[0]>0){ //Elliptic chief orbit
-			double aCubedOverMuSqrtd = System.Math.Sqrt(chiefElem[0]*chiefElem[0]*chiefElem[0]/chiefParentBodyMu);
-			double eccentricAnomT0 = OrbitalMotion.CalculateEccentricAnomaly(currentTA, eccentricity);
-			double meanAnomT0 = eccentricAnomT0 - eccentricity*System.Math.Sin(eccentricAnomT0);
-			double totalPeriod= 2*PI*aCubedOverMuSqrtd;
-			//Calculate time of flight, parent position, parent velocity
-			double CTA = currentTA + pastOrbitDegreeRangeRadians;
+
+		if (chiefElem[0] == 0)
+		{
+			var geometry = new OrbitalMotion.OrbitGeometry(chiefElem);
+			if (currentTA > PI) currentTA -= 2 * PI;
+			// Clip before either asymptote and sample both sides of the exact epoch.
+			double limit = OrbitalMotion.OpenOrbitLimit(1, currentTA); // [rad]
+			double start = math.clamp(currentTA + pastOrbitDegreeRangeRadians, -limit, limit);
+			double end = math.clamp(currentTA + futureOrbitDegreeRangeRadians, -limit, limit);
+			double scale = OrbitalMotion.ParabolicTimeScale(chiefElem[8], chiefParentBodyMu); // [s]
+			double epoch = OrbitalMotion.ParabolicMeanAnomaly(currentTA);
 			for (int i = 0; i <= segmentCount; i++)
 			{
-				if ((currentTAInsideRange)&&(i==pastSegmentCount))
-				{
-					CTA = currentTA;
-				}
-				double[] rvForCurrentTA =
-					OrbitalMotion.elem2rv(CTA, chiefParentBodyMu, chiefElem);
-				chiefToParentRelativePosition = new double[] {rvForCurrentTA[0], rvForCurrentTA[1], rvForCurrentTA[2]};
-				chiefToParentRelativeVelocity = new double[] {rvForCurrentTA[3], rvForCurrentTA[4], rvForCurrentTA[5]};
-				double currentTACalc = CTA;
-				int addLoop = 0;
-				while (System.Math.Abs(currentTACalc) > 2.0 * PI)
-				{
-					currentTACalc -= System.Math.Sign(CTA) * 2.0 * PI;
-					addLoop += System.Math.Sign(CTA)*1;
-				}
-				double eccentricAnom = OrbitalMotion
-					.CalculateEccentricAnomaly(currentTACalc, eccentricity);
-				double meanAnom = eccentricAnom - eccentricity * System.Math.Sin(eccentricAnom);
-
-				double deltaT = aCubedOverMuSqrtd * (meanAnom - meanAnomT0) + addLoop * totalPeriod;
-
-				chief_dT_Pos_Vel[i, 0] = deltaT;
-				chief_dT_Pos_Vel[i, 1] = chiefToParentRelativePosition[0];
-				chief_dT_Pos_Vel[i, 2] = chiefToParentRelativePosition[1];
-				chief_dT_Pos_Vel[i, 3] = chiefToParentRelativePosition[2];
-				chief_dT_Pos_Vel[i, 4] = chiefToParentRelativeVelocity[0];
-				chief_dT_Pos_Vel[i, 5] = chiefToParentRelativeVelocity[1];
-				chief_dT_Pos_Vel[i, 6] = chiefToParentRelativeVelocity[2];
-				CTA += TAincrementRad;
+				double angle = ChiefSampleCoordinate(i, start, currentTA, end);
+				double elapsed = scale * (OrbitalMotion.ParabolicMeanAnomaly(angle) - epoch); // [s]
+				geometry.State(angle, chiefParentBodyMu, out var position, out var velocity);
+				sharedChief.samples[i] = new ChiefSample(elapsed, position, velocity, axes, initialToInertial);
+			}
+		}
+		else if (chiefElem[0] > 0)
+		{
+			currentTA = OrbitalMotion.SignedAnomaly(currentTA);
+			var flight = new OrbitalMotion.EllipticFlightTime(chiefElem, chiefParentBodyMu);
+			var orbit = new OrbitalMotion.PropagatedOrbit(chiefElem, chiefParentBodyMu);
+			double start = currentTA + pastOrbitDegreeRangeRadians;
+			double end = currentTA + futureOrbitDegreeRangeRadians;
+			for (int i = 0; i <= segmentCount; i++)
+			{
+				double angle = ChiefSampleCoordinate(i, start, currentTA, end);
+				double partial = flight.PartialElapsed(angle, out double wholeOrbitSeconds, out double eccentricAnomaly);
+				orbit.EllipticState(eccentricAnomaly, out var position, out var velocity);
+				sharedChief.samples[i] = new ChiefSample(partial, position, velocity, axes,
+					initialToInertial, wholeOrbitSeconds);
 			}
 		}
 		else
 		{
-			// hyperbolic orbit
-			double aCubedOverMuSqrtd =
-				System.Math.Sqrt(-chiefElem[0] * chiefElem[0] * chiefElem[0] / chiefParentBodyMu);
-
-			double minTALimit = -0.9 * PI + System.Math.Acos((1.0 / eccentricity)); //radians
-			if (minTALimit < currentTA + pastOrbitDegreeRangeRadians)
-			{
-				minTALimit = currentTA + pastOrbitDegreeRangeRadians;
-			}
-
-			double maxTALimit = 0.9 * (PI - System.Math.Acos(1 / eccentricity));
-			if (maxTALimit > currentTA + futureOrbitDegreeRangeRadians)
-			{
-				maxTALimit = currentTA + futureOrbitDegreeRangeRadians;
-			}
-
-			double Hp90 = OrbitalMotion.CalculateHyperbolicAnomaly(maxTALimit, eccentricity);
-			double H0 = OrbitalMotion.CalculateHyperbolicAnomaly(currentTA, eccentricity);
-			double Hm90 = OrbitalMotion.CalculateHyperbolicAnomaly(minTALimit, eccentricity);
-
-			//Calculate time of flight for hyperbolic anomaly at specified range around current TA
-			double timeHp90 = aCubedOverMuSqrtd * (eccentricity * System.Math.Sinh(Hp90) - Hp90);
-			double time0 = aCubedOverMuSqrtd * (eccentricity * System.Math.Sinh(H0) - H0);
-			double timeHm90 = aCubedOverMuSqrtd * (eccentricity * System.Math.Sinh(Hm90) - Hm90);
-
-			double M0 = OrbitalMotion.HyperbolicAnomalyToMeanAnomaly(H0, eccentricity);
-
-			//Need to account for if time0 is not inside of range and carry that through for loop
-			double timeIncrement;
-			if (currentTAInsideRange)
-			{
-				timeIncrement = (time0 - timeHm90) / (pastSegmentCount);
-			}
-			else
-			{
-				timeIncrement = (timeHp90 - timeHm90) / segmentCount;
-			}
-
-			double deltaT = timeHm90 - time0;
-			double CTA = minTALimit;
+			var orbit = new OrbitalMotion.PropagatedOrbit(chiefElem, chiefParentBodyMu);
+			double limit = OrbitalMotion.OpenOrbitLimit(eccentricity, currentTA); // [rad]
+			double start = math.clamp(currentTA + pastOrbitDegreeRangeRadians, -limit, limit);
+			double end = math.clamp(currentTA + futureOrbitDegreeRangeRadians, -limit, limit);
+			double firstTime = start == currentTA ? 0 : orbit.HyperbolicElapsed(start); // [s]
+			double lastTime = end == currentTA ? 0 : orbit.HyperbolicElapsed(end); // [s]
 			for (int i = 0; i <= segmentCount; i++)
 			{
-				//marching forward user through 90 degrees of true anomaly with time increment
-				if ((currentTAInsideRange)&&(i==pastSegmentCount))
-				{
-					CTA = currentTA;
-					deltaT = 0;
-					timeIncrement = (timeHp90 - time0) / (segmentCount - pastSegmentCount);
-				}
-
-				double[] rvForCurrentTA = OrbitalMotion.elem2rv(CTA, chiefParentBodyMu, chiefElem);
-				chiefToParentRelativePosition = new double[] {rvForCurrentTA[0], rvForCurrentTA[1], rvForCurrentTA[2]};
-				chiefToParentRelativeVelocity = new double[] {rvForCurrentTA[3], rvForCurrentTA[4], rvForCurrentTA[5]};
-
-				chief_dT_Pos_Vel[i, 0] = deltaT;
-				chief_dT_Pos_Vel[i, 1] = chiefToParentRelativePosition[0];
-				chief_dT_Pos_Vel[i, 2] = chiefToParentRelativePosition[1];
-				chief_dT_Pos_Vel[i, 3] = chiefToParentRelativePosition[2];
-				chief_dT_Pos_Vel[i, 4] = chiefToParentRelativeVelocity[0];
-				chief_dT_Pos_Vel[i, 5] = chiefToParentRelativeVelocity[1];
-				chief_dT_Pos_Vel[i, 6] = chiefToParentRelativeVelocity[2];
-
-				//Calculate next time step's TA:
-				deltaT += timeIncrement;
-				//Calculate mean anomaly at new time (Vallado eqn 2-38):
-				double M1 = (deltaT / aCubedOverMuSqrtd) + M0;
-				//Calculate the hyperbolic anomaly at new time
-				double H1 = OrbitalMotion.MeanAnomalyToHyperbolicAnomaly(M1, eccentricity);
-				//Calculate the true anomaly at new time
-				CTA = OrbitalMotion.HyperbolicAnomalyToTrueAnomaly(H1, eccentricity);
-			}
-		}
-		return true;
-	}
-
-	
-	private void DrawSpacecraftRelativeOrbitLine(){
-		bool useHillFrame = VizardGUISettings.SpacecraftRelativeOrbitMode==1;
-		bool competeChiefUpdate = CalculateChiefSpacecraftPositionsAndVelocities();
-		
-		if (pointsToPlot.Length != chief_dT_Pos_Vel.GetLength(0))
-		{
-			pointsToPlot = new Vector3[chief_dT_Pos_Vel.GetLength(0)];
-		}
-		
-		double[] DCM_T0;
-		double[] DCMTranspose_T0;
-		if (useHillFrame){
-			DCM_T0 = OrbitVectorMath.CalculateHillFrame(new double[]{chief0[1], chief0[2], chief0[3]}, new double[]{chief0[4], chief0[5], chief0[6]});
-		}else{
-			DCM_T0 = OrbitVectorMath.CalculateVelocityFrame(new double[]{chief0[1], chief0[2], chief0[3]}, new double[]{chief0[4], chief0[5], chief0[6]});
-		}
-
-		DCMTranspose_T0 = OrbitVectorMath.TransposeMatrix(DCM_T0);
-
-		double[] relativeChiefPosToCamTgt = OrbitVectorMath.TransformFromUnityCStoBSK(OrbitVectorMath.Subtract(SpacecraftStateUtilities.GetAbsSpacecraftPositionUnityCS(VizardGUISettings.ChiefSpacecraftIndex), MainCameraUtilities.GetCameraTargetAbsolutePositionUnityCS()));
-
-		//TODO: Figure out why this has to be recalculated here. Execution order indicates CalculateOrbitalElements is happening first, so OE should be good, 
-		//but if it isn't recalculated here the relative line draws through chief instead of through deputy.
-		OE = OrbitalMotion.rv2elem(parentBodyMu, saveRvec, saveVvec);
-		
-		double aCubedOverMuSqrtd;
-		double eccentricAnomAtT0;
-		double hyperbolicAnomAtT0;
-		double meanAnomAtT0;
-
-		double currentTA = OE[5];
-		double eccentricity = OE[1];
-		double a = OE[0];
-
-		if (1/a > 0){
-			//elliptic deputy orbit
-			aCubedOverMuSqrtd = System.Math.Sqrt(a*a*a/parentBodyMu);
-			eccentricAnomAtT0= OrbitalMotion.CalculateEccentricAnomaly(currentTA, eccentricity);
-			meanAnomAtT0 = eccentricAnomAtT0-eccentricity*System.Math.Sin(eccentricAnomAtT0);
-		}else{
-			aCubedOverMuSqrtd = System.Math.Sqrt(-a*a*a/parentBodyMu);
-			hyperbolicAnomAtT0 = OrbitalMotion.CalculateHyperbolicAnomaly(currentTA, eccentricity);
-			meanAnomAtT0 = OrbitalMotion.HyperbolicAnomalyToMeanAnomaly(hyperbolicAnomAtT0 , eccentricity);
-		}
-		
-		double deltaT;
-		double meanAnom;
-		double[] chief = new double[7];
-		double CTA = currentTA + pastOrbitDegreeRangeRadians;
-		for(int i = 0; i<chief_dT_Pos_Vel.GetLength(0); i++)
-		{
-			for (int j = 0; j < 7; j++)
-			{
-				chief[j] = chief_dT_Pos_Vel[i, j];
-			}; 
-			deltaT = chief[0];
-			int revCount = 0;
-			if (1/a > 0){
-				meanAnom = meanAnomAtT0+deltaT/aCubedOverMuSqrtd;
-				while (meanAnom > 2 * PI)
-				{
-					meanAnom -= 2 * PI;
-					revCount += 1;
-				}
-				while (meanAnom < -2 * PI)
-				{
-					meanAnom += 2 * PI;
-					revCount -= 1;
-				}
-				double eccentricAnom = OrbitalMotion.KepEqnElliptical(meanAnom, eccentricity);
-				CTA = 2*PI*revCount + OrbitalMotion.CalculateTrueAnomaly(eccentricAnom, eccentricity);
-			}else{
-				meanAnom = (deltaT/aCubedOverMuSqrtd)+meanAnomAtT0;
-				//Calculate the hyperbolic anomaly at new time
-				double H1 = OrbitalMotion.MeanAnomalyToHyperbolicAnomaly(meanAnom, eccentricity);
-				//Calculate the true anomaly at new time
-				CTA = OrbitalMotion.HyperbolicAnomalyToTrueAnomaly(H1, eccentricity);
-			}
-			double[] DCM;
-			if (useHillFrame){
-				DCM = OrbitVectorMath.CalculateHillFrame(new double[]{chief[1], chief[2], chief[3]}, new double[]{chief[4], chief[5], chief[6]});
-			}else{
-				DCM = OrbitVectorMath.CalculateVelocityFrame(new double[]{chief[1], chief[2], chief[3]}, new double[]{chief[4], chief[5], chief[6]});
-			}
-
-			double[] current_rvec = OrbitalMotion.elem2pos(CTA, OE);
-
-			//Calculate the relative position of the deputy wrt the chief at this time step
-			double[] rrel = OrbitVectorMath.Subtract(new double[] {current_rvec[0], current_rvec[1], current_rvec[2]}, new double[] {chief[1], chief[2], chief[3]});
-
-			//Transform into Hill Frame
-			double[] relPos = OrbitVectorMath.ApplyTransformationMatrixToVector(DCM, rrel);
-
-			// This gets you the relative position of the deputy to the chief
-			double[] relInertialFromInitialDCM = OrbitVectorMath.ApplyTransformationMatrixToVector(DCMTranspose_T0, relPos);
-
-			//Get it back into meters, add the offset from the camera target to chief
-			double[] positionRelativeToCamTgt = OrbitVectorMath.Add(OrbitVectorMath.ScaleVector(relInertialFromInitialDCM, 1000), relativeChiefPosToCamTgt);
-
-			//Scale it by the current world scale and convert to Vector3
-			Vector3 inertialPositionToSave = OrbitVectorMath.ReturnVector3(OrbitVectorMath.ScaleVector(positionRelativeToCamTgt, (1/currentScale))); //still in BSK coordinates
-			//Lastly rotate into unity frame
-			pointsToPlot[i]=new Vector3(inertialPositionToSave.y, inertialPositionToSave.z, -inertialPositionToSave.x);
-		}
-
-		if (CelestialBodyStateUtilities.ViewIsSpacecraftLocal)
-		{
-			//RelativeOrbitLine
-			GameObject parentBody = CelestialBodyStateUtilities.GetCelestialBodyObject(parentBodyIndex);
-			float ratioWallDistToTrueDist =
-				(float) parentBody.GetComponent<PlanetController>().GetRatioProjectionToTrueDistanceFromCam();
-
-			Vector3 planetCenterCoordAbsUnityUnits = OrbitVectorMath.ReturnVector3(OrbitVectorMath.ScaleVector(
-				OrbitVectorMath.Subtract(CelestialBodyStateUtilities.GetAbsolutePlanetPositionUnityCS(parentBodyIndex),
-					MainCameraUtilities.GetCameraTargetAbsolutePositionUnityCS()), CelestialBodyStateUtilities.SpacecraftLocalViewScale));
-			Vector3 asDrawnPlanetCenterUnityUnits = parentBody.transform.position;
-			if (MainCameraUtilities.TrueCameraDistanceToTargetMeters>(MainCameraUtilities.LineAndSpriteProjectionCorrectionThreshold*CelestialBodyStateUtilities.SpacecraftLocalViewScale))
-			{
-				for (int i = 0; i < (pointsToPlot.Length); i++)
-				{
-					Vector3 vectorFromPlanetCenterToPoint = pointsToPlot[i] - planetCenterCoordAbsUnityUnits;
-					pointsToPlot[i] = asDrawnPlanetCenterUnityUnits +
-					                  vectorFromPlanetCenterToPoint * ratioWallDistToTrueDist;
-				}
+				// Hyperbolic paths are uniformly spaced in time on either side of the epoch.
+				double elapsed = ChiefSampleCoordinate(i, firstTime, 0, lastTime);
+				orbit.HyperbolicStateAt(elapsed, out var position, out var velocity);
+				sharedChief.samples[i] = new ChiefSample(elapsed, position, velocity, axes, initialToInertial);
 			}
 		}
 	}
 
+	// A change of origin or scale only needs a fresh projection. Keep offsets in
+	// double precision so repeated zooms cannot compound rounding or depth remapping.
+	private int ProjectDeputyOrbit(double3 origin, double unitsPerKm, bool resample)
+	{
+		if (resample)
+		{
+			using (DeputyMarker.Auto()) PropagateDeputyOrbit();
+		}
+		for (int i = 0; i < relativeOffsets.Length; i++)
+		{
+			ref readonly var offset = ref relativeOffsets[i];
+			relativePoints[i] = new Vector3(
+				(float)(origin.x + offset.y * unitsPerKm),
+				(float)(origin.y + offset.z * unitsPerKm),
+				(float)(origin.z - offset.x * unitsPerKm));
+		}
+		return pastSegmentCount;
+	}
+
+	private void PropagateDeputyOrbit()
+	{
+		var chiefSamples = sharedChief.samples;
+		if (relativePoints.Length != chiefSamples.Length)
+		{
+			relativePoints = new Vector3[chiefSamples.Length];
+			relativeOffsets = new double3[chiefSamples.Length];
+		}
+
+		var deputy = new OrbitalMotion.PropagatedOrbit(OE, parentBodyMu);
+		for (int i = 0; i < chiefSamples.Length; ++i)
+		{
+			ref readonly var chief = ref chiefSamples[i];
+			// The two chief rotations cancel at the epoch. Preserve the measured
+			// separation without a round trip through nearly parabolic elements.
+			relativeOffsets[i] = i == pastSegmentCount && chief.deltaT == 0 && chief.wholeOrbitSeconds == 0
+				? elementState.Value.position - sharedChief.state.Value.position
+				: chief.RelativeOffset(deputy.PositionAt(chief.deltaT, chief.wholeOrbitSeconds));
+		}
+	}
 
 	public void UpdateOrbitLineSegmentCountAndOrbitRange()
 	{
@@ -623,33 +526,22 @@ public class OsculatingOrbitLine : MonoBehaviour
 		}
 
 		fullRange = futureOrbitDegreeRangeRadians - pastOrbitDegreeRangeRadians;
-		segmentCount = Mathf.CeilToInt(fullRange * segmentsPer360 / (2 * Mathf.PI));
-		if (pastOrbitDegreeRangeRadians < 0)
-		{
-			if (futureOrbitDegreeRangeRadians < 0)
-			{
-				pastSegmentCount = segmentCount;
-				currentTAInsideRange = false;
-			}
-			else
-			{
-				currentTAInsideRange = true;
-				pastSegmentCount = Mathf.CeilToInt(-pastOrbitDegreeRangeRadians * segmentsPer360 / (2 * Mathf.PI));
-			}
-		}
+		segmentCount = Mathf.Max(1, Mathf.CeilToInt(fullRange * segmentsPer360 / (2 * Mathf.PI)));
+		currentTAInsideRange = pastOrbitDegreeRangeRadians < 0 && futureOrbitDegreeRangeRadians >= 0;
+		if (pastOrbitDegreeRangeRadians >= 0) pastSegmentCount = 0;
+		else if (futureOrbitDegreeRangeRadians <= 0) pastSegmentCount = segmentCount;
 		else
 		{
-			pastSegmentCount = 0;
-			currentTAInsideRange = false;
-		}	
-
-		TAincrementRad = fullRange / segmentCount;
+			segmentCount = Mathf.Max(2, segmentCount);
+			int split = Mathf.RoundToInt(-pastOrbitDegreeRangeRadians * segmentCount / fullRange);
+			pastSegmentCount = Mathf.Clamp(split, 1, segmentCount - 1);
+		}
 	}
 
-	public double[] GetOrbitalElements()
-	{
-		return OE;
-	}
+	internal System.ReadOnlySpan<double> CurrentElements => OE;
+
+	// Callers can retain a snapshot across frames, even though the line reuses its storage.
+	public double[] GetOrbitalElements() => (double[])OE.Clone();
 	
 	public void ToggleTruePathLineGameObject(bool toggleOn)
 	{

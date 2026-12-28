@@ -19,6 +19,7 @@
 
 using System;
 using UnityEngine;
+using Unity.Mathematics;
 /// <summary>
 /// Math functions for Vizard including transformations between BSK right-handed z-up frame
 /// to Unity left-handed y-up frame
@@ -70,6 +71,36 @@ public static class OrbitVectorMath
 		return theta; //Returns in radians
 	}
 
+	// Histories store a row-major inertial-to-frame DCM at each time step.
+	// Read the three rows as columns to apply its transpose during playback.
+	internal static double3x3 FrameToInertial(double[,] rotations, int row)
+	{
+		return new double3x3(
+			new double3(rotations[row, 0], rotations[row, 1], rotations[row, 2]),
+			new double3(rotations[row, 3], rotations[row, 4], rotations[row, 5]),
+			new double3(rotations[row, 6], rotations[row, 7], rotations[row, 8]));
+	}
+
+	// Pass the matrix by reference and avoid intermediate vectors for each vertex.
+	internal static double3 InertialPosition(in double3x3 rotation, double[,] positions, int row)
+	{
+		double x = positions[row, 0];
+		double y = positions[row, 1];
+		double z = positions[row, 2];
+		return new double3(
+			rotation.c0.x * x + rotation.c1.x * y + rotation.c2.x * z,
+			rotation.c0.y * x + rotation.c1.y * y + rotation.c2.y * z,
+			rotation.c0.z * x + rotation.c1.z * y + rotation.c2.z * z);
+	}
+
+	internal static void StoreFramePosition(double[,] rotations, int row, double x, double y, double z,
+		double[,] positions)
+	{
+		positions[row, 0] = rotations[row, 0] * x + rotations[row, 1] * y + rotations[row, 2] * z;
+		positions[row, 1] = rotations[row, 3] * x + rotations[row, 4] * y + rotations[row, 5] * z;
+		positions[row, 2] = rotations[row, 6] * x + rotations[row, 7] * y + rotations[row, 8] * z;
+	}
+
 	public static double[] ApplyTransformationMatrixToVector(double[] m, double[] v){
 		return new []{
 			m[0]*v[0]+m[1]*v[1]+m[2]*v[2],
@@ -117,29 +148,50 @@ public static class OrbitVectorMath
 		return RFMatrix;
 	}
 	
-	public static double[] CalculateHillFrame(double[] rvec, double[] vvec){
-		double[] ri = Normalized(rvec);
-		double[] hi = Normalized(Cross(ri, vvec));
-		double[] ti = Normalized(Cross(hi,ri));
-		double[] HFMatrix = {
-			ri[0], ri[1], ri[2],
-			ti[0], ti[1], ti[2],
-			hi[0], hi[1], hi[2]
-		};
-		return HFMatrix;
+	// Rows are the radial, transverse (or velocity), and normal axes in BSK coordinates.
+	internal static double3x3 RelativeFrame(double3 position, double3 velocity, bool hill)
+	{
+		// Test the sine of the angle before normalizing the cross product.
+		// A radial state can leave a nonzero cross product from roundoff.
+		var radius = hill ? math.normalizesafe(position) : position;
+		var momentum = math.cross(radius, velocity);
+		double squared = math.lengthsq(momentum);
+		double radiusSquared = hill ? 1 : math.lengthsq(position);
+		if (!double.IsFinite(squared) || !(squared > EPS * EPS * radiusSquared * math.lengthsq(velocity)))
+			return double3x3.identity;
+
+		var normal = momentum * math.rsqrt(squared);
+		var transverse = hill ? math.normalize(math.cross(normal, radius)) : math.normalize(velocity);
+		var radial = hill ? radius : math.normalize(math.cross(transverse, normal));
+		return math.transpose(new double3x3(radial, transverse, normal));
 	}
 
-	public static double[] CalculateVelocityFrame(double[] rvec, double[] vvec){
-		double[] vi = Normalized(vvec);
-		double[] hi = Normalized(Cross(rvec, vvec));
-		double[] ri = Normalized(Cross(vi, hi));
-		double[] VFMatrix = {
-			ri[0], ri[1], ri[2],
-			vi[0], vi[1], vi[2],
-			hi[0], hi[1], hi[2]
-		};
-		return VFMatrix;
+	private static double[] RelativeFrame(double[] r, double[] v, bool hill)
+	{
+		return RowMajorValues(RelativeFrame(new double3(r[0], r[1], r[2]), new double3(v[0], v[1], v[2]), hill));
 	}
+
+	internal static double3x3 ReadMatrix(System.Collections.Generic.IList<double> values)
+	{
+		return new double3x3(
+			values[0], values[1], values[2],
+			values[3], values[4], values[5],
+			values[6], values[7], values[8]);
+	}
+
+	internal static double[] RowMajorValues(double3x3 frame)
+	{
+		return new[]
+		{
+			frame.c0.x, frame.c1.x, frame.c2.x,
+			frame.c0.y, frame.c1.y, frame.c2.y,
+			frame.c0.z, frame.c1.z, frame.c2.z
+		};
+	}
+
+	public static double[] CalculateHillFrame(double[] rvec, double[] vvec) => RelativeFrame(rvec, vvec, true);
+
+	public static double[] CalculateVelocityFrame(double[] rvec, double[] vvec) => RelativeFrame(rvec, vvec, false);
 
 	public static double[] TransformFromUnityCStoBSK(double[] vec){
 		return new [] {-vec[2], vec[0], vec[1]};
@@ -163,30 +215,24 @@ public static class OrbitVectorMath
 		return new Vector3(vec.y, vec.z, -vec.x);
 	}
 
-	public static Quaternion ConvertRightHandedMRPtoLeftHandedQuaternion(double[] rightHandedMRP){
-		//This method for converting MRP to quaternion was taken from the method MRP2EP of Basilisk/SimCode/Utilities/rigidBodyKinematics.c
-		double ps = 1 + Dot(rightHandedMRP, rightHandedMRP);
-		double[] sQtn = new double[4];
+	internal static double3 TransformFromBSKCStoUnity(double3 vec)
+	{
+		return new double3(vec.y, vec.z, -vec.x);
+	}
 
-		// The Basilisk coordinate frame is right-handed with z up. Unity uses a left-handed coordinate frame with y up.
-		// To change to right handed with y up, Basilisk quaternion <x,y,z,w> becomes the intermediate  right-handed frame <y,z,x,w>
-		// To change that intermediate frame to a left-handed frame with y up, x right,z into screen: 
-		// the z component must be made negative leaving us with: <y, z, -x, w >
+	public static Quaternion ConvertRightHandedMRPtoLeftHandedQuaternion(double[] rightHandedMRP)
+	{
+		return ConvertRightHandedMRPtoLeftHandedQuaternion(
+			new double3(rightHandedMRP[0], rightHandedMRP[1], rightHandedMRP[2]));
+	}
 
-		//Here the note above indicates the original ordering of the quaternion, but the final sQtn assignment is final left-handed Unity CS assignment
-		//Calculating the scalar sQtn[3]
-		sQtn [3] = (1 - Dot (rightHandedMRP, rightHandedMRP)) / ps;
-
-		//Calculating the Unity x component (was Basilisk y)
-		sQtn [0] = 2 * -rightHandedMRP[1] / ps;
-
-		//Calculating the Unity y component (was Basilisk z)
-		sQtn [1] = 2 * -rightHandedMRP[2] / ps;
-
-		//Calculating the Unity z component (was Basilisk x, negated)
-		sQtn [2] = 2 * rightHandedMRP[0] / ps;
-
-		return new Quaternion((float)sQtn[0],(float)sQtn[1],(float) sQtn[2],(float) sQtn[3]);
+	internal static Quaternion ConvertRightHandedMRPtoLeftHandedQuaternion(double3 mrp)
+	{
+		// Basilisk MRP2EP, with the axial vector mapped to Unity as (-y, -z, x).
+		double squared = math.lengthsq(mrp);
+		double denominator = 1 + squared;
+		return new Quaternion((float)(-2 * mrp.y / denominator), (float)(-2 * mrp.z / denominator),
+			(float)(2 * mrp.x / denominator), (float)((1 - squared) / denominator));
 	}
 
 	public static Quaternion ConvertRightHandedDCMtoLeftHandedQuaternion(double[,] DCM)
@@ -216,30 +262,30 @@ public static class OrbitVectorMath
 	
 	public static double[] ConvertRightHandedMRPToRightHandedDCM(double[] MRP)
 	{
-			double[] DCM = {0,0,0, 0,0,0, 0,0,0};
+		var rotation = new double[9];
+		WriteMRPToDCM(MRP[0], MRP[1], MRP[2], rotation);
+		return rotation;
+	}
 
-			double q1 = MRP[0];
-			double q2 = MRP[1];
-			double q3 = MRP[2];
+	internal static void WriteMRPToDCM(double q1, double q2, double q3, Span<double> DCM)
+	{
+		double d1 = q1 * q1 + q2 * q2 + q3 * q3;
+		double S = 1 - d1;
+		double d = (1+d1)*(1+d1);
 
-			double d1 = OrbitVectorMath.Dot(MRP,MRP);
-			double S = 1 - d1;
-			double d = (1+d1)*(1+d1);
+		DCM[0]= 4 * (2 * q1 * q1 - d1) + S * S;
+		DCM[1] = 8 * q1 * q2 + 4 * q3 * S;
+		DCM[2] = 8 * q1 * q3 - 4 * q2 * S;
+		DCM[3] = 8 * q2 * q1 - 4 * q3 * S;
+		DCM[4] = 4 * (2 * q2 * q2 - d1) + S * S;
+		DCM[5] = 8 * q2 * q3 + 4 * q1 * S;
+		DCM[6] = 8 * q3 * q1 + 4 * q2 * S;
+		DCM[7] = 8 * q3 * q2 - 4 * q1 * S;
+		DCM[8] = 4 * (2 * q3 * q3 - d1) + S * S;
 
-			DCM[0]= 4 * (2 * q1 * q1 - d1) + S * S;
-			DCM[1] = 8 * q1 * q2 + 4 * q3 * S;
-			DCM[2] = 8 * q1 * q3 - 4 * q2 * S;
-			DCM[3] = 8 * q2 * q1 - 4 * q3 * S;
-			DCM[4] = 4 * (2 * q2 * q2 - d1) + S * S;
-			DCM[5] = 8 * q2 * q3 + 4 * q1 * S;
-			DCM[6] = 8 * q3 * q1 + 4 * q2 * S;
-			DCM[7] = 8 * q3 * q2 - 4 * q1 * S;
-			DCM[8] = 4 * (2 * q3 * q3 - d1) + S * S;
-
-			for(int i = 0; i <9; i++){
-				DCM[i] *= (1/d);
-			}
-			return DCM;
+		for(int i = 0; i <9; i++){
+			DCM[i] *= (1/d);
+		}
 	}
 	
 	public static double[] CalculateStationOffsetJ2000_UnityCS(int bodyIndex, bool isSpacecraft, double[] stationOriginBSKCS)
@@ -282,6 +328,17 @@ public static class OrbitVectorMath
 	
 	public static int[] FindPrimaryBody(int thisIndex, bool isSpacecraft, bool test=false)
 	{
+		var bodies = PrimaryBodies(thisIndex, isSpacecraft, test);
+		return new[] { bodies.primary, bodies.nearby };
+	}
+
+	private static double3 UnityPosition(int index, bool spacecraft)
+	{
+		return TransformFromBSKCStoUnity(MainCameraUtilities.ObjectPositionBSK(index, spacecraft));
+	}
+
+	internal static (int primary, int nearby) PrimaryBodies(int thisIndex, bool isSpacecraft, bool test = false)
+	{
 		int nearbySmallBodyIndex = -1;
 
 		int bigIndex = -1;
@@ -296,23 +353,14 @@ public static class OrbitVectorMath
 
 		double minDistanceSqd=1E6;
 
-		double[] thisBodyPosition;
-		if (isSpacecraft)
-		{
-			thisBodyPosition= SpacecraftStateUtilities.GetAbsSpacecraftPositionUnityCS(thisIndex);
-		}
-		else
-		{
-			thisBodyPosition = CelestialBodyStateUtilities.GetAbsolutePlanetPositionUnityCS(thisIndex);
-		}
+		var thisBodyPosition = UnityPosition(thisIndex, isSpacecraft);
 
 		for (int bodyIndex = 0; bodyIndex < MessageList.CurrentMessage.CelestialBodies.Count; bodyIndex++)
 		{
 			if ((isSpacecraft) || (thisIndex != bodyIndex))
 			{
-				double[] r_sc_to_p = Subtract(thisBodyPosition,
-					CelestialBodyStateUtilities.GetAbsolutePlanetPositionUnityCS(bodyIndex));
-				double r_sc_to_p_sqd = Dot(r_sc_to_p, r_sc_to_p) / (1000 * 1000); //squared distance in km^2
+				var offset = thisBodyPosition - UnityPosition(bodyIndex, false);
+				double r_sc_to_p_sqd = math.lengthsq(offset) / (1000 * 1000); // [km^2]
 				double bodyMu;
 				if (test)
 				{
@@ -326,7 +374,7 @@ public static class OrbitVectorMath
 					GameObject body = CelestialBodyStateUtilities.CelestialBodiesList[bodyIndex];
 					if (body.CompareTag("Sun"))
 					{
-						bodyMu = (float) CelestialBodyStateUtilities.GetMu("sun");
+						bodyMu = CelestialBodyStateUtilities.GetMu("sun");
 					}
 					else
 					{
@@ -371,45 +419,39 @@ public static class OrbitVectorMath
 			}
 		}
 
-		Tuple<int, double> firstCompareResultBody = SphereOfInfluence(thisBodyPosition, medIndex, medMu,  bigIndex, bigMu);
-		Tuple<int, double> finalResultBody = SphereOfInfluence(thisBodyPosition, smallIndex, smallMu, firstCompareResultBody.Item1, firstCompareResultBody.Item2);
-		
-		int parentBodyIndex = finalResultBody.Item1;
-		
-		return new []{parentBodyIndex, nearbySmallBodyIndex};
+		var first = SphereOfInfluence(thisBodyPosition, medIndex, medMu, bigIndex, bigMu);
+		var parent = SphereOfInfluence(thisBodyPosition, smallIndex, smallMu, first.index, first.mu);
+		return (parent.index, nearbySmallBodyIndex);
 	}
 
-	public static Tuple<int, double> SphereOfInfluence(double[] spacecraftPosition, int body1Index, double body1Mu, int body2Index, double body2Mu){
+	public static Tuple<int, double> SphereOfInfluence(double[] spacecraftPosition, int body1Index, double body1Mu, int body2Index, double body2Mu)
+	{
+		var position = new double3(spacecraftPosition[0], spacecraftPosition[1], spacecraftPosition[2]);
+		var result = SphereOfInfluence(position, body1Index, body1Mu, body2Index, body2Mu);
+		return Tuple.Create(result.index, result.mu);
+	}
+
+	private static (int index, double mu) SphereOfInfluence(double3 spacecraftPosition,
+		int body1Index, double body1Mu, int body2Index, double body2Mu)
+	{
 		if ((body1Index != -1) && (body2Index != -1))
 		{
-			double[] body1Pos = CelestialBodyStateUtilities.GetAbsolutePlanetPositionUnityCS(body1Index);
-			double[] body2Pos = CelestialBodyStateUtilities.GetAbsolutePlanetPositionUnityCS(body2Index);
-			double R_btwn_bodies = Magnitude(Subtract(body1Pos, body2Pos));
-
+			var body1Pos = UnityPosition(body1Index, false);
+			var body2Pos = UnityPosition(body2Index, false);
+			double separation = math.length(body1Pos - body2Pos);
 			if (body1Mu < body2Mu)
 			{
-				double r_small = Magnitude(Subtract(spacecraftPosition, body1Pos));
-				double rSOI = R_btwn_bodies * Math.Pow(body1Mu / body2Mu, 0.4);
-				if (r_small < rSOI)
-				{
-					return Tuple.Create(body1Index, body1Mu);
-				}
-				return Tuple.Create(body2Index, body2Mu);
+				double radius = separation * Math.Pow(body1Mu / body2Mu, 0.4);
+				if (math.length(spacecraftPosition - body1Pos) < radius) return (body1Index, body1Mu);
+				return (body2Index, body2Mu);
 			}
-			else
-			{
-				double r_small = Magnitude(Subtract(spacecraftPosition, body2Pos));
-				double rSOI = R_btwn_bodies * Math.Pow(body2Mu / body1Mu, 0.4);
-				if (r_small < rSOI)
-				{
-					return Tuple.Create(body2Index, body2Mu);
-				}
-					
-				return Tuple.Create(body1Index, body1Mu);
-			}
+			double otherRadius = separation * Math.Pow(body2Mu / body1Mu, 0.4);
+			if (math.length(spacecraftPosition - body2Pos) < otherRadius) return (body2Index, body2Mu);
+			return (body1Index, body1Mu);
 		}
-		return Tuple.Create(body2Index, body2Mu);
+		return (body2Index, body2Mu);
 	}
+
 	 public static Color HSL2RGB(double h, double sl, double l)
       {
 	      //Courtesy of GeekyMonkey: https://geekymonkey.com/Programming/CSharp/RGB2HSL_HSL2RGB.htm

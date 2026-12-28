@@ -25,27 +25,34 @@ using VizProtobufferMessage;
 /// line of sight lines and adding antenna collider cone for fov/range
 /// and station collider).
 /// </summary>
+[DefaultExecutionOrder(60)]
 public class FullLocationMethods : MonoBehaviour
 {
     private DrawLocationMarker parentLocation;
-    private int parentBodyIndex;
-    private bool parentBodyIsSpacecraft;
     public GameObject visibleGroup;
     public GameObject visibleCone;
     public GameObject visibleScoop;
     public GameObject invisibleCone;
     
 
-    private float FOV = 160;
+    private float FOV = (float)MessageList.DefaultStationFieldOfView; // [deg]
     private float stationRange = -1f;
 
     public List<GameObject> antennaInView = new List<GameObject>();
-    public List<Vector3> antennasInRangeCoords;
-    private float distanceToFarthestAntenna;
+    public List<Vector3> antennasInRangeCoords = new List<Vector3>();
     private Vector3 scaleToGetCorrectFOV;
-    private float viewableThreshold = 10000f;
     private bool userProvidedRange;
-    private double[] locationOriginBSKCS = {0, 0, 0};
+    private Mesh scoopMesh;
+    private Material scoopMaterial;
+    private float scoopRadius;
+    private float scoopAngle;
+
+    private void OnDestroy()
+    {
+        if (scoopMesh) Destroy(scoopMesh);
+        if (scoopMaterial) Destroy(scoopMaterial);
+        if (stationLineMaterial) Destroy(stationLineMaterial);
+    }
 
     public bool entireSpacecraftIsTarget = true;
     
@@ -55,7 +62,10 @@ public class FullLocationMethods : MonoBehaviour
 
     [HideInInspector] public bool useLineRenderers = true;
     [HideInInspector] public float currentWidth = 0.0625f;
-    private List<LineRenderer> lineRenderers = new List<LineRenderer>();
+    private readonly List<LineRenderer> lineRenderers = new List<LineRenderer>();
+    private int activeLineCount;
+    private Material stationLineMaterial;
+    private Color lineColor;
 
     static void CreateLineMaterial()
     {
@@ -78,19 +88,44 @@ public class FullLocationMethods : MonoBehaviour
 
     void FixedUpdate()
     {
+        RefreshTriggerScale();
+
         if (VizardGUISettings.ShowStationCommunicationLines)
         {
             DrawLinesToAntennaInRange();
         }
+        else if (antennasInRangeCoords.Count > 0)
+        {
+            ClearLinks();
+        }
         
-        if (parentBodyIsSpacecraft)
+        if (parentLocation.ParentBodyIsSpacecraft)
         {
             UpdateVisibleConeAppearance();
         }
     }
 
+    private void OnDisable() => ClearLinks();
+
+    private void ClearLinks()
+    {
+        antennasInRangeCoords.Clear();
+        SetActiveLineCount(0);
+    }
+
+    // Only the first activeLineCount pooled renderers are in use.
+    private void SetActiveLineCount(int count)
+    {
+        for (int i = count; i < activeLineCount; i++)
+            lineRenderers[i].enabled = false;
+        for (int i = activeLineCount; i < count; i++)
+            lineRenderers[i].enabled = true;
+        activeLineCount = count;
+    }
+
     public void UpdateFullLocationFromMessages(VizMessage.Types.Location myMsg, float parentBodyRadius)
     {
+        if (!parentLocation.ParentBodyIsSpacecraft) visibleGroup.transform.localScale = Vector3.one;
         if (myMsg.Color.Count >= 3)
         {
             Color newColor = new Color(myMsg.Color[0] / 255f, myMsg.Color[1] / 255f,
@@ -104,43 +139,19 @@ public class FullLocationMethods : MonoBehaviour
         }
         
         
-        float fov = (float) myMsg.FieldOfView;
-        float userRange = (float) myMsg.Range;
-        if ((fov < 0.0001) || (fov > 179.9999))
-        {
-            fov = FOV;
-        }
-        
-        if (userRange <= 0)
-        {
-            userRange = -1;
-        }
-        
-        SetFieldOfViewAndVisibleConeSize(fov, userRange, parentBodyRadius);
-        SetInvisibleColliderConeSize();
+        float fov = (float)MessageList.StationFieldOfView(myMsg.FieldOfView, FOV);
+        SetFieldOfViewAndVisibleConeSize(fov, (float)myMsg.Range, parentBodyRadius);
 
         ToggleVisibleConeElements(VizardGUISettings.ShowStationCone);
     }
 
-    public void InitializeFullLocation(VizMessage.Types.Location myMsg, float parentBodyRadius, bool onSpacecraft, Color stationColor, bool targetAntennasOnly = false)
-        //(float parentBodyRadius, double[] locationOrigin,Vector3 normal, float fieldOfView, Color color, float range, bool targetAntennasOnly = false)
+    public void InitializeFullLocation(VizMessage.Types.Location myMsg, float parentBodyRadius, Color stationColor, bool targetAntennasOnly = false)
     {
         entireSpacecraftIsTarget = !targetAntennasOnly;
-        parentBodyIsSpacecraft = onSpacecraft;
         parentLocation = transform.parent.GetComponent<DrawLocationMarker>();
-        if (parentBodyIsSpacecraft) 
-        {
-            parentBodyIndex = parentLocation.parentBody.GetComponent<SpacecraftController>().spacecraftIndex;
-        }
-        else
-        {
-            parentBodyIndex = parentLocation.parentBody.CompareTag("Sun") ? CelestialBodyStateUtilities.SunIndex : parentLocation.parentBody.GetComponent<PlanetController>().planetIndex;
-        }
-
-        locationOriginBSKCS = parentLocation.locationOriginBSKCS;
         SetColor(stationColor);
-        SetFieldOfViewAndVisibleConeSize((float) myMsg.FieldOfView, (float) myMsg.Range, parentBodyRadius);
-        SetInvisibleColliderConeSize();
+        float fov = (float)MessageList.StationFieldOfView(myMsg.FieldOfView);
+        SetFieldOfViewAndVisibleConeSize(fov, (float)myMsg.Range, parentBodyRadius);
         
 
         ToggleVisibleConeElements(VizardGUISettings.ShowStationCone);
@@ -155,14 +166,16 @@ public class FullLocationMethods : MonoBehaviour
     public void SetColor(Color newColor)
     {
         visibleCone.GetComponent<MeshRenderer>().material.color = new Color(newColor.r, newColor.g, newColor.b, 0.2f);
-        if (stationRange > 0)
-        {
-            visibleScoop.GetComponent<MeshRenderer>().material.color = new Color(newColor.r, newColor.g, newColor.b, 0.2f);
-        }
+        if (scoopMaterial) scoopMaterial.color = new Color(newColor.r, newColor.g, newColor.b, 0.2f);
+
+        // Links stay opaque even when the marker and cone are translucent.
+        newColor.a = 1f;
+        if (lineColor.Equals(newColor)) return;
+        lineColor = newColor;
+        if (stationLineMaterial) stationLineMaterial.color = lineColor;
+        foreach (var line in lineRenderers)
+            line.startColor = line.endColor = lineColor;
     }
-    
-
-
 
     private void SetFieldOfViewAndVisibleConeSize(float fieldOfView, float range, float parentBodyRadius)
     {
@@ -170,7 +183,7 @@ public class FullLocationMethods : MonoBehaviour
         stationRange = range>0?range:-1f;
         //stationRange = -1f; //TEST
         float visibleRadius = 0.4f;
-        if (parentBodyIsSpacecraft)
+        if (parentLocation.ParentBodyIsSpacecraft)
         {
             visibleRadius = 10.0f;
             if (range > 0)
@@ -184,20 +197,27 @@ public class FullLocationMethods : MonoBehaviour
         {
             visibleRadius = stationRange / parentBodyRadius;
             visibleConeHeight = visibleRadius * Mathf.Cos(FOV / 2 * Mathf.PI / 180);
-            int numRingsToCreate = (int) FOV / 5;
-            if (numRingsToCreate <= 0)
+            // Label, position and color updates do not change the cap geometry.
+            // Keep one mesh and one private material throughout the station's life.
+            if (!scoopMesh || FOV != scoopAngle || visibleRadius != scoopRadius)
             {
-                numRingsToCreate = 1;
+                int rings = Mathf.Max(1, (int)FOV / 5);
+                CSSUtilities.BuildHemisphereMesh(visibleScoop, rings, 36, FOV, true, true, visibleRadius, scoopMesh);
+                if (!scoopMesh)
+                {
+                    scoopMesh = visibleScoop.GetComponent<MeshFilter>().sharedMesh;
+                    scoopMaterial = visibleScoop.GetComponent<MeshRenderer>().material;
+                    scoopMaterial.color = visibleCone.GetComponent<MeshRenderer>().material.color;
+                }
+                scoopAngle = FOV;
+                scoopRadius = visibleRadius;
             }
-
-            CSSUtilities.BuildHemisphereMesh(visibleScoop, numRingsToCreate, 36, FOV, true, true, visibleRadius);
-            visibleScoop.GetComponent<MeshRenderer>().material.color =
-                visibleCone.GetComponent<MeshRenderer>().material.color;
             visibleScoop.SetActive(true);
             userProvidedRange = true;
         }
         else
         {
+            userProvidedRange = false;
             visibleScoop.SetActive(false);
         }
 
@@ -233,38 +253,67 @@ public class FullLocationMethods : MonoBehaviour
         }
     }
 
-    private void SetInvisibleColliderConeSize()
+    // A station's receivers can be other stations or spacecraft antennas.
+    // Measure their displayed positions once per physics step, after pose and
+    // location updates. A single bounding-box diagonal covers every pair.
+    private static readonly Unity.Profiling.ProfilerMarker ReceiverBoundsMarker =
+        new Unity.Profiling.ProfilerMarker("Vizard.StationReceiverBounds");
+    private static double boundsTime = double.NaN;
+    private static int boundsIndex;
+    private static float receiverReach;
+
+    private void OnEnable()
     {
-        double[] myPosition = GetRawAntennaPosition();
+        boundsTime = double.NaN;
+        if (parentLocation) ToggleVisibleConeElements(VizardGUISettings.ShowStationCone);
+    }
 
-        for (int i = 0; i < SpacecraftStateUtilities.SpacecraftList.Count; i++)
-        {
-            distanceToFarthestAntenna = Mathf.Max(distanceToFarthestAntenna,
-                1.5f * ((float) OrbitVectorMath.Magnitude(
-                    (OrbitVectorMath.Subtract(SpacecraftStateUtilities.GetAbsSpacecraftPositionUnityCS(i),
-                        myPosition)))));
-        }
+    private float DisplayedReceiverReach()
+    {
+        double now = Time.fixedTimeAsDouble;
+        int index = MessageList.CurrentIndex;
+        if (boundsTime == now && boundsIndex == index) return receiverReach;
 
-        if (parentBodyIsSpacecraft)
+        using var sample = ReceiverBoundsMarker.Auto();
+        var bounds = new Bounds(transform.position, Vector3.zero);
+        foreach (var spacecraft in SpacecraftStateUtilities.SpacecraftList)
         {
-            if (distanceToFarthestAntenna > viewableThreshold)
-            {
-                invisibleCone.transform.localScale = scaleToGetCorrectFOV *
-                                                     (viewableThreshold + 10 * Mathf.Log10(distanceToFarthestAntenna));
-            }
-            else
-            {
-                invisibleCone.transform.localScale = scaleToGetCorrectFOV * (distanceToFarthestAntenna);
-            }
+            if (!spacecraft) continue;
+            var craft = spacecraft.GetComponent<SpacecraftController>();
+            bounds.Encapsulate(craft && craft.antennaCollider
+                ? craft.antennaCollider.transform.position : spacecraft.transform.position);
         }
-        else
-        {
-            invisibleCone.transform.localScale = scaleToGetCorrectFOV *
-                                                 ((Mathf.Min(distanceToFarthestAntenna,
-                                                      viewableThreshold +
-                                                      10 * Mathf.Log10(distanceToFarthestAntenna))) /
-                                                  parentLocation.parentBody.transform.localScale.x);
-        }
+        foreach (var location in CelestialBodyStateUtilities.LocationsDictionary.Values)
+            if (location) bounds.Encapsulate(location.transform.position);
+
+        // Leave headroom so small changes in separation do not resize all
+        // convex colliders on every step. Shrink after large view changes.
+        float diameter = Mathf.Max(1f, bounds.size.magnitude); // [Unity units]
+        if (diameter > receiverReach || diameter < receiverReach * 0.5f)
+            receiverReach = diameter * 1.25f;
+        boundsIndex = index;
+        boundsTime = now;
+        return receiverReach;
+    }
+
+    private void RefreshTriggerScale()
+    {
+        float parentScale = transform.lossyScale.z;
+        if (parentScale <= 0) return;
+        bool local = CelestialBodyStateUtilities.ViewIsLocal && CelestialBodyStateUtilities.ViewIsSpacecraftLocal;
+        double unitsPerMeter = local ? CelestialBodyStateUtilities.SpacecraftLocalViewScale :
+            1 / CelestialBodyStateUtilities.GetCurrentScale();
+        double reach = stationRange * unitsPerMeter;
+        // A finite range is linear until it crosses the camera projection
+        // wall. Beyond it, use the displayed bound for candidate selection.
+        // DrawLinesToAntennaInRange still enforces the physical range in meters.
+        if (stationRange <= 0 || (local && MainCameraUtilities.MainCamera &&
+            Vector3.Distance(transform.position, MainCameraUtilities.MainCamera.transform.position) + reach >=
+            MainCameraUtilities.DistanceToProjectionWallUnityUnits))
+            reach = DisplayedReceiverReach();
+
+        Vector3 size = scaleToGetCorrectFOV * (float)(reach / parentScale);
+        if (!invisibleCone.transform.localScale.Equals(size)) invisibleCone.transform.localScale = size;
     }
 
     public void AntennaEnteredStationRange(GameObject sc)
@@ -290,45 +339,49 @@ public class FullLocationMethods : MonoBehaviour
 
     private void DrawLinesToAntennaInRange()
     {
-        antennasInRangeCoords = new List<Vector3>();
+        antennasInRangeCoords.Clear();
+        // Different display scales can change the order of the vehicles or
+        // remove a sprite's hull collider. Test those links in physical space.
+        var geometry = parentLocation.LinkGeometry;
+        if (geometry != null && geometry.AppendLinks(parentLocation, FOV, stationRange, antennasInRangeCoords))
+        {
+            UpdateLineRenderers();
+            return;
+        }
+
         double[] stationPositionInertial = GetRawAntennaPosition();
         foreach (GameObject antBody in antennaInView)
         {
             if (antBody != null)
             {
+                if (geometry != null && geometry.IsProjectedReceiver(antBody)) continue;
+                antBody.TryGetComponent<SpacecraftController>(out var craft);
+                var endpoint = craft ? craft.antennaCollider.transform : antBody.transform;
                 if (stationRange >= 0)
                 {
-                    double[] antRawPosition;
-                    FullLocationMethods antFullLocationMethods = antBody.GetComponentInChildren<FullLocationMethods>();
-                    if (antFullLocationMethods != null)
+                    double[] receiver;
+                    if (craft)
                     {
-                        antRawPosition = GetRawAntennaPosition();
+                        // Physics uses the displayed endpoint, but range uses telemetry
+                        // and the unscaled antenna offset in the same inertial frame.
+                        int index = craft.spacecraftIndex;
+                        receiver = SpacecraftStateUtilities.GetAbsSpacecraftPositionUnityCS(index);
+                        var offset = SpacecraftStateUtilities.GetSpacecraftOrientationUnityCS(index) *
+                                     endpoint.localPosition;
+                        receiver[0] += offset.x;
+                        receiver[1] += offset.y;
+                        receiver[2] += offset.z;
                     }
                     else
                     {
-                        // Must be a spacecraft default antenna
-                        Vector3 antennaOffset = antBody.GetComponent<SpacecraftController>().antennaCollider
-                            .transform.localPosition;
-                        int antBodyIndex = antBody.GetComponent<SpacecraftController>().spacecraftIndex;
-                        double[] parentRawPosition =
-                            SpacecraftStateUtilities
-                                .GetAbsSpacecraftPositionUnityCS(antBodyIndex); //This is in Unity CS
-                        antRawPosition = OrbitVectorMath.Add(parentRawPosition,
-                            new double[] {antennaOffset.x, antennaOffset.y, antennaOffset.z});
+                        receiver = antBody.GetComponent<DrawLocationMarker>().GetRawAntennaPosition();
                     }
 
-                    double[] rangeToTargetV =
-                        OrbitVectorMath.Subtract(antRawPosition, stationPositionInertial); //Unity CS
-                    double rangeToTarget = OrbitVectorMath.Magnitude(rangeToTargetV);
-                    if (rangeToTarget > stationRange)
-                    {
-                        break;
-                    }
+                    var separation = OrbitVectorMath.Subtract(receiver, stationPositionInertial);
+                    if (OrbitVectorMath.Magnitude(separation) > stationRange) continue;
                 }
-                if (CheckAntennaLineOfSight(antBody))
-                {
-                    antennasInRangeCoords.Add(antBody.transform.position);
-                }
+                if (CheckAntennaLineOfSight(antBody, endpoint.position))
+                    antennasInRangeCoords.Add(endpoint.position);
             }
             else
             {
@@ -344,42 +397,30 @@ public class FullLocationMethods : MonoBehaviour
     {
         if (useLineRenderers)
         {
-            Color myColor = visibleCone.GetComponent<MeshRenderer>().material.color;
-            myColor.a = 1f;
             while (lineRenderers.Count < antennasInRangeCoords.Count)
             {
                 GameObject newLine = Instantiate(Resources.Load("Prefabs/SpacecraftHUD/LineObject") as GameObject, transform);
                 LineRenderer newLineRenderer = newLine.GetComponent<LineRenderer>();
                 newLineRenderer.startWidth = currentWidth;
                 newLineRenderer.endWidth = currentWidth;
-                newLineRenderer.startColor = myColor;
-                newLineRenderer.endColor = myColor;
-                newLineRenderer.material.color = myColor;
+                newLineRenderer.startColor = newLineRenderer.endColor = lineColor;
+                if (!stationLineMaterial)
+                    stationLineMaterial = new Material(newLineRenderer.sharedMaterial) { color = lineColor };
+                newLineRenderer.sharedMaterial = stationLineMaterial;
                 lineRenderers.Add(newLineRenderer);
             }
 
+            SetActiveLineCount(antennasInRangeCoords.Count);
             Vector3 myPosition = transform.position;
-            for (int i = 0; i < antennasInRangeCoords.Count; i++)
+            for (int i = 0; i < activeLineCount; i++)
             {
-                lineRenderers[i].enabled = true;
-                lineRenderers[i].SetPositions(new []{myPosition, antennasInRangeCoords[i]});
-            }
-
-            for (int i = antennasInRangeCoords.Count; i<lineRenderers.Count; i++)
-            {
-                lineRenderers[i].SetPositions(new []{Vector3.zero, Vector3.zero});
-                lineRenderers[i].enabled = false;
+                lineRenderers[i].SetPosition(0, myPosition);
+                lineRenderers[i].SetPosition(1, antennasInRangeCoords[i]);
             }
         }
     }
 
-    public double[] GetRawAntennaPosition()
-    {
-        double[] antRawPositionUnity = OrbitVectorMath.CalculateStationOffsetJ2000_UnityCS(parentBodyIndex,
-            parentBodyIsSpacecraft, locationOriginBSKCS);
-
-        return antRawPositionUnity; //Returned in Unity CS!
-    }
+    public double[] GetRawAntennaPosition() => parentLocation.GetRawAntennaPosition();
 
     // Will be called after all regular rendering is done
     public void OnRenderObject()
@@ -409,28 +450,38 @@ public class FullLocationMethods : MonoBehaviour
         }
     }
 
-    private bool CheckAntennaLineOfSight(GameObject target)
-    {
-        Vector3 direction = target.transform.position - transform.position;
-        float maxDistance = direction.magnitude * 1.2f;
+    private RaycastHit[] linkHits = new RaycastHit[4];
 
-        if (Physics.Raycast(transform.position, direction, out var hit, maxDistance, layerMask))
+    private bool CheckAntennaLineOfSight(GameObject target, Vector3 endpoint)
+    {
+        if (target == parentLocation.parentBody) return false;
+        Vector3 direction = endpoint - transform.position;
+        int count;
+        // NonAlloc hits are unordered. A full buffer can omit the closest blocker.
+        while ((count = Physics.RaycastNonAlloc(transform.position, direction, linkHits,
+                    direction.magnitude, layerMask)) == linkHits.Length)
+            System.Array.Resize(ref linkHits, linkHits.Length * 2);
+
+        float receiver = float.PositiveInfinity;
+        float blocker = float.PositiveInfinity;
+        for (int i = 0; i < count; ++i)
         {
-            if ((hit.collider.gameObject.layer == 14))
+            var hit = linkHits[i];
+            var collider = hit.collider;
+            bool onTarget = collider.transform.parent == target.transform;
+            if (collider.gameObject.layer == 14)
             {
-                if (hit.collider.gameObject.transform.parent.gameObject != parentLocation.parentBody)
-                {
-                    return true;
-                }
-                return false;
+                // Other antenna triggers neither confirm nor obstruct this link.
+                if (!onTarget) continue;
             }
-            if ((entireSpacecraftIsTarget) && (hit.collider.gameObject.transform.parent.gameObject == target))
+            else if (!entireSpacecraftIsTarget || !onTarget)
             {
-                return true;
+                blocker = Mathf.Min(blocker, hit.distance);
+                continue;
             }
-            return false;
+            receiver = Mathf.Min(receiver, hit.distance);
         }
-        return false;
+        return receiver < blocker;
     }
 
     public void CleanAntennaInViewList()
@@ -464,16 +515,13 @@ public class FullLocationMethods : MonoBehaviour
         }
         else
         {
-            foreach (LineRenderer line in lineRenderers)
-            {
-                line.enabled = false;
-            }
+            SetActiveLineCount(0);
         }
     }
 
     public void ToggleVisibleConeElements(bool isOn)
     {
         visibleCone.SetActive(isOn);
-        visibleScoop.SetActive(isOn);
+        visibleScoop.SetActive(isOn && userProvidedRange);
     }
 }

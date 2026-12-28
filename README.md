@@ -44,6 +44,72 @@ Cloning Vizard
 9. **Test local installation.** Press the Play button at the top center of the Unity Editor and in the Game screen, use the "Select" button to navigate to a Basilisk scenario .bin file to confirm successful installation.
 10. **Optional: Install C# IDE.** A C# IDE is recommended for script editing. Both Visual Studio and JetBrains Rider have optional packages to support Unity Development. 
 
+Starting a live simulation
+---------------------------------
+When launched with `-directComm` or `-opNavMode` (also `-opNav` or `-noDisplay`), Vizard keeps
+the socket open until the first simulation frame arrives or you quit. You can start Vizard
+before Basilisk. A connection started from the GUI waits ten seconds for the first frame,
+including when **No Display** is selected. If it times out, you can retry from the startup screen.
+
+Reusing a live scene
+---------------------------------
+You can keep Vizard open between Basilisk runs with the same scene. Keep the spacecraft and celestial
+bodies in the same order with the same names, model keys and parent relationships. Preserve the number
+of each device and shape type on each spacecraft, along with the camera IDs and their parents.
+Keep reaction wheels in the same order with the same mounting positions, spin axes, speed limits
+and torque limits. On each setup, keep thruster mounts, directions, tags and maximum thrust
+unchanged. Keep coarse sun sensor mounts, boresights, fields of view, group IDs and measurement
+limits unchanged as well. You can change initial conditions, camera parameters and telemetry
+such as wheel speeds, torques, thrust and sensor readings. Telemetry may omit cameras between setups.
+Each live update must include a timestamp with finite elapsed time, three finite components for
+each position and velocity, and three finite attitude components per spacecraft. A celestial body
+may omit its rotation or send a nine-component finite matrix. Each supplied camera must
+include a positive width and height in pixels, three position components and three orientation
+components. If a camera update is rejected, the last valid camera configuration stays active.
+
+Vizard rejects incompatible updates before adding them to playback history and shows the reason in
+the console. DirectComm also sends the reason to Basilisk. A broadcast viewer waits for a compatible
+update with settings before resuming. Restart Vizard to load a different scene or to clear the history
+between runs.
+
+Running Vizard tests
+---------------------------------
+Open **Window > General > Test Runner**, select **PlayMode**, and choose **Run All** or select a single
+test or suite. No scene setup or running Basilisk process is needed.
+
+- `TestMessageList` checks buffering, frame traversal, and seeking.
+- `TestOrbitVectorMath` covers coordinate transformations, orbital calculations, and osculating orbit sampling.
+- `TestTruePathTrajectory` covers all five trajectory modes, including the Hill, velocity, and inertial frames.
+- `OsculatingOrbitLineTests` checks projected curvature, spacing, and the past and future arcs across views and open orbits.
+- `GroundTrackOsculatingTests` checks live startup and ground tracks on rotating and stationary bodies.
+- `LiveSimulationStartupTests` checks delayed command-line startup, GUI timeouts and retries, broadcast settings, and file playback.
+- `LiveSceneCompatibilityTests` checks live scene reuse, rejected updates, console warnings and broadcast recovery.
+- `LiveSocketTests` checks idle waits, delivery after a timeout, reply retries and DirectComm shutdown.
+- `SubSocketTests` uses a local NetMQ publisher to check message delivery and verify that broadcast
+  retries preserve custom topics and register each required topic once.
+- `BroadcastEventDialogTests` checks receive-only dialogs, late trainer settings, and repeated replies.
+- `AtmosphereLoadingTests` uses in-memory materials and real Unity Addressables callbacks to check texture
+  selection and atmosphere activation on Earth, Mars and Venus. Use the optional HD bundle for visual checks.
+
+The playback tests use the two recordings in `VizardUnityProject/Assets/Tests/TestMessageFiles`.
+With the Unity Editor executable on your path, run the full suite from the repository root.
+
+```sh
+Unity -batchmode -projectPath "$PWD/VizardUnityProject" -runTests -testPlatform PlayMode \
+    -testResults "$PWD/VizardUnityProject/Logs/playmode-results.xml"
+```
+
+To run one suite, add a filter such as `-testFilter TestTruePathTrajectory`.
+For the separate manual depth check, open `ScriptsAndDepthMapTestScene`, press Play, and click **Run Depth Map Test**.
+
+For macOS release candidates, see the [automated acceptance tests](Tests/Acceptance/README.md).
+They run the standalone player against the external PreReleaseTestSuite recordings and
+can also check live Basilisk OpNav and scene behavior in an isolated diagnostic build.
+
+For Windows and Linux, run the manual [release candidate checks](Tests/ReleaseSmoke/README.md)
+in GitHub Actions. They verify the two staged ZIPs and exercise file playback,
+DirectComm, color and depth capture on the target operating systems.
+
 Building a Vizard Application with the Unity Editor
 ---------------------------------
 1. In the Unity Editor, open the Build panel (File>Build Profiles)

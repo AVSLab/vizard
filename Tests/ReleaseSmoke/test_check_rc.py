@@ -181,15 +181,25 @@ class AtmosphereTests(TemporaryCase):
         wait.assert_not_called()
 
     def test_missing_delayed_and_invalid_hd_images_fail(self):
-        def png(fill):
+        def png(fill, foreground=False):
             image = Image.new("RGB", (256, 256))
-            ImageDraw.Draw(image).ellipse((57, 57, 198, 198), fill=fill)
+            draw = ImageDraw.Draw(image)
+            draw.ellipse((57, 57, 198, 198), fill=fill)
+            if fill in ("lightgray", "gray"):
+                draw.rectangle((110, 110, 145, 145), fill="darkgray")
+            if foreground:
+                draw.rectangle((120, 120, 135, 135), fill="black")
             data = BytesIO()
             image.save(data, format="PNG")
             return data.getvalue()
 
         hd, standard, blank, pink = map(png, ("lightgray", "gray", "black", "magenta"))
         rc.compare_atmosphere("earth", standard, hd, hd, hd)
+        white = png("white")
+        with self.assertRaisesRegex(RuntimeError, "surface detail"):
+            rc.compare_atmosphere("earth", standard, white, white, white)
+        with self.assertRaisesRegex(RuntimeError, "surface detail"):
+            rc.compare_atmosphere("earth", standard, hd, hd, png("white", foreground=True))
         for first, settled, scheduled, error in ((standard, hd, hd, "delayed"), (hd, hd, standard, "delayed"),
                                                   (standard, standard, standard, "Missing"),
                                                   (hd, blank, hd, "centered"), (pink, pink, pink, "Magenta")):

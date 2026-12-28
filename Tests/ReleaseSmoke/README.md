@@ -2,8 +2,8 @@
 
 Run [Vizard release candidates](../../.github/workflows/vizard-release-smoke.yml)
 before replacing the public downloads. Two independent GitHub-hosted jobs exercise
-the packaged players. They use a small synthetic recording and need no Unity
-Editor, Basilisk build, optional catalogs or private test data.
+the packaged players with synthetic scenes and the public HD materials for
+each platform. They need no Unity Editor, Basilisk build or private test data.
 
 ## Release procedure
 
@@ -11,7 +11,11 @@ Editor, Basilisk build, optional catalogs or private test data.
    below without recompressing them. Set the version and SHA-256 values in
    [candidate.json](candidate.json) from the **local build** and commit the
    manifest on the revision you will test. Refresh it after every rebuild.
-   The script rejects redirects and stale or mismatched downloads before extraction.
+   Both jobs also fetch the corresponding published HD archive from
+   `https://hanspeterschaub.info/bskFiles/Assets/` using the names
+   `Vizard_HD_Materials_Windows.zip` and `Vizard_HD_Materials_Linux.zip`.
+   Keep the HD checksums pinned unless the approved materials change.
+   The script rejects redirects and mismatched downloads before extraction.
 2. Upload only the two candidate files to the following URLs. Keep the existing
    release files and download links in place. These URLs are publicly accessible.
 
@@ -24,7 +28,7 @@ Editor, Basilisk build, optional catalogs or private test data.
    to offer manual runs. The workflow has read-only repository access and no
    publishing step.
 4. Require both jobs to pass. Open the per-platform artifacts for the PNGs,
-   player logs, computed checksum and Linux library report. Check the logged
+   player logs, both checksums and Linux library report. Check the logged
    graphics device. Save the run link with the release results. Artifacts are
    requested for 14 days, including available diagnostics on failure.
    A graphics initialization failure or timeout leaves rendering unverified.
@@ -46,12 +50,25 @@ Editor, Basilisk build, optional catalogs or private test data.
 - A loopback DirectComm client exchanges PING/PONG and sends three updates.
   The color target moves from column 127.5 to about 188. A second camera
   returns a 320 × 192 depth image with center depth 21.6 ± 0.1 m.
+- For Earth, Mars and Venus, a fixed camera looks toward the planet from four
+  radii. Each job captures a standard image before installing any HD assets.
+  With the catalog installed, separate player launches exercise the first
+  scheduled image at 1 s and the first DirectComm image. The relevant
+  material must be logged before the scheduled write and by the first live
+  reply. After the live capture, the harness waits one second and sends a
+  third update for a settled reference.
+- For each planet, inspect `*-standard.png`, `*-playback.png`, `*-hd.png`
+  (first live) and `*-settled.png`. Each must show a centered disk against
+  a dark sky. Across the limb (62–74 pixels from center), the mean absolute
+  RGB difference from the settled image must be at most 2 levels for both
+  first captures and at least 8 for the standard image, on a 0–255 scale.
+  Comparing on the same runner avoids relying on identical graphics drivers.
 - The harness checks for crashes, missing replies and selected shader and
   plug-in errors. It stops only the player it launched. The jobs use
   `-batchmode` with graphics enabled and time out after 15 minutes.
 
 These checks do not cover user-initiated shutdown, interactive file dialogs,
-optional HD assets, hardware drivers, performance or VR. Linux 2.4.1 uses
+other custom assets, hardware drivers, performance or VR. Linux 2.4.1 uses
 Vizard's built-in playback chooser even though the native library is packaged.
 
 ## Local verification
@@ -65,22 +82,23 @@ python -B -m unittest discover -s Tests/ReleaseSmoke -v
 
 For a native run, use a disposable user profile and a new output folder.
 The player writes settings and screenshots under the current account.
-Use the same system packages as the workflow. Omit `--archive` to download
-the candidate. Add `--check-only` on macOS to inspect either archive without
-launching a player or running Linux dependency checks. The Linux archive
-requires `unzip` on the host.
+The harness requires an empty or absent `CustomModels` directory and removes
+its own HD files on exit. Use the same system packages as the workflow.
+Omit `--archive` or `--hd-archive` to download that ZIP. Add `--check-only`
+to verify both packages on macOS without launching a player, modifying a
+profile or running Linux dependency checks. Linux archives require `unzip`.
 
 ```powershell
-python Tests/ReleaseSmoke/check_rc.py --target Windows --archive Vizard_Windows64-rc.zip --output windows-results
+python Tests/ReleaseSmoke/check_rc.py --target Windows --archive Vizard_Windows64-rc.zip --hd-archive Vizard_HD_Materials_Windows.zip --output windows-results
 ```
 
 ```sh
 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a \
-    python Tests/ReleaseSmoke/check_rc.py --target Linux --archive Vizard_Linux-rc.zip --output linux-results
+    python Tests/ReleaseSmoke/check_rc.py --target Linux --archive Vizard_Linux-rc.zip --hd-archive Vizard_HD_Materials_Linux.zip --output linux-results
 ```
 
 [scene.json](scene.json) contains three synthetic VizMessage frames for each
-test, encoded in base64. To regenerate them, use the [acceptance test
+scene and mode, encoded in base64. To regenerate them, use the [acceptance test
 environment](../Acceptance/README.md) with a matching Basilisk build next to
 the Vizard checkout and run `python -B Tests/ReleaseSmoke/make_fixture.py`.
 The jobs read the checked-in fixture directly.

@@ -3,7 +3,7 @@
 """Exercise the exact desktop RC ZIP on an ephemeral runner. No Unity editor needed."""
 import argparse
 import base64
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import hashlib
 from io import BytesIO
 import json
@@ -11,6 +11,7 @@ import os
 import platform
 from pathlib import Path
 import re
+import shutil
 import socket
 import stat
 import subprocess
@@ -21,7 +22,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageStat
 import zmq
 
 HERE = Path(__file__).resolve().parent
@@ -30,13 +31,15 @@ TARGETS = {
     "Windows": ("Vizard_Windows64-rc.zip", "Vizard/Vizard.exe", "UnityPlayer.dll", "StandaloneWindows64"),
     "Linux": ("Vizard_Linux-rc.zip", "Vizard_Linux/Vizard.x86_64", "UnityPlayer.so", "StandaloneLinux64"),
 }
+PLANETS = ("earth", "mars", "venus")
 FLAGS = {"Windows": ["-force-d3d11", "-force-driver-type-warp"],
          "Linux": ["-force-glcore"], "OSX": []}
 MAX_DOWNLOAD = 1024**3  # [bytes] Current compressed players are below 200 MiB.
 TIMEOUT = 90  # [s]
 ERROR = re.compile(r"\b\w*Exception:|Native Crash Reporting|Missing Script|Shader error|"
                    r"DllNotFound|EntryPointNotFound|unsupported shader|Parsing failed|"
-                   r"Failed to initialize graphics|Timed out loading the HD atmosphere|^\[Error\]", re.I | re.M)
+                   r"Failed to initialize graphics|Timed out loading the HD atmosphere|"
+                   r"Loading HD material for .* failed|^\[Error\]", re.I | re.M)
 
 
 def require(ok, why):
@@ -81,16 +84,24 @@ def extract(source, root, relative, linux):
         subprocess.run(["unzip", "-q", source, "-d", root], check=True, timeout=120)
 
 
-def unpack(target, source, work, output):
-    name, relative, library, build_target = TARGETS[target]
+def verified_archive(name, source, work, output, subdir=""):
     manifest = json.loads((HERE / "candidate.json").read_text())
     if source is None:
         source = work / name
-        download(name, source)
+        download(subdir + name, source)
     with source.open("rb") as f:
         digest = hashlib.file_digest(f, "sha256").hexdigest()
-    (output / "sha256.txt").write_text(f"{digest}  {name}\n")
-    require(digest == manifest["sha256"][name], f"Wrong candidate for {target}: {digest}")
+    with (output / "sha256.txt").open("a") as report:
+        print(f"{digest}  {name}", file=report)
+    require(digest == manifest["sha256"][name], f"Wrong candidate for {name}: {digest}")
+    print(f"Verified {name} {digest}", flush=True)
+    return source
+
+
+def unpack(target, source, work, output):
+    name, relative, library, build_target = TARGETS[target]
+    source = verified_archive(name, source, work, output)
+    manifest = json.loads((HERE / "candidate.json").read_text())
     root = work / "Vizard Release Candidate"
     extract(source, root, relative, target == "Linux")
     exe = root / relative
@@ -111,8 +122,53 @@ def unpack(target, source, work, output):
     version = manifest["version"].encode()
     require(len(version).to_bytes(4, "little") + version in (data / "globalgamemanagers").read_bytes(),
             "Wrong player version")
-    print(f"Verified {target} {manifest['version']} {digest}", flush=True)
+    print(f"Verified {target} {manifest['version']}", flush=True)
     return exe
+
+
+def unpack_hd(source, work):
+    """Check the flat catalog, hash and bundles before touching a player profile."""
+    root = work / "HD"
+    root.mkdir()
+    with zipfile.ZipFile(source) as archive:
+        for member in archive.infolist():
+            name = member.filename
+            require(re.fullmatch(r"vizard_hd_materials_[a-z0-9_.]+\.(json|hash|bundle)", name, re.I)
+                    and not stat.S_ISLNK(member.external_attr >> 16), f"Invalid HD member: {name}")
+            with archive.open(member) as src, (root / name).open("xb") as dst:
+                shutil.copyfileobj(src, dst)
+    catalogs = list(root.glob("*.json"))
+    require(len(catalogs) == 1 and catalogs[0].with_suffix(".hash").is_file(), "Missing HD catalog or hash")
+    ids = json.loads(catalogs[0].read_bytes())["m_InternalIds"]
+    assets = {path.replace("\\", "/").split("/")[-1] for path in ids}
+    for name in PLANETS:
+        require(f"Mesh_{name}Material_HD.mat" in assets, f"Missing {name} in HD catalog")
+    bundles = {name for name in assets if name.endswith(".bundle")}
+    require(bundles and bundles == {p.name for p in root.glob("*.bundle")}, "HD bundle mismatch")
+    return root
+
+
+def models_path(target):
+    home = Path.home()
+    if target == "Windows":
+        base = home / "AppData/LocalLow"
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "unity3d"
+    return base / "Vizard/Vizard/Resources/CustomModels"
+
+
+@contextmanager
+def installed_hd(models, hd):
+    """Only create new files. Leave the profile clean on failure, too."""
+    models.mkdir(parents=True, exist_ok=True)
+    require(not any(models.iterdir()), f"Use a clean player profile. Found files in {models}")
+    with ExitStack() as cleanup:
+        for source in hd.iterdir():
+            dest = models / source.name
+            with source.open("rb") as src, dest.open("xb") as dst:
+                cleanup.callback(dest.unlink, missing_ok=True)
+                shutil.copyfileobj(src, dst)
+        yield
 
 
 def linux_libraries(exe, output):
@@ -173,11 +229,12 @@ def length_prefix(n):
     return bytes([n]) if n < 128 else bytes([(n & 127) | 128]) + length_prefix(n >> 7)
 
 
-def playback(exe, target, out, frames):
-    recording = out / "Two cubes test.bin"
+def scheduled_image(exe, target, out, frames, planet=None):
+    label = f"{planet}-playback" if planet else "playback"
+    recording = out / (f"{planet} test.bin" if planet else "Two cubes test.bin")
     recording.write_bytes(b"".join(length_prefix(len(f)) + f for f in frames))
     expected = "InstrumentCamera1_256x256_1000000000.png"
-    with player(exe, target, out / "playback", "-loadFile", recording) as (child, log):
+    with player(exe, target, out / label, "-loadFile", recording) as (child, log):
         end = time.monotonic() + TIMEOUT
         while True:
             text = log_text(log)
@@ -186,19 +243,25 @@ def playback(exe, target, out, frames):
             if shots:
                 break
             require(child.poll() is None and time.monotonic() < end,
-                    "No scheduled playback image. Inspect playback/player.log")
+                    f"No scheduled playback image. Inspect {label}/player.log")
             time.sleep(0.2)  # [s]
         require(f"Playing back message file: {recording}" in text.splitlines(), "Wrong input file")
         shot = Path(shots[0])
         require(shot.name == expected and shot.is_file() and shot.parent.name == "Screenshots",
                 "Wrong camera, timestamp or output path")
         data = shot.read_bytes()
-        (out / "playback.png").write_bytes(data)
-        x = column(data)
-        require(abs(x - 67) < 6, f"Playback target in wrong column {x}")
+        (out / f"{label}.png").write_bytes(data)
+        if planet:
+            check_material(text.partition("Took screenshot to: ")[0], planet, True)
         time.sleep(0.5)  # [s]
         require(log_text(log).count("Took screenshot to: ") == 1, "Repeated paused exposure")
-        print(f"Playback: one PNG at 1 s, target column {x:.1f}", flush=True)
+        return data
+
+
+def playback(exe, target, out, frames):
+    x = column(scheduled_image(exe, target, out, frames))
+    require(abs(x - 67) < 6, f"Playback target in wrong column {x}")
+    print(f"Playback: one PNG at 1 s, target column {x:.1f}", flush=True)
 
 
 def check_live_images(first, depth, last):
@@ -213,7 +276,8 @@ def check_live_images(first, depth, last):
     require(abs(distance - 21.6) < 0.1, "Wrong depth")
 
 
-def live(exe, target, out, frames):
+@contextmanager
+def session(exe, target, folder):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         address = f"tcp://127.0.0.1:{sock.getsockname()[1]}"
@@ -221,14 +285,14 @@ def live(exe, target, out, frames):
         peer.linger = 0
         peer.sndtimeo = 10000  # [ms]
         peer.connect(address)
-        with player(exe, target, out / "live", "-directComm", address) as (child, log):
+        with player(exe, target, folder, "-directComm", address) as (child, log):
             def request(*parts):
                 peer.send_multipart(list(parts))
                 end = time.monotonic() + TIMEOUT
                 while not peer.poll(250):  # [ms]
                     check_log(log_text(log), log)
                     require(time.monotonic() < end and child.poll() is None,
-                            f"No response to {parts[0]!r}. Inspect live/player.log")
+                            f"No response to {parts[0]!r}. Inspect {folder.name}/player.log")
                 return peer.recv_multipart()
 
             def capture(number, name):
@@ -236,29 +300,105 @@ def live(exe, target, out, frames):
                 require(len(reply) == 2, f"Unexpected image reply for {name}")
                 size, payload = reply
                 require(int.from_bytes(size, "big") == len(payload), "Bad image length")
-                (out / (name + ".png")).write_bytes(payload)
+                (folder.parent / (name + ".png")).write_bytes(payload)
                 return payload
 
-            require(request(b"PING") == [b"PONG"], "Missing PONG")
-            require(len(frames) == 3, "Expected three live frames")
-            for frame in frames[:2]:
+            def update(frame):
                 require(request(b"SIM_UPDATE", b"", b"", frame) == [b"OK"], "Update rejected")
-            first = capture(1, "center")
-            depth = capture(2, "depth")
-            require(request(b"SIM_UPDATE", b"", b"", frames[2]) == [b"OK"], "Motion update rejected")
-            check_live_images(first, depth, capture(1, "moved"))
+
+            require(request(b"PING") == [b"PONG"], "Missing PONG")
+            yield update, capture, log
 
 
-def exercise(exe, target, out):
+def live(exe, target, out, frames):
+    with session(exe, target, out / "live") as (update, capture, _):
+        require(len(frames) == 3, "Expected three live frames")
+        update(frames[0])
+        update(frames[1])
+        first = capture(1, "center")
+        depth = capture(2, "depth")
+        update(frames[2])
+        check_live_images(first, depth, capture(1, "moved"))
+
+
+def check_material(text, planet, hd):
+    loaded = f"Mesh_{planet}Material_HD(Clone)" in text.splitlines()
+    require(loaded == hd, f"{planet} HD material expected={hd}, loaded={loaded} at first exposure")
+
+
+def planet_live(exe, target, out, frames, planet, hd):
+    label = f"{planet}-hd" if hd else f"{planet}-standard"
+    with session(exe, target, out / label) as (update, capture, log):
+        update(frames[0])
+        update(frames[1])
+        first = capture(1, label)
+        check_material(log_text(log), planet, hd)
+        if not hd:
+            return first
+        time.sleep(1)  # [s] Allow settling only after the immediate exposure.
+        update(frames[2])
+        return first, capture(1, f"{planet}-settled")
+
+
+def compare_atmosphere(planet, standard, first, settled, scheduled):
+    # Same geometry and thresholds as Tests/Acceptance/live.py. At four radii
+    # with a 50 degree vertical field of view the limb is 71 pixels from center.
+    radii = [(x - 127.5)**2 + (y - 127.5)**2 for y in range(256) for x in range(256)]
+
+    def mask(inner, outer):
+        low, high = inner**2, outer**2
+        return Image.frombytes("L", (256, 256), bytes(255 * (low < r < high) for r in radii))
+
+    disk, sky, limb = mask(0, 50), mask(85, 256), mask(62, 74)
+
+    def mean(image, mask):
+        return sum(ImageStat.Stat(image, mask).mean) / 3
+
+    def decode(data):
+        with Image.open(BytesIO(data)) as image:
+            require(image.format == "PNG" and image.size == (256, 256), f"Invalid {planet} image")
+            rgb = image.convert("RGB")
+        require(mean(rgb, disk) - mean(rgb, sky) >= 20, f"Missing centered {planet} against dark sky")
+        # Unity's magenta shader error can also produce a bright, stable disk.
+        r, g, b = ImageStat.Stat(rgb, disk).mean
+        require(not (min(r, b) > 200 and g < 30), f"Magenta shader error on {planet}")
+        return rgb
+
+    reference = decode(settled)
+    contrast, drift, playback_drift = (mean(ImageChops.difference(decode(data), reference), limb)
+                                       for data in (standard, first, scheduled))
+    metrics = (f"{planet} limb vs settled HD: standard {contrast:.2f}, "
+               f"first live {drift:.2f}, first playback {playback_drift:.2f}")
+    print(metrics, flush=True)
+    require(contrast >= 8 and max(drift, playback_drift) <= 2, f"Missing or delayed HD atmosphere: {metrics}")
+
+
+def decode_frames(scene, key):
+    return [base64.b64decode(f, validate=True) for f in scene[key]]
+
+
+def exercise(exe, target, out, models, hd):
     scene = json.loads((HERE / "scene.json").read_text())
-    for key, test in (("playback", playback), ("live", live)):
-        test(exe, target, out, [base64.b64decode(f, validate=True) for f in scene[key]])
+    require(not models.exists() or not any(models.iterdir()), f"Use an empty CustomModels folder: {models}")
+    playback(exe, target, out, decode_frames(scene, "playback"))
+    live(exe, target, out, decode_frames(scene, "live"))
+    planets = scene["planets"]
+    controls = {}
+    for name in PLANETS:
+        frames = decode_frames(planets[name], "live")
+        controls[name] = planet_live(exe, target, out, frames, name, False)
+    with installed_hd(models, hd):
+        for name in PLANETS:
+            scheduled = scheduled_image(exe, target, out, decode_frames(planets[name], "playback"), name)
+            first, settled = planet_live(exe, target, out, decode_frames(planets[name], "live"), name, True)
+            compare_atmosphere(name, controls[name], first, settled, scheduled)
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--target", choices=TARGETS, required=True)
     parser.add_argument("--archive", type=Path, help="Use a local ZIP with the same trusted hash")
+    parser.add_argument("--hd-archive", type=Path, help="Use a local copy of the pinned HD materials ZIP")
     parser.add_argument("--check-only", action="store_true", help="Check packaging without launching")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -267,13 +407,16 @@ def main():
     print(platform.platform(), platform.machine(), FLAGS[args.target], flush=True)
     with tempfile.TemporaryDirectory() as work:
         exe = unpack(args.target, args.archive, Path(work), out)
+        hd_name = f"Vizard_HD_Materials_{args.target}.zip"
+        hd_zip = verified_archive(hd_name, args.hd_archive, Path(work), out, "Assets/")
+        hd = unpack_hd(hd_zip, Path(work))
         if not args.check_only:
             require(sys.platform == {"Windows": "win32", "Linux": "linux"}[args.target],
                     "Use the native runner for this platform")
             if args.target == "Linux":
                 linux_libraries(exe, out)
-            exercise(exe, args.target, out)
-            print("PASS: archive, scheduled playback, live color and depth")
+            exercise(exe, args.target, out, models_path(args.target), hd)
+            print("PASS: archives, scheduled playback, live color and depth, Earth/Mars/Venus HD atmospheres")
 
 
 if __name__ == "__main__":

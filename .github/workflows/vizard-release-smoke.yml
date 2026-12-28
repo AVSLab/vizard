@@ -37,10 +37,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y unzip xvfb xauth libgl1-mesa-dri libgl1 libgtk-3-0t64 libasound2t64 libxss1 libxrandr2 libxcursor1 libxi6 libxinerama1 libxxf86vm1
-      - name: Check Windows player with Direct3D 11 WARP
+      - name: Check Windows playback, DirectComm and HD atmospheres with Direct3D 11 WARP
         if: runner.os == 'Windows'
         run: python Tests/ReleaseSmoke/check_rc.py --target Windows --output results
-      - name: Check Linux player with Mesa
+      - name: Check Linux playback, DirectComm and HD atmospheres with Mesa
         if: runner.os == 'Linux'
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'

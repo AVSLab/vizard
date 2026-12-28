@@ -354,19 +354,25 @@ def compare_atmosphere(planet, standard, first, settled, scheduled):
     def mean(image, mask):
         return sum(ImageStat.Stat(image, mask).mean) / 3
 
-    def decode(data):
+    def decode(data, label):
         with Image.open(BytesIO(data)) as image:
             require(image.format == "PNG" and image.size == (256, 256), f"Invalid {planet} image")
             rgb = image.convert("RGB")
-        require(mean(rgb, disk) - mean(rgb, sky) >= 20, f"Missing centered {planet} against dark sky")
+        brightness = mean(rgb, disk) - mean(rgb, sky)
+        require(brightness >= 20, f"Missing centered {planet} in {label}. Disk minus sky: {brightness:.2f}")
         # Unity's magenta shader error can also produce a bright, stable disk.
         r, g, b = ImageStat.Stat(rgb, disk).mean
         require(not (min(r, b) > 200 and g < 30), f"Magenta shader error on {planet}")
         return rgb
 
-    reference = decode(settled)
-    contrast, drift, playback_drift = (mean(ImageChops.difference(decode(data), reference), limb)
-                                       for data in (standard, first, scheduled))
+    reference = decode(settled, "settled HD")
+
+    def difference(data, label):
+        return mean(ImageChops.difference(decode(data, label), reference), limb)
+
+    contrast = difference(standard, "standard")
+    drift = difference(first, "first live")
+    playback_drift = difference(scheduled, "first playback")
     metrics = (f"{planet} limb vs settled HD: standard {contrast:.2f}, "
                f"first live {drift:.2f}, first playback {playback_drift:.2f}")
     print(metrics, flush=True)
@@ -384,14 +390,48 @@ def exercise(exe, target, out, models, hd):
     live(exe, target, out, decode_frames(scene, "live"))
     planets = scene["planets"]
     controls = {}
+    failures = []
     for name in PLANETS:
-        frames = decode_frames(planets[name], "live")
-        controls[name] = planet_live(exe, target, out, frames, name, False)
+        try:
+            frames = decode_frames(planets[name], "live")
+            controls[name] = planet_live(exe, target, out, frames, name, False)
+        except Exception as error:
+            error.add_note(f"{name} standard control")
+            failures.append(error)
     with installed_hd(models, hd):
-        for name in PLANETS:
-            scheduled = scheduled_image(exe, target, out, decode_frames(planets[name], "playback"), name)
-            first, settled = planet_live(exe, target, out, decode_frames(planets[name], "live"), name, True)
-            compare_atmosphere(name, controls[name], first, settled, scheduled)
+        for name, standard in controls.items():
+            try:
+                scheduled = scheduled_image(exe, target, out, decode_frames(planets[name], "playback"), name)
+                frames = decode_frames(planets[name], "live")
+                first, settled = planet_live(exe, target, out, frames, name, True)
+                compare_atmosphere(name, standard, first, settled, scheduled)
+            except Exception as error:
+                error.add_note(f"{name} HD atmosphere")
+                failures.append(error)
+    if failures:
+        raise ExceptionGroup("Atmosphere checks failed", failures)
+
+
+def compare_linux_graphics(exe, out, models, hd):
+    """Keep each run independent and report all failures on the same runner."""
+    failures = []
+    original = FLAGS["Linux"]
+    try:
+        for label, flags in (("OpenGL", original), ("Automatic", []), ("Vulkan", ["-force-vulkan"])):
+            print(f"Checking Linux graphics: {label}", flush=True)
+            folder = out / label
+            folder.mkdir()
+            FLAGS["Linux"] = flags
+            try:
+                exercise(exe, "Linux", folder, models, hd)
+                print(f"PASS: Linux {label}", flush=True)
+            except Exception as error:
+                error.add_note(f"Linux graphics: {label}")
+                failures.append(error)
+    finally:
+        FLAGS["Linux"] = original
+    if failures:
+        raise ExceptionGroup("Linux graphics checks failed", failures)
 
 
 def main():
@@ -399,9 +439,13 @@ def main():
     parser.add_argument("--target", choices=TARGETS, required=True)
     parser.add_argument("--archive", type=Path, help="Use a local ZIP with the same trusted hash")
     parser.add_argument("--hd-archive", type=Path, help="Use a local copy of the pinned HD materials ZIP")
+    parser.add_argument("--compare-linux-graphics", action="store_true",
+                        help="Also run Linux with automatic graphics selection and forced Vulkan")
     parser.add_argument("--check-only", action="store_true", help="Check packaging without launching")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.compare_linux_graphics and args.target != "Linux":
+        parser.error("--compare-linux-graphics requires --target Linux")
     out = args.output.resolve()
     out.mkdir(parents=True)
     print(platform.platform(), platform.machine(), FLAGS[args.target], flush=True)
@@ -415,7 +459,10 @@ def main():
                     "Use the native runner for this platform")
             if args.target == "Linux":
                 linux_libraries(exe, out)
-            exercise(exe, args.target, out, models_path(args.target), hd)
+            if args.compare_linux_graphics:
+                compare_linux_graphics(exe, out, models_path(args.target), hd)
+            else:
+                exercise(exe, args.target, out, models_path(args.target), hd)
             print("PASS: archives, scheduled playback, live color and depth, Earth/Mars/Venus HD atmospheres")
 
 

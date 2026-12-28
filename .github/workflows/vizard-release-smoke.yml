@@ -1,6 +1,11 @@
 name: Vizard release candidates
 on:
   workflow_dispatch:
+    inputs:
+      compare_linux_graphics:
+        description: Also test automatic graphics selection and Vulkan on Linux
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -32,11 +37,14 @@ jobs:
           python -m pip install --only-binary=:all: Pillow==12.2.0 pyzmq==27.1.0
       - name: Check the test harness
         run: python -B -m unittest discover -s Tests/ReleaseSmoke -v
-      - name: Prepare a virtual display and software OpenGL
+      - name: Prepare a virtual display and Mesa software rendering
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y unzip xvfb xauth libgl1-mesa-dri libgl1 libgtk-3-0t64 libasound2t64 libxss1 libxrandr2 libxcursor1 libxi6 libxinerama1 libxxf86vm1
+          if [ "${{ inputs.compare_linux_graphics }}" = "true" ]; then
+            sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
+          fi
       - name: Check Windows playback, DirectComm and HD atmospheres with Direct3D 11 WARP
         if: runner.os == 'Windows'
         run: python Tests/ReleaseSmoke/check_rc.py --target Windows --output results
@@ -45,15 +53,15 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           GALLIUM_DRIVER: llvmpipe
-        run: xvfb-run -a -s "-screen 0 1280x800x24" python Tests/ReleaseSmoke/check_rc.py --target Linux --output results
+        run: xvfb-run -a -s "-screen 0 1280x800x24" python Tests/ReleaseSmoke/check_rc.py --target Linux --output results ${{ inputs.compare_linux_graphics && '--compare-linux-graphics' || '' }}
       - name: Retain images and logs
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: vizard-smoke-${{ matrix.target }}-${{ github.run_attempt }}
           path: |
-            results/*.png
+            results/**/*.png
             results/*.txt
-            results/*/*.log
+            results/**/*.log
           if-no-files-found: warn
           retention-days: 14

@@ -26,7 +26,11 @@ each platform. They need no Unity Editor, Basilisk build or private test data.
    Select the reviewed branch with the correct manifest. GitHub requires
    [the workflow file on the default branch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
    to offer manual runs. The workflow has read-only repository access and no
-   publishing step.
+   publishing step. For Linux graphics diagnostics, select **Also test
+   automatic graphics selection and Vulkan on Linux**. This reuses the same
+   downloads on the same runner, adding two runs to the OpenGL check.
+   Inspect the graphics device in each run's player logs. Any failed run
+   fails the job, even if the other backends pass.
 4. Require both jobs to pass. Open the per-platform artifacts for the PNGs,
    player logs, both checksums and Linux library report. Check the logged
    graphics device. Save the run link with the release results. Artifacts are
@@ -63,6 +67,7 @@ each platform. They need no Unity Editor, Basilisk build or private test data.
   RGB difference from the settled image must be at most 2 levels for both
   first captures and at least 8 for the standard image, on a 0–255 scale.
   Comparing on the same runner avoids relying on identical graphics drivers.
+  A failed planet check leaves the other planets enabled for diagnosis.
 - The harness checks for crashes, missing replies and selected shader and
   plug-in errors. It stops only the player it launched. The jobs use
   `-batchmode` with graphics enabled and time out after 15 minutes.
@@ -87,6 +92,8 @@ its own HD files on exit. Use the same system packages as the workflow.
 Omit `--archive` or `--hd-archive` to download that ZIP. Add `--check-only`
 to verify both packages on macOS without launching a player, modifying a
 profile or running Linux dependency checks. Linux archives require `unzip`.
+For `--compare-linux-graphics`, also install `libvulkan1` and
+`mesa-vulkan-drivers` on Ubuntu.
 
 ```powershell
 python Tests/ReleaseSmoke/check_rc.py --target Windows --archive Vizard_Windows64-rc.zip --hd-archive Vizard_HD_Materials_Windows.zip --output windows-results

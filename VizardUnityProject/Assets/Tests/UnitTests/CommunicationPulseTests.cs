@@ -58,6 +58,47 @@ public class CommunicationPulseTests : PlaybackTestFixture
         return radio;
     }
 
+    [TestCase(-100000, 0, -1, 0)]
+    [TestCase(0, -100000, 0, -1)]
+    [TestCase(0, 100000, 0, 1)]
+    [TestCase(100000, 0, 1, 0)]
+    public void ClippingKeepsTheVisibleSegmentAndTransferDirection(float from, float to, float a, float b)
+    {
+        var sides = new[] { new Plane(Vector3.right, 1), new Plane(Vector3.left, 1) };
+        var start = Vector3.right * from;
+        var end = Vector3.right * to;
+        Assert.IsTrue(LinkPulses.Clip(sides, ref start, ref end));
+        Assert.AreEqual(a, start.x, 1e-5f);
+        Assert.AreEqual(b, end.x, 1e-5f);
+    }
+
+    [Test]
+    public void OffscreenAndZeroLengthLinksHaveNoPulses()
+    {
+        var planes = new[] { new Plane(Vector3.forward, 0) };
+        var start = Vector3.back;
+        var end = start * 2;
+        Assert.IsFalse(LinkPulses.Clip(planes, ref start, ref end));
+        start = end = Vector3.forward;
+        Assert.IsFalse(LinkPulses.Clip(planes, ref start, ref end));
+    }
+
+    [TestCase(2, 100)]
+    [TestCase(100, 2)]
+    [TestCase(9, 9)]
+    [TestCase(10000000, 1)]
+    [TestCase(1, 10000000)]
+    public void PulseSpacingIsUniformOnScreen(float startDepth, float endDepth)
+    {
+        var start = new Vector3(0, 0, startDepth);
+        var end = new Vector3(endDepth, 0, endDepth);
+        foreach (float u in new[] { 0f, .25f, .5f, .75f, 1f })
+        {
+            var point = LinkPulses.ProjectedPoint(start, end, startDepth, endDepth, u);
+            Assert.AreEqual(u, point.x / point.z, 1e-5f);
+        }
+    }
+
     [Test]
     public void BothEmittersDoubleTheRateAndFollowPlaybackStatus()
     {

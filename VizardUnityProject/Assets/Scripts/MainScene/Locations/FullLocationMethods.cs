@@ -52,6 +52,7 @@ public class FullLocationMethods : MonoBehaviour
         if (scoopMesh) Destroy(scoopMesh);
         if (scoopMaterial) Destroy(scoopMaterial);
         if (stationLineMaterial) Destroy(stationLineMaterial);
+        pulses.Dispose();
     }
 
     public bool entireSpacecraftIsTarget = true;
@@ -68,6 +69,7 @@ public class FullLocationMethods : MonoBehaviour
     private Color lineColor;
     private string stationName;
     private readonly List<Color?> linkColors = new();
+    private readonly LinkPulses pulses = new();
     private readonly List<Color?> appliedColors = new();
     private MaterialPropertyBlock linkProperties;
     private static readonly int ColorId = Shader.PropertyToID("_Color");
@@ -116,6 +118,7 @@ public class FullLocationMethods : MonoBehaviour
     {
         antennasInRangeCoords.Clear();
         linkColors.Clear();
+        pulses.Clear();
         SetActiveLineCount(0);
     }
 
@@ -346,9 +349,10 @@ public class FullLocationMethods : MonoBehaviour
 
     // A null color preserves the legacy station material. Activity is scoped to
     // this frame and this exact station, even when multiple cones overlap.
-    internal bool TryLinkColor(SpacecraftController craft, out Color? color)
+    internal bool TryLinkStyle(SpacecraftController craft, out Color? color, out int pulseState)
     {
         color = null;
+        pulseState = 0;
         bool inherit = parentLocation.LinkGeometry?.ShowInherited ?? true;
         if (!craft) return inherit;
         var spacecraft = MessageList.CurrentMessage.Spacecraft;
@@ -362,6 +366,7 @@ public class FullLocationMethods : MonoBehaviour
             var link = vehicle.LocationLinks[i];
             if (link.StationName != stationName || link.State < 1 || link.State > 3) continue;
             var rgba = link.Color;
+            if (link.ShowPulses) pulseState = link.State;
             // Like the existing station lines, keep the line opaque.
             color = rgba.Length == 4 ? (Color)new Color32(rgba[0], rgba[1], rgba[2], 255)
                 : link.State == 1 ? Color.green : link.State == 2 ? Color.cyan : Color.yellow;
@@ -372,16 +377,19 @@ public class FullLocationMethods : MonoBehaviour
         return true;
     }
 
-    internal void AddLink(Vector3 position, Color? color)
+    internal void AddLink(Vector3 position, Color? color, int pulseState)
     {
         antennasInRangeCoords.Add(position);
         linkColors.Add(color);
+        if ((pulseState & 1) != 0) pulses.Add(position, transform.position, color ?? lineColor);
+        if ((pulseState & 2) != 0) pulses.Add(transform.position, position, color ?? lineColor);
     }
 
     private void DrawLinesToAntennaInRange()
     {
         antennasInRangeCoords.Clear();
         linkColors.Clear();
+        pulses.Clear();
         // Different display scales can change the order of the vehicles or
         // remove a sprite's hull collider. Test those links in physical space.
         var geometry = parentLocation.LinkGeometry;
@@ -398,7 +406,7 @@ public class FullLocationMethods : MonoBehaviour
             {
                 if (geometry != null && geometry.IsProjectedReceiver(antBody)) continue;
                 antBody.TryGetComponent<SpacecraftController>(out var craft);
-                if (!TryLinkColor(craft, out var color)) continue;
+                if (!TryLinkStyle(craft, out var color, out int pulseState)) continue;
                 var endpoint = craft ? craft.antennaCollider.transform : antBody.transform;
                 if (stationRange >= 0)
                 {
@@ -424,7 +432,7 @@ public class FullLocationMethods : MonoBehaviour
                     if (OrbitVectorMath.Magnitude(separation) > stationRange) continue;
                 }
                 if (CheckAntennaLineOfSight(antBody, endpoint.position))
-                    AddLink(endpoint.position, color);
+                    AddLink(endpoint.position, color, pulseState);
             }
             else
             {
@@ -517,6 +525,7 @@ public class FullLocationMethods : MonoBehaviour
 
             GL.End();
             GL.PopMatrix();
+            pulses.Draw();
         }
     }
 

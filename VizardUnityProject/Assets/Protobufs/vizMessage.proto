@@ -118,6 +118,7 @@ message VizMessage{
         string stationName = 1;                       // Matches Location.stationName exactly.
         int32 state = 2;                              // Spacecraft sends (1), receives (2), or both (3).
         bytes color = 3;                              // Optional four RGBA bytes for this active state.
+        bool showPulses = 4;                          // Animate the active direction(s) along the station line.
     }
 
     message ReactionWheel{ //ONLY REQUIRED IF RW HUD/PANEL DESIRED
@@ -252,6 +253,7 @@ message VizMessage{
         string fromBodyName = 1;       // Can be spacecraft, celestial body, or ground location
         string toBodyName = 2;         // Can be spacecraft, celestial body, or ground location
         repeated int32 lineColor = 3;  // Send desired RGBA as values between 0 and 255
+        bool showPulses = 4;           // Live target lines only. Animate from fromBodyName to toBodyName.
     }
 
     message KeepOutInCone{ //ONLY NEEDED IF KEEP OUT OR KEEP IN CONE DESIRED

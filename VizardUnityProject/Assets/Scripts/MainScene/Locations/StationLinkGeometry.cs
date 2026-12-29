@@ -247,7 +247,7 @@ internal sealed class StationLinkGeometry
         foreach (var receiver in candidates)
         {
             if (receiver.owner == site.gameObject || receiver.owner == site.parentBody) continue;
-            if (!result.TryLinkColor(receiver.craft, out var color)) continue;
+            if (!result.TryLinkStyle(receiver.craft, out var color, out int pulseState)) continue;
             var offset = receiver.position - start;
             double distance = math.length(offset);
             if (distance <= 0 || (range > 0 && distance > range)) continue;
@@ -260,7 +260,7 @@ internal sealed class StationLinkGeometry
                 indexed = true;
             }
             if (!Blocked(start, direction, distance, site.parentBody, receiver.owner, indexed))
-                result.AddLink(receiver.displayed, color);
+                result.AddLink(receiver.displayed, color, pulseState);
         }
         return allReceivers;
     }

@@ -2929,6 +2929,78 @@ public class SpacecraftTransformTests : PlaybackTestFixture
         Assert.AreNotSame(material, renderer.sharedMaterial);
     }
 
+    [Test]
+    public void RelayPulsesFollowTheSenderAndDisappearWithTheLink()
+    {
+        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+            Assert.Ignore("Link rendering requires a graphics device.");
+
+        var draw = new GameObject("Relay").AddComponent<DrawTargetLines>();
+        draw.transform.SetParent(root.transform);
+        var message = MessageList.CurrentMessage;
+        var link = new VizMessage.Types.PointLine
+        {
+            FromBodyName = target.name, ToBodyName = deputy.name, LineColor = { 255, 255, 0, 255 }, ShowPulses = true
+        };
+        message.LiveSettings = new VizMessage.Types.LiveVizSettingsPb { TargetLines = { link } };
+        MessageList.PlaybackPaused = true;
+        target.transform.position = Vector3.left * .8f; // [Unity units]
+        deputy.transform.position = Vector3.right * .8f; // [Unity units]
+        var camera = Cameras.MainCamera;
+        camera.transform.SetPositionAndRotation(Vector3.back * 5, Quaternion.identity); // [Unity units]
+        camera.orthographic = true;
+        camera.orthographicSize = 1; // [Unity units]
+        camera.cullingMask = 0;
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.backgroundColor = Color.black;
+        const int size = 256; // [px]
+        var previous = RenderTexture.active;
+        var buffer = RenderTexture.GetTemporary(size, size, 24);
+        var capture = new Texture2D(size, size, TextureFormat.RGB24, false);
+        camera.targetTexture = buffer;
+        try
+        {
+            float PulseCenter()
+            {
+                draw.SendMessage("Update");
+                camera.Render();
+                RenderTexture.active = buffer;
+                capture.ReadPixels(new Rect(0, 0, size, size), 0, 0, false);
+                var pixels = capture.GetPixels32();
+                int count = 0, sum = 0;
+                for (int i = 0; i < pixels.Length; i++)
+                {
+                    // Ignore the horizontal line itself. Only the wavefronts extend above and below it.
+                    if (Mathf.Abs(i / size - size / 2) < 3 || pixels[i].g < 100) continue;
+                    count++;
+                    sum += i % size;
+                }
+                return count > 0 ? (float)sum / count : -1;
+            }
+
+            float center = PulseCenter();
+            Assert.That(center, Is.EqualTo(size / 2).Within(5));
+            message.CurrentTime.SimTimeElapsed = 500_000_000; // [ns]
+            Assert.Greater(PulseCenter(), center + 5);
+            (link.FromBodyName, link.ToBodyName) = (link.ToBodyName, link.FromBodyName);
+            Assert.That(PulseCenter(), Is.InRange(0f, center - 5));
+            link.ShowPulses = false;
+            Assert.AreEqual(-1, PulseCenter());
+            var line = draw.GetComponentInChildren<LineRenderer>();
+            Assert.IsTrue(line.enabled);
+            message.LiveSettings = null;
+            Assert.AreEqual(-1, PulseCenter());
+            Assert.IsFalse(line.enabled);
+        }
+        finally
+        {
+            RenderTexture.active = previous;
+            camera.targetTexture = null;
+            RenderTexture.ReleaseTemporary(buffer);
+            Object.DestroyImmediate(capture);
+        }
+    }
+
     private void WithStation(System.Action<DrawLocationMarker, FullLocationMethods> check, double fieldOfView = 90)
     {
         SetUpOverlayCanvas();
@@ -3032,7 +3104,13 @@ public class SpacecraftTransformTests : PlaybackTestFixture
             var line = ConnectStation(site, full);
             var vehicle = MessageList.CurrentMessage.Spacecraft[1];
             vehicle.ShowLocationCommLines = mode;
-            vehicle.LocationLinks.Add(new VizMessage.Types.LocationLink { StationName = "Site", State = state });
+            var link = new VizMessage.Types.LocationLink { StationName = "Site", State = state };
+            vehicle.LocationLinks.Add(link);
+            Assert.AreEqual(visible, full.TryLinkStyle(deputy, out _, out int pulses));
+            Assert.Zero(pulses);
+            link.ShowPulses = true;
+            Assert.AreEqual(visible, full.TryLinkStyle(deputy, out _, out pulses));
+            Assert.AreEqual(visible ? state : 0, pulses);
             full.SendMessage("FixedUpdate");
             Assert.AreEqual(visible, line.enabled);
             if (!visible) return;

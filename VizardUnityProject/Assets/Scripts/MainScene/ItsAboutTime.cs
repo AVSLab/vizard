@@ -411,13 +411,15 @@ public class ItsAboutTime : MonoBehaviour
                                   $"{seconds / 60 % 60:D2}:{seconds % 60:D2}.{tenths % 10}";
     }
 
+    // Visual effects use the same clock as the mission time display, including paused seeks.
+    internal double DisplaySeconds => runInRealTimeMode && !MessageList.PlaybackPaused &&
+        !(DataManager.IsLiveSim && MessageList.CurrentIndex == MessageList.TimestepsTotal - 1)
+        ? PlaybackSeconds : MessageList.CurrentMessage.CurrentTime.SimTimeElapsed / 1e9;
+
     private void UpdateMissionDateTimeDisplay()
     {
         CalculateEpoch();
-        double seconds = MessageList.CurrentMessage.CurrentTime.SimTimeElapsed / 1e9; // [s]
-        if (runInRealTimeMode && !MessageList.PlaybackPaused &&
-            !(DataManager.IsLiveSim && MessageList.CurrentIndex == MessageList.TimestepsTotal - 1))
-            seconds = PlaybackSeconds;
+        double seconds = DisplaySeconds; // [s]
 
         // A paused seek can change both the elapsed time and the applicable epoch.
         DateTime missionTime = epoch.AddTicks((long)Math.Round(seconds * TimeSpan.TicksPerSecond));

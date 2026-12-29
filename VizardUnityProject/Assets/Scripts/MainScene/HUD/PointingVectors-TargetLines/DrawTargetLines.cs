@@ -28,6 +28,7 @@ public class DrawTargetLines : MonoBehaviour
     private List<Vector3> startPoints = new List<Vector3>();
     private List<Vector3> endPoints = new List<Vector3>();
     private List<Color> lineColors = new List<Color>();
+    private readonly LinkPulses pulses = new();
     private List<LineRenderer> lineRenderers = new List<LineRenderer>();
     private bool useLineRenderers = true;
     private float currentWidth = 0.0625f;
@@ -39,6 +40,7 @@ public class DrawTargetLines : MonoBehaviour
         startPoints.Clear();
         endPoints.Clear();
         lineColors.Clear();
+        pulses.Clear();
 
         VizMessage.Types.LiveVizSettingsPb mySettings = MessageList.CurrentMessage.LiveSettings;
 
@@ -46,48 +48,41 @@ public class DrawTargetLines : MonoBehaviour
         {
             foreach (VizMessage.Types.PointLine line in mySettings.TargetLines)
             {
-                GameObject fromBody =
-                    CelestialBodyStateUtilities.GetLineTargetGameObjectWithName(line.FromBodyName);
-                if (fromBody != null)
-                {
-                    GameObject toBody =
-                        CelestialBodyStateUtilities.GetLineTargetGameObjectWithName(line.ToBodyName);
-                    if (toBody != null)
-                    {
-                        startPoints.Add(fromBody.transform.position);
-                        endPoints.Add(toBody.transform.position);
-                        lineColors.Add(GetLineColor(line));
-                    }
-                }
-            }
-
-            if (useLineRenderers)
-            {
-                while (lineRenderers.Count < startPoints.Count)
-                {
-                    GameObject newLine = Instantiate(Resources.Load("Prefabs/SpacecraftHUD/LineObject") as GameObject, transform);
-                    LineRenderer newLineRenderer = newLine.GetComponent<LineRenderer>();
-                    newLineRenderer.startWidth = currentWidth;
-                    newLineRenderer.endWidth = currentWidth;
-                    lineRenderers.Add(newLineRenderer);
-                }
-                
-                for (int i = 0; i < startPoints.Count; i++)
-                {
-                    lineRenderers[i].enabled = true;
-                    lineRenderers[i].startColor = lineColors[i];
-                    lineRenderers[i].endColor = lineColors[i];
-                    lineRenderers[i].material.color = lineColors[i];
-                    lineRenderers[i].SetPositions(new[]{startPoints[i], endPoints[i]});
-                }
-
-                for (int i = startPoints.Count; i<lineRenderers.Count; i++)
-                {
-                    lineRenderers[i].SetPositions(new[]{Vector3.zero, Vector3.zero});
-                    lineRenderers[i].enabled = false;
-                }
+                var fromBody = CelestialBodyStateUtilities.GetLineTargetGameObjectWithName(line.FromBodyName);
+                if (!fromBody) continue;
+                var toBody = CelestialBodyStateUtilities.GetLineTargetGameObjectWithName(line.ToBodyName);
+                if (!toBody) continue;
+                var start = fromBody.transform.position;
+                var end = toBody.transform.position;
+                var color = GetLineColor(line);
+                startPoints.Add(start);
+                endPoints.Add(end);
+                lineColors.Add(color);
+                if (line.ShowPulses) pulses.Add(start, end, color);
             }
         }
+
+        // A frame without live settings must also retire the previous frame's links.
+        if (!useLineRenderers) return;
+        while (lineRenderers.Count < startPoints.Count)
+        {
+            var prefab = Resources.Load<GameObject>("Prefabs/SpacecraftHUD/LineObject");
+            var renderer = Instantiate(prefab, transform).GetComponent<LineRenderer>();
+            renderer.startWidth = renderer.endWidth = currentWidth;
+            lineRenderers.Add(renderer);
+        }
+
+        for (int i = 0; i < startPoints.Count; i++)
+        {
+            var renderer = lineRenderers[i];
+            renderer.enabled = true;
+            renderer.startColor = renderer.endColor = lineColors[i];
+            renderer.material.color = lineColors[i];
+            renderer.SetPosition(0, startPoints[i]);
+            renderer.SetPosition(1, endPoints[i]);
+        }
+        for (int i = startPoints.Count; i < lineRenderers.Count; i++)
+            lineRenderers[i].enabled = false;
     }
 
     static void CreateLineMaterial()
@@ -135,7 +130,10 @@ public class DrawTargetLines : MonoBehaviour
 
         GL.End();
         GL.PopMatrix();
+        pulses.Draw();
     }
+
+    private void OnDestroy() => pulses.Dispose();
 
     private Color GetLineColor(VizMessage.Types.PointLine line)
     {

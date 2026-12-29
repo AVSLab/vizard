@@ -54,6 +54,7 @@ public class SpritePanelMethods : MonoBehaviour
     private Slider edgeWidth, fillRate, edgeRate;
     private Button followScript;
     private Toggle allowBlinking;
+    private Toggle modelOutlines;
 
     // Use the host panel's fonts, theme and Canvas scaling in desktop and VR scenes.
     private static void Place(RectTransform rect, float x, float y, float width, float height)
@@ -103,39 +104,45 @@ public class SpritePanelMethods : MonoBehaviour
     {
         var caption = toggle.GetComponentInChildren<TMP_Text>();
         caption.text = name;
-        Place((RectTransform)toggle.transform, 235, top, 114, 22);
-        Place(caption.rectTransform, 21, 0, 93, 22);
+        Place((RectTransform)toggle.transform, 235, top, 122, 22);
+        Place(caption.rectTransform, 21, 0, 101, 22);
         var heading = slider.transform.parent.GetComponent<TMP_Text>();
         heading.text = "";
-        Place(heading.rectTransform, 349, top, 106, 22);
-        Place((RectTransform)slider.transform, 0, 3, 77, 16);
-        Place(slider.GetComponentInChildren<TMP_Text>().rectTransform, 77, -3, 29, 22);
+        Place(heading.rectTransform, 357, top, 98, 22);
+        Place((RectTransform)slider.transform, 0, 3, 69, 16);
+        Place(slider.GetComponentInChildren<TMP_Text>().rectTransform, 69, -3, 29, 22);
     }
 
     private void BuildStyleControls()
     {
         SelectColorButton.GetComponentInChildren<TMP_Text>().text = "Fill color";
-        SizeRow(showPlanetSprites, planetSizeSlider, "Planet size", 12);
-        SizeRow(showSpacecraftSprites, spacecraftSizeSlider, "Spacecraft size", 41);
+        SizeRow(showPlanetSprites, planetSizeSlider, "Planet sprites", 5);
+        SizeRow(showSpacecraftSprites, spacecraftSizeSlider, "Spacecraft sprites", 30);
         edgeSample = Instantiate(spriteSample, transform, false);
         edgeSample.name = "Outline color sample";
         edgeSample.sprite = VizardGUISettings.GetSprite("SQUARE");
         edgeSample.color = new Color32(255, 165, 0, 255);
-        Place(edgeSample.rectTransform, 348, 77, 19, 19);
-        edgeButton = StyleButton("Outline color", 235, 74, 105);
+        Place(edgeSample.rectTransform, 348, 59, 19, 19);
+        edgeButton = StyleButton("Outline color", 235, 56, 105);
         edgeButton.onClick.AddListener(() => OpenColorWheel(true));
-        followScript = StyleButton("Use script", 361, 205, 89);
+        followScript = StyleButton("Use script", 361, 173, 89);
         followScript.interactable = false;
         followScript.onClick.AddListener(() => ApplyToSelection(true));
         var template = Resources.Load<GameObject>("Prefabs/GUIGenerics/GenericToggle");
         allowBlinking = Instantiate(template, transform, false).GetComponent<Toggle>();
         allowBlinking.name = "Allow sprite blinking";
         allowBlinking.GetComponentInChildren<TextMeshProUGUI>().text = "Allow blinking";
-        Place((RectTransform)allowBlinking.transform, 235, 207, 121, 20);
+        Place((RectTransform)allowBlinking.transform, 235, 175, 121, 20);
         allowBlinking.onValueChanged.AddListener(value => SpriteAppearance.Blinking = value);
-        edgeWidth = StyleSlider("Outline", "px", 110, 8);
-        fillRate = StyleSlider("Fill blink", "Hz", 140, 2);
-        edgeRate = StyleSlider("Edge blink", "Hz", 170, 2);
+        modelOutlines = Instantiate(template, transform, false).GetComponent<Toggle>();
+        modelOutlines.name = "Show model outlines";
+        modelOutlines.GetComponentInChildren<TextMeshProUGUI>().text = "Show 3D model outlines";
+        Place((RectTransform)modelOutlines.transform, 235, 204, 214, 20);
+        modelOutlines.onValueChanged.AddListener(value => VizardGUISettings.ShowModelOutlines = value);
+        modelOutlines.gameObject.SetActive(!DataManager.UseVR);
+        edgeWidth = StyleSlider("Outline", "px", 84, 8);
+        fillRate = StyleSlider("Fill blink", "Hz", 113, 2);
+        edgeRate = StyleSlider("Edge blink", "Hz", 142, 2);
     }
 
 
@@ -162,13 +169,22 @@ public class SpritePanelMethods : MonoBehaviour
 			currentSprite = VizardGUISettings.GetSprite("CIRCLE");
 			firstClick = false;
 		}
-        showSpacecraftSprites.SetIsOnWithoutNotify(VizardGUISettings.ShowSpritesForSpacecraft);
+        RefreshViewSwitches();
         showPlanetSprites.SetIsOnWithoutNotify(VizardGUISettings.ShowSpritesForPlanets);
         ShowSpacecraftSize();
         planetSizeSlider.SetValueWithoutNotify(VizardGUISettings.PlanetSpriteSize / 0.02f);
         planetSizeText.text = planetSizeSlider.value.ToString();
         allowBlinking.SetIsOnWithoutNotify(SpriteAppearance.Blinking);
 	}
+
+    // The camera may switch views while this panel stays open.
+    private void LateUpdate() => RefreshViewSwitches();
+
+    private void RefreshViewSwitches()
+    {
+        showSpacecraftSprites.SetIsOnWithoutNotify(VizardGUISettings.ShowSpritesForSpacecraft);
+        modelOutlines.SetIsOnWithoutNotify(VizardGUISettings.ShowModelOutlines);
+    }
 
 	private void CreateSimulatedObjectsToggles(){
 		if (SpacecraftStateUtilities.ParentSpacecraftList.Count>1){

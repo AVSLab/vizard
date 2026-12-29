@@ -133,7 +133,61 @@ public static class VizardGUISettings
     public static bool ShowQuadMapLabels = true;
 
     //Sprites
-    public static bool ShowSpritesForSpacecraft; //This will get changed to true by SpacecraftManager if s/c count >1
+    // An unconfigured switch stays global, including manual changes in older recordings.
+    // Once a script supplies view rules, each view remembers its own edits for this run.
+    private struct ViewSwitch
+    {
+        private bool shared;
+        private readonly bool[] views;
+
+        internal ViewSwitch(bool fallback, int spacecraft, int planet, int helio)
+        {
+            shared = fallback;
+            bool Enable(int value) => value == 1 || (value != -1 && fallback);
+            views = spacecraft == 0 && planet == 0 && helio == 0 ? null :
+                new[] { Enable(spacecraft), Enable(planet), Enable(helio) };
+        }
+
+        private static int Current => !CelestialBodyStateUtilities.ViewIsLocal ? 2 :
+            CelestialBodyStateUtilities.ViewIsSpacecraftLocal ? 0 : 1;
+
+        internal bool Enabled
+        {
+            get => views == null ? shared : views[Current];
+            set
+            {
+                if (views == null) shared = value;
+                else views[Current] = value;
+            }
+        }
+    }
+
+    private static ViewSwitch sprites;
+    private static ViewSwitch outlines = new(true, 0, 0, 0);
+
+    internal static void ConfigureSpacecraftDisplay(VizMessage.Types.VizSettingsPb settings, bool fleetSprites)
+    {
+        var spacecraft = settings?.SpacecraftView;
+        var planet = settings?.PlanetView;
+        var helio = settings?.HelioView;
+        sprites = new ViewSwitch(fleetSprites, spacecraft?.ShowSpacecraftAsSprites ?? 0,
+            planet?.ShowSpacecraftAsSprites ?? 0, helio?.ShowSpacecraftAsSprites ?? 0);
+        outlines = new ViewSwitch(true, spacecraft?.ShowModelOutlines ?? 0,
+            planet?.ShowModelOutlines ?? 0, helio?.ShowModelOutlines ?? 0);
+    }
+
+    public static bool ShowSpritesForSpacecraft
+    {
+        get => sprites.Enabled;
+        set => sprites.Enabled = value;
+    }
+
+    internal static bool ShowModelOutlines
+    {
+        get => outlines.Enabled;
+        set => outlines.Enabled = value;
+    }
+
     public static bool ShowSpritesForPlanets;
     public static float PlanetSpriteSize = 0.06f;
     internal static int SpacecraftSpriteSize = SpriteSizing.DefaultSize;
@@ -699,7 +753,7 @@ public static class VizardGUISettings
         ShowMSMLabels = false;
 
         //Sprites
-        ShowSpritesForSpacecraft = false; //This will get changed to true by SpacecraftManager if s/c count >1
+        ConfigureSpacecraftDisplay(null, false);
         ShowSpritesForPlanets = false;
         PlanetSpriteSize = 0.06f;
         SpacecraftSpriteSize = SpriteSizing.DefaultSize;

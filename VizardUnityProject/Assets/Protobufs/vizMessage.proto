@@ -333,6 +333,12 @@ message VizMessage{
         int32 playbackMultiplier = 6;       // Sets playback speed (either frame rate or real time) to 2^playbackMultiplier
     }
 
+    // Desktop main camera. Zero inherits the existing display rule for that property.
+    message ViewSettings {
+        int32 showSpacecraftAsSprites = 1; // -1 keep models, 1 use sprites for distant spacecraft.
+        int32 showModelOutlines = 2;       // -1 hide, 1 allow configured 3D model outlines.
+    }
+
     message VizSettingsPb{
         // ALL FIELDS CHECKED ONLY IN FIRST MESSAGE, ONLY THE SETTINGS THE USER WANTS HAVE TO BE SET
         double ambient = 1;                                 // Value of -1 to use viz default or specify value between 0 and 1
@@ -409,6 +415,9 @@ message VizMessage{
         optional int32 spacecraftSpriteSize = 70;     // [-] Global size from 1 through 20. Omit to keep the user preference.
         string mainCameraTrackingPoint = 71;          // "B" body origin, "C" aggregate center of mass, empty uses preference.
         int32 showCenterOfMass = 72;                  // -1 hide, 0 use preference, 1 show.
+        ViewSettings spacecraftView = 73;
+        ViewSettings planetView = 74;
+        ViewSettings helioView = 75;
     }
 
     message MultiShape{ //ONLY NEEDED IF MSM DESIRED
@@ -506,6 +515,7 @@ message VizEventDialog{
     int32 useConfirmationPanel = 7;        // Should event handler pop up a confirmation window before sending back response, -1 to not show confirmation panel, 0 to use viz default, and 1 to require a user confirmation of their selection
     int32 hideOnSelection = 8;             // Should the panel disappear after the user has selected an option?, -1 to continue to show panel, 0 to use viz default, and 1 to remove panel after option selection
     string dialogFormat = 9;               // Select format for dialog box: WARNING, CAUTION, or none to use viz default format
+    bool isLegend = 10;                    // Compact, draggable information panel. Older players show a standard dialog.
 }
 
 message VizBroadcastSyncSettings{

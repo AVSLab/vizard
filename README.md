@@ -203,8 +203,8 @@ The default `False` follows the fleet setting. You can change the flag
 during a run. Orbit lines and labels retain their own settings, and
 instrument cameras still use the 3D model.
 
-In **File > Settings > Sprites**, move **Spacecraft size** to resize the whole
-fleet immediately (1–20, default 5). Each step adds three display-scaled pixels.
+In **File > Settings > Sprites**, move the slider beside **Spacecraft sprites**
+to resize the fleet (1–20, default 5). Each step adds three display-scaled pixels.
 Basilisk can set `viz.settings.spacecraftSpriteSize` for the fleet, use
 `setSprite(..., size=10)` for one spacecraft, or send `spriteStyle(..., size=20)`
 during a run. Omitting size from a new style restores the fleet size.
@@ -235,6 +235,23 @@ The desktop viewer draws visible, depth-writing model surfaces only. The
 outline is off by default and excluded from sensor and reflection cameras.
 Try `scenarioSpriteObservation.run(showModels=True)` with recording enabled
 to compare bskSat and Aura at 1, 2 and 4 pixels.
+
+Spacecraft appearance by view and mission legends
+--------------------------------------------------
+In **File > Settings > Sprites**, switch **Spacecraft sprites** or
+**Show 3D model outlines** for the current desktop view. A recording
+can set either switch separately for `spacecraftView`, `planetView`
+and `helioView`. Each switch stays global unless a view overrides it.
+
+Try the new `scenarioSatelliteMesh` recording. Double-click a spacecraft
+to inspect its 3D model without an outline. Neighbors appear as sprites.
+Double-click Earth to return to the outlined fleet. Blue and orange
+links connect neighbors in each plane, green links connect the two planes,
+and yellow pulses trace the current transfer.
+
+The **MeshSat** legend shows alignment and the active route. Drag it to
+move it, click **–** to minimize it or use the notification button to
+restore it. The legend updates during playback and seeking.
 
 Choosing a data source
 ---------------------------------

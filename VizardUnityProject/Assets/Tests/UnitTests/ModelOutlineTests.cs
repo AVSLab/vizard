@@ -126,6 +126,7 @@ public class ModelOutlineTests : PlaybackTestFixture
         var previous = Cameras.MainCamera;
         var recent = DataManager.DisplayMostRecentMessage;
         var hidden = DataManager.InNoDisplayMode;
+        var previousOutlines = VizardGUISettings.ShowModelOutlines;
         var camObj = new GameObject("Test viewer");
         var root = new GameObject("A");
         var box = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -137,6 +138,7 @@ public class ModelOutlineTests : PlaybackTestFixture
         try
         {
             DataManager.InNoDisplayMode = false;
+            VizardGUISettings.ShowModelOutlines = true;
             var cam = Cameras.MainCamera = camObj.AddComponent<Camera>();
             cam.enabled = false;
             cam.allowMSAA = false;
@@ -171,6 +173,11 @@ public class ModelOutlineTests : PlaybackTestFixture
             Assert.AreEqual(Mathf.RoundToInt(width * SpriteSizing.DisplayScale), CountStroke());
             Assert.Greater(image.GetPixel(64, 64).b, 0.95f);
             Assert.AreSame(blue, box.GetComponent<Renderer>().sharedMaterial);
+            VizardGUISettings.ShowModelOutlines = false;
+            Assert.AreEqual(0, CountStroke());
+            Assert.IsEmpty(cam.GetCommandBuffers(UnityEngine.Rendering.CameraEvent.AfterForwardAlpha));
+            VizardGUISettings.ShowModelOutlines = true;
+            Assert.AreEqual(Mathf.RoundToInt(width * SpriteSizing.DisplayScale), CountStroke());
             foreground.transform.position = Vector3.forward * 1.5f;
             foreground.transform.localScale = Vector3.one * 1.4f;
             foreground.SetActive(true);
@@ -218,6 +225,7 @@ public class ModelOutlineTests : PlaybackTestFixture
         finally
         {
             Cameras.MainCamera = previous;
+            VizardGUISettings.ShowModelOutlines = previousOutlines;
             DataManager.InNoDisplayMode = hidden;
             DataManager.DisplayMostRecentMessage = recent;
             Fleet.ParentSpacecraftList = parents;

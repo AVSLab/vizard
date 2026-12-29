@@ -1354,6 +1354,96 @@ public class SpacecraftTransformTests : PlaybackTestFixture
     }
 
     [Test]
+    public void ViewRulesSwitchModelsAndOutlinesWithoutChangingTheRecording()
+    {
+        var settings = new VizMessage.Types.VizSettingsPb
+        {
+            SpacecraftView = new() { ShowSpacecraftAsSprites = 1, ShowModelOutlines = -1 },
+            PlanetView = new() { ShowSpacecraftAsSprites = -1, ShowModelOutlines = 1 }
+        };
+        Settings.ConfigureSpacecraftDisplay(settings, true);
+        var position = new Vector3(5000000, 0, 20000000); // [Unity units]
+        Place(deputy, position);
+        Place(panel, position + Vector3.up * 3); // [Unity units]
+        deputy.OverrideSprite(Settings.GetSprite("CIRCLE"), Color.blue, null);
+        DisplayStep();
+        Assert.IsTrue(target.spacecraftModel.activeInHierarchy);
+        Assert.IsTrue(deputy.spacecraftSprite.activeInHierarchy);
+        Assert.IsFalse(panel.spacecraftModel.activeSelf);
+        Assert.IsFalse(Settings.ShowModelOutlines);
+
+        Bodies.ViewIsSpacecraftLocal = false;
+        DisplayStep();
+        Assert.IsTrue(deputy.spacecraftModel.activeInHierarchy);
+        Assert.IsTrue(panel.spacecraftModel.activeInHierarchy);
+        Assert.IsTrue(Settings.ShowModelOutlines);
+        Settings.ShowSpritesForSpacecraft = true;
+        Settings.ShowModelOutlines = false;
+        Bodies.ViewIsLocal = false;
+        Assert.IsTrue(Settings.ShowSpritesForSpacecraft, "Solar System View inherits the fleet rule.");
+        Assert.IsTrue(Settings.ShowModelOutlines);
+        Bodies.ViewIsLocal = true;
+        Assert.IsTrue(Settings.ShowSpritesForSpacecraft);
+        Assert.IsFalse(Settings.ShowModelOutlines);
+        Assert.AreEqual(-1, settings.PlanetView.ShowSpacecraftAsSprites);
+
+        Settings.ConfigureSpacecraftDisplay(null, false);
+        Assert.IsFalse(Settings.ShowSpritesForSpacecraft);
+        Assert.IsTrue(Settings.ShowModelOutlines);
+        Settings.ShowSpritesForSpacecraft = true;
+        Bodies.ViewIsSpacecraftLocal = true;
+        Assert.IsTrue(Settings.ShowSpritesForSpacecraft, "Older recordings have one fleet switch.");
+    }
+
+    [Test]
+    public void ViewOverridesScopeOnlyTheSwitchConfiguredByTheScript()
+    {
+        var settings = new VizMessage.Types.VizSettingsPb
+        {
+            PlanetView = new() { ShowModelOutlines = -1 }
+        };
+        Settings.ConfigureSpacecraftDisplay(settings, true);
+        Bodies.ViewIsLocal = true;
+        Bodies.ViewIsSpacecraftLocal = true;
+        Assert.IsTrue(Settings.ShowModelOutlines);
+        Settings.ShowModelOutlines = false;
+        Settings.ShowSpritesForSpacecraft = false;
+
+        Bodies.ViewIsSpacecraftLocal = false;
+        Assert.IsFalse(Settings.ShowSpritesForSpacecraft, "The sprite switch is shared across views.");
+        Assert.IsFalse(Settings.ShowModelOutlines);
+        Settings.ShowModelOutlines = true;
+
+        Bodies.ViewIsSpacecraftLocal = true;
+        Assert.IsFalse(Settings.ShowModelOutlines, "The close-up remembers the user's choice.");
+        Bodies.ViewIsSpacecraftLocal = false;
+        Assert.IsTrue(Settings.ShowModelOutlines, "The user can override the scripted planet view.");
+        Settings.ConfigureSpacecraftDisplay(settings, true);
+        Assert.IsFalse(Settings.ShowModelOutlines, "A new launch restores the scripted rule.");
+        Assert.IsTrue(Settings.ShowSpritesForSpacecraft);
+    }
+
+    [Test]
+    public void SolarViewOverridesAreIndependentOfTheFleetAndForcedSprites()
+    {
+        var settings = new VizMessage.Types.VizSettingsPb
+        {
+            HelioView = new() { ShowSpacecraftAsSprites = -1, ShowModelOutlines = -1 }
+        };
+        Settings.ConfigureSpacecraftDisplay(settings, true);
+        Bodies.ViewIsSpacecraftLocal = Bodies.ViewIsLocal = false;
+        Assert.IsFalse(Settings.ShowModelOutlines);
+        Assert.IsFalse(Settings.ShowSpritesForSpacecraft);
+        MessageList.CurrentMessage.Spacecraft[1].AlwaysShowAsSprite = true;
+        DisplayStep();
+        Assert.IsTrue(deputy.spacecraftSprite.activeSelf);
+        Assert.IsFalse(panel.spacecraftModel.activeSelf);
+        Bodies.ViewIsLocal = true;
+        Assert.IsTrue(Settings.ShowModelOutlines);
+        Assert.IsTrue(Settings.ShowSpritesForSpacecraft);
+    }
+
+    [Test]
     public void AutomaticSpritesStillHideSmallPartsOfAVisibleModel()
     {
         Settings.ShowSpritesForSpacecraft = true;

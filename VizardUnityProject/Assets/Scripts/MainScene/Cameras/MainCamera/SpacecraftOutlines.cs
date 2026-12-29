@@ -57,7 +57,8 @@ public sealed class SpacecraftOutlines : MonoBehaviour
 
     private void OnPreRender()
     {
-        if (!IsViewer(viewer) || !MessageList.HasModelOutlines || Fleet.ParentSpacecraftList == null)
+        if (!IsViewer(viewer) || !VizardGUISettings.ShowModelOutlines ||
+            !MessageList.HasModelOutlines || Fleet.ParentSpacecraftList == null)
         {
             Detach();
             return;

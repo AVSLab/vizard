@@ -459,24 +459,17 @@ public class UserGUISettings : MonoBehaviour
 		}
 	}
 
-	private static void ApplySpriteSettings(VizMessage.Types.VizSettingsPb mySettings){
-			int value = mySettings.ShowSpacecraftAsSprites;
-			if (value == -1)
-			{
-				VizardGUISettings.ShowSpritesForSpacecraft = (mySettings.ShowSpacecraftAsSprites!=-1);
-			}
-			else if (value == 1)
-			{
-				VizardGUISettings.ShowSpritesForSpacecraft = true;
-			}
-			else
-			{
-				//Use default settings of true if multiple spacecraft, false if single spacecraft
-				VizardGUISettings.ShowSpritesForSpacecraft = SpacecraftStateUtilities.ParentSpacecraftList.Count > 1;
-			}
-			
-			VizardGUISettings.ShowSpritesForPlanets = (mySettings.ShowCelestialBodiesAsSprites==1);
-	}
+    private static void ApplySpriteSettings(VizMessage.Types.VizSettingsPb settings)
+    {
+        bool useSprites = settings.ShowSpacecraftAsSprites switch
+        {
+            -1 => false,
+            1 => true,
+            _ => SpacecraftStateUtilities.ParentSpacecraftList.Count > 1
+        };
+        VizardGUISettings.ConfigureSpacecraftDisplay(DataManager.UseVR ? null : settings, useSprites);
+        VizardGUISettings.ShowSpritesForPlanets = settings.ShowCelestialBodiesAsSprites == 1;
+    }
 
 	private static void ApplyMainCameraSettings(VizMessage.Types.VizSettingsPb mySettings){
 			MainCameraUtilities.ApplyVizMessageKeyboardRateSettings((float) mySettings.KeyboardAngularRate, (float) mySettings.KeyboardZoomRate);

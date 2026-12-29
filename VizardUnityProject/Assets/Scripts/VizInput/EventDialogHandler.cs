@@ -49,6 +49,8 @@ public class EventDialogHandler : MonoBehaviour
     private bool useSimTimeForDisplayDuration;
     private int confirmationPanelBehavior;
     public string panelType;
+    internal int LegendSlot { get; private set; } = -1;
+    internal bool IsLegend => LegendSlot >= 0;
     private EventDialogManager myManager;
     private readonly Dictionary<string, Button> optionButtonsDictionary = new();
     private readonly List<string> optionOrder = new();
@@ -69,7 +71,7 @@ public class EventDialogHandler : MonoBehaviour
     {
         if (firstUpdate)
         {
-            if (!DataManager.UseVR && gridLayerIndex < 0)
+            if (!DataManager.UseVR && !IsLegend && gridLayerIndex < 0)
             {
                 myManager.SetPanelPosition(this.gameObject);
             }
@@ -163,6 +165,24 @@ public class EventDialogHandler : MonoBehaviour
         useSimTimeForDisplayDuration = dialogMsg.UseSimElapsedTimeForDuration;
 
         if (hideOnSelection == -100) ApplyPanelVisibility(false);
+    }
+
+    // Reuse the information panel, its drag handler and the notification tray.
+    // The upper-left pivot keeps the heading still as the text changes height.
+    internal void ConfigureLegend(int slot)
+    {
+        LegendSlot = slot;
+        const float width = 158f;
+        var panel = (RectTransform)eventDialogPanel.transform;
+        panel.anchorMin = panel.anchorMax = panel.pivot = Vector2.up;
+        panel.anchoredPosition = new Vector2(9f, -9f - slot * 100f);
+        panel.GetComponent<Image>().color = new Color(.095f, .13f, .19f, .93f);
+        var content = (RectTransform)dialogText.transform.parent;
+        var border = (RectTransform)content.parent;
+        border.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+        content.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+        dialogText.GetComponent<LayoutElement>().preferredWidth = width - 10f;
+        dialogText.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width - 10f);
     }
 
     private void OptionButtonWasClicked(string buttonOption)

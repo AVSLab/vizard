@@ -36,6 +36,7 @@ public class EventDialogManager : MonoBehaviour
     public List<VizEventReply> CurrentReplies = new List<VizEventReply>();
 
     private Dictionary<string, GameObject> existingPanels = new Dictionary<string, GameObject>();
+    private readonly Dictionary<string, (Vector2 position, bool minimized)> legendLayout = new();
     private int lastProcessedIndex;
     private System.Action<VizMessage> replayDialog;
     private VizBroadcastSyncSettings appliedSync;
@@ -71,11 +72,17 @@ public class EventDialogManager : MonoBehaviour
         lastProcessedIndex = nextUnreadIndex - 1;
     }
 
-    internal void StartRun(int index)
+    internal void StartRun(int index, bool keepLegendLayout = false)
     {
+        if (!keepLegendLayout) legendLayout.Clear();
         foreach (var panel in existingPanels.Values)
         {
             if (!panel) continue;
+            if (keepLegendLayout && panel.TryGetComponent<EventDialogHandler>(out var handler) && handler.IsLegend)
+            {
+                legendLayout[handler.eventHandlerID] = (((RectTransform)panel.transform).anchoredPosition,
+                    !handler.eventDialogPanel.activeSelf);
+            }
             panel.SetActive(false);
             alertIconMgr.RemoveButtonAndPanelFromInventory(panel);
             Destroy(panel);
@@ -100,7 +107,11 @@ public class EventDialogManager : MonoBehaviour
             int current = MessageList.CurrentIndex;
             if (current == lastProcessedIndex || MessageList.DesiredNextIndex != -1) return;
             int start = MessageList.RunStartAt(current);
-            if (current < lastProcessedIndex || lastProcessedIndex < start) StartRun(start);
+            if (current < lastProcessedIndex || lastProcessedIndex < start)
+            {
+                // Replay the text at the new time, preserving the user's legend layout within this run.
+                StartRun(start, current < lastProcessedIndex && MessageList.RunStartAt(lastProcessedIndex) == start);
+            }
             MessageList.ReplayDialogs(lastProcessedIndex + 1, current, replayDialog ??= ProcessEventDialogs);
             lastProcessedIndex = current;
             return;
@@ -257,6 +268,9 @@ public class EventDialogManager : MonoBehaviour
         }
     }
 
+    private static bool UseLegend(VizEventDialog dialog) =>
+        dialog.IsLegend && !DataManager.UseVR && dialog.UserOptions.Count == 0;
+
     private static string PanelFormat(VizEventDialog dialog) =>
         string.Equals(dialog.DialogFormat, "NONE", System.StringComparison.OrdinalIgnoreCase)
             ? "" : dialog.DialogFormat.ToUpperInvariant();
@@ -264,7 +278,8 @@ public class EventDialogManager : MonoBehaviour
     private void UpdatePanel(GameObject panel, VizEventDialog dialog, double time)
     {
         var old = panel.GetComponent<EventDialogHandler>();
-        if (dialog.DurationOfDisplay == -1 || old.GetDialogType() == PanelFormat(dialog))
+        if (dialog.DurationOfDisplay == -1 ||
+            (old.GetDialogType() == PanelFormat(dialog) && old.IsLegend == UseLegend(dialog)))
         {
             old.UpdateEventDialogPanel(dialog, time);
             return;
@@ -278,7 +293,7 @@ public class EventDialogManager : MonoBehaviour
         RetirePanel(dialog.EventHandlerID);
         BuildEventDialogPanel(dialog, time);
         var replacement = existingPanels[dialog.EventHandlerID].GetComponent<EventDialogHandler>();
-        if (slot[1] >= 0)
+        if (slot[1] >= 0 && !replacement.IsLegend)
         {
             panelInGridPosition[slot[1]][slot[0]] = 1;
             replacement.SetGridLayoutStartingPositionIndices(slot[0], slot[1]);
@@ -327,7 +342,22 @@ public class EventDialogManager : MonoBehaviour
         }
 
 
-        newPanel.GetComponent<EventDialogHandler>().InitializePanel(dialogMsg, simTimeAtDialogMsg, this, formatToUse);
+        var handler = newPanel.GetComponent<EventDialogHandler>();
+        handler.InitializePanel(dialogMsg, simTimeAtDialogMsg, this, formatToUse);
+        if (UseLegend(dialogMsg))
+        {
+            var occupied = new HashSet<int>();
+            foreach (var existing in existingPanels.Values)
+                occupied.Add(existing.GetComponent<EventDialogHandler>().LegendSlot);
+            int slot = 0;
+            while (occupied.Contains(slot)) slot++;
+            handler.ConfigureLegend(slot);
+            if (legendLayout.Remove(dialogMsg.EventHandlerID, out var saved))
+            {
+                ((RectTransform)handler.transform).anchoredPosition = saved.position;
+                if (saved.minimized && !dialogMsg.ForceEventDialogMaximize) handler.ApplyPanelVisibility(false);
+            }
+        }
 
         try
         {

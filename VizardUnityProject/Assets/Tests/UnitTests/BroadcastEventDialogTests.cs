@@ -100,6 +100,46 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
     }
 
     [Test]
+    public void LegendUpdatesInPlaceWhileMinimizedAndRestoresCurrentText()
+    {
+        void Send(string text, bool close = false)
+        {
+            var frame = Frame();
+            var legend = new VizEventDialog
+            {
+                EventHandlerID = DialogId, DisplayString = text, IsLegend = true,
+                DurationOfDisplay = close ? -1 : 0
+            };
+            frame.VizEventDialogs.Add(VizEventDialog.Parser.ParseFrom(Google.Protobuf.MessageExtensions.ToByteArray(legend)));
+            MessageList.AddLiveMessage(frame);
+            MessageList.SetNextIndex(MessageList.TimestepsTotal - 1);
+            manager.SendMessage("Update");
+        }
+
+        Send("Aligning");
+        var panel = SinglePanel("Aligning");
+        Assert.IsTrue(panel.IsLegend);
+        var rect = (RectTransform)panel.eventDialogPanel.transform;
+        Assert.AreEqual(Vector2.up, rect.anchorMin);
+        Assert.AreEqual(Vector2.up, rect.pivot);
+        var dragged = new Vector2(30, -60); // [display px]
+        ((RectTransform)panel.transform).anchoredPosition = dragged;
+        panel.exitButton.onClick.Invoke();
+        Assert.IsFalse(panel.eventDialogPanel.activeSelf);
+        Assert.IsTrue(manager.alertIconMgr.notificationButton.gameObject.activeSelf);
+        const string updated = "<color=#ff66c4>Scanning</color>";
+        Send(updated);
+        Assert.AreSame(panel, SinglePanel(updated));
+        Assert.IsFalse(panel.eventDialogPanel.activeSelf);
+        manager.alertIconMgr.DisplayAvailablePanels();
+        Assert.IsTrue(panel.eventDialogPanel.activeSelf);
+        Assert.AreEqual(dragged, ((RectTransform)panel.transform).anchoredPosition);
+        Assert.IsFalse(manager.alertIconMgr.notificationButton.gameObject.activeSelf);
+        Send("", true);
+        Assert.IsEmpty(manager.CurrentEventDialogs);
+    }
+
+    [Test]
     public void BroadcastWithoutTrainerOpensSimulationDialog()
     {
         Advance("Ready");
@@ -423,6 +463,55 @@ public class BroadcastEventDialogTests : PlaybackTestFixture
         Assert.IsFalse(panel.eventDialogPanel.activeSelf);
         Advance(sync: new VizBroadcastSyncSettings { ForceTrainerSettings = true });
         Assert.IsFalse(panel.gameObject.activeSelf);
+    }
+
+    [Test]
+    public void RecordedLegendRewindsTextAndKeepsLayoutOnlyWithinTheRun()
+    {
+        DataManager.IsLiveSim = false;
+        DataManager.SocketIsReceiveOnly = false;
+        MessageList.ResetForTests();
+        var file = System.IO.Path.GetTempFileName();
+        try
+        {
+            using (var stream = System.IO.File.Create(file))
+            {
+                for (int i = 0; i < 5; i++)
+                {
+                    var frame = Frame();
+                    if (i == 0 || i == 4) frame.Settings = new VizMessage.Types.VizSettingsPb();
+                    frame.CurrentTime.FrameNumber = i == 4 ? 1 : i + 1;
+                    if (i > 0)
+                        frame.VizEventDialogs.Add(new VizEventDialog
+                        {
+                            EventHandlerID = DialogId, IsLegend = true, DisplayString = $"Phase {i}"
+                        });
+                    Google.Protobuf.MessageExtensions.WriteDelimitedTo(frame, stream);
+                }
+            }
+            Assert.IsTrue(MessageList.FirstMessageBuffersReadFromFile(file, 100000));
+
+            EventDialogHandler Seek(int index)
+            {
+                MessageList.SetNextIndex(index);
+                manager.SendMessage("Update");
+                var handler = manager.GetComponentInChildren<EventDialogHandler>();
+                Assert.AreEqual($"Phase {index}", handler.dialogText.text);
+                return handler;
+            }
+
+            var panel = Seek(3);
+            var dragged = new Vector2(35, -55); // [display px]
+            ((RectTransform)panel.transform).anchoredPosition = dragged;
+            panel.exitButton.onClick.Invoke();
+            var earlier = Seek(1);
+            Assert.IsFalse(earlier.eventDialogPanel.activeSelf);
+            Assert.AreEqual(dragged, ((RectTransform)earlier.transform).anchoredPosition);
+            var restart = Seek(4);
+            Assert.IsTrue(restart.eventDialogPanel.activeSelf);
+            Assert.AreNotEqual(dragged, ((RectTransform)restart.transform).anchoredPosition);
+        }
+        finally { System.IO.File.Delete(file); }
     }
 
     [TestCase(false, false)]

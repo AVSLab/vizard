@@ -19,6 +19,7 @@ Shader "Vizard/Heliocentric Sunlight"
         _Gloss ("Smoothness or roughness factor", Float) = 0
         _SpecColor ("Specular", Color) = (0,0,0,1)
         _Workflow ("Metallic, specular or glTF", Float) = 0
+        _ShadowBrightness ("Shadow brightness", Float) = 0
         _EmissionMap ("Emission", 2D) = "white" {}
         _EmissionColor ("Emission color", Color) = (0,0,0,1)
     }
@@ -58,6 +59,7 @@ Shader "Vizard/Heliocentric Sunlight"
             #pragma multi_compile_instancing
             #pragma multi_compile_local _ VIZ_PACKED_OCCLUSION VIZ_OCCLUSION
             #include "UnityPBSLighting.cginc"
+            #include "ShadowBrightness.cginc"
             sampler2D _Surface, _BumpMap, _EmissionMap, _VehicleDepth;
             half _Workflow, _Metallic, _Gloss, _BumpScale;
             half3 _EmissionColor;
@@ -149,7 +151,8 @@ Shader "Vizard/Heliocentric Sunlight"
                 UnityLight sun;
                 sun.dir = _VehicleSun.xyz;
                 sun.ndotl = saturate(dot(n, sun.dir));
-                sun.color = _VehicleSun.w * Visibility(input.world, dot(input.normal, sun.dir));
+                half visibility = Visibility(input.world, dot(input.normal, sun.dir));
+                sun.color = _VehicleSun.w * visibility;
                 UnityIndirect fill;
                 // The solar system camera has no local reflection probe. Use the
                 // viewer's ambient setting for diffuse and metallic surfaces alike.
@@ -163,6 +166,7 @@ Shader "Vizard/Heliocentric Sunlight"
                 fill.diffuse = ambient;
                 fill.specular = ambient;
                 half4 color = UNITY_BRDF_PBS(diffuse, specular, reflectivity, gloss, n, view, sun, fill);
+                color.rgb += baseColor * ShadowFill(sun.ndotl, _VehicleSun.w > 0 ? visibility : 0);
                 color.rgb += _EmissionColor * tex2D(_EmissionMap, input.uv).rgb;
                 return color;
             }

@@ -42,14 +42,9 @@ internal sealed class SolarMaterials
             replacements.Add(material ? material : original);
             if (!material) continue;
             changed = true;
-            if (original.HasProperty("_EmissionColor"))
-            {
-                bool emit = original.IsKeywordEnabled("_EMISSION");
-                material.SetColor("_EmissionColor", emit ? original.GetColor("_EmissionColor") : Color.black);
-                // Brighten Spacecraft Shadows can change the map after the variant was cached.
-                if (emit && original.HasProperty("_EmissionMap"))
-                    material.SetTexture("_EmissionMap", original.GetTexture("_EmissionMap"));
-            }
+            // The same instance can change brightness, including back to zero,
+            // after this solar variant was cached.
+            material.SetFloat("_ShadowBrightness", Brightness(original));
         }
         if (!changed) return;
         binding.renderer = renderer;
@@ -106,7 +101,7 @@ internal sealed class SolarMaterials
     internal static Material CreateVariant(Material source, Shader shader)
     {
         if (source.renderQueue > (int)RenderQueue.AlphaTest + 50) return null;
-        string name = source.shader.name;
+        string name = source.GetTag("VizardSource", false, source.shader.name);
         bool decal = name == "Custom/SpriteShadow";
         bool gltf = name == "glTF/PbrMetallicRoughness" || name == "glTF/PbrSpecularGlossiness";
         bool specular = name == "Standard (Specular setup)" || name == "glTF/PbrSpecularGlossiness";
@@ -133,8 +128,14 @@ internal sealed class SolarMaterials
         SetOcclusion(source, variant, gltf, map);
         variant.SetTexture("_BumpMap", source.GetTexture(gltf ? "normalTexture" : "_BumpMap"));
         variant.SetFloat("_BumpScale", source.GetFloat(gltf ? "normalTexture_scale" : "_BumpScale"));
-        variant.SetTexture("_EmissionMap", source.GetTexture(gltf ? "emissiveTexture" : "_EmissionMap"));
-        if (gltf) variant.SetColor("_EmissionColor", source.GetColor("emissiveFactor"));
+        variant.SetFloat("_ShadowBrightness", Brightness(source));
+        if (source.IsKeywordEnabled("_EMISSION"))
+        {
+            variant.SetTexture("_EmissionMap", source.GetTexture(gltf ? "emissiveTexture" : "_EmissionMap"));
+            Color color = source.GetColor(gltf ? "emissiveFactor" : "_EmissionColor");
+            if (gltf && QualitySettings.activeColorSpace == ColorSpace.Gamma) color = color.gamma;
+            variant.SetColor("_EmissionColor", color);
+        }
         if (specular)
         {
             variant.SetFloat("_Workflow", 1);
@@ -151,6 +152,9 @@ internal sealed class SolarMaterials
             : source.GetFloat(map ? "_GlossMapScale" : "_Glossiness"));
         return variant;
     }
+
+    private static float Brightness(Material source) =>
+        source.HasProperty("_ShadowBrightness") ? source.GetFloat("_ShadowBrightness") : 0;
 
     private static void SetOcclusion(Material source, Material variant, bool gltf, Texture surface)
     {

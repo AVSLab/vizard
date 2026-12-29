@@ -37,7 +37,7 @@ PREPARED = {
     "planetOBJCustomColor": ("planetOBJCustomColor", 5),
     "planetOBJReq0WeirdScale4": ("planetOBJReq0WeirdScale4", 4),
     "ryuguArrival": ("scenarioAsteroidArrival_UnityViz", 4),
-    "scenarioDeployingSolarArrays_UnityViz": ("scenarioDeployingSolarArrays_UnityViz", 10),
+    "scenarioDeployingSolarArrays_UnityViz": ("scenarioDeployingSolarArrays_UnityViz", 16),
     "wheelDisplays": ("quadrupleMOIMST", 5),
 }
 EXAMPLES = {

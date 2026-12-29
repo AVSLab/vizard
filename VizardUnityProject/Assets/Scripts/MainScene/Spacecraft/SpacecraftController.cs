@@ -1014,41 +1014,59 @@ public class SpacecraftController : MonoBehaviour {
         antennaCollider.transform.localPosition = meshCenter;
         antennaCollider.GetComponent<SphereCollider>().radius = minDimension/2f;
     }
-    public void ApplyCurrentEmissionSetting(){
-        Renderer[] rr = spacecraftModel.transform.GetComponentsInChildren<Renderer>();
-        float value = (float) PersistentUserSettings.persistentSettingsFromLastSave.SpacecraftShadowBrightness;
-        Color emissiveColor = new Color(value, value, value, 1f);
-        foreach (Renderer r in rr){
-            if(!r.transform.gameObject.CompareTag("ReflectiveSolarPanel")){
-                Material[] materials = r.materials;
-                foreach(Material myMaterial in materials){	
-                    // Imported emitters have their own color and map, independent of the shadow slider.
-                    if (MTLLoader.HasAuthoredEmission(myMaterial)) continue;
-                    if (value < .001f){
-                        myMaterial.DisableKeyword("_EMISSION");
-                        myMaterial.globalIlluminationFlags = MaterialGlobalIlluminationFlags.EmissiveIsBlack;
-                        myMaterial.SetColor("_EmissionColor", Color.black);
-                    }else{
-                        myMaterial.EnableKeyword("_EMISSION");
-                        myMaterial.EnableKeyword("_EMISSIONMAP");
-                        if (myMaterial.HasTexture("_MainTex"))
-                        {
-                            myMaterial.SetTexture("_EmissionMap", myMaterial.GetTexture("_MainTex"));
-                        }else if (myMaterial.HasTexture("baseColorTexture"))
-                        {
-                            myMaterial.SetTexture("emissiveTexture", myMaterial.GetTexture("baseColorTexture"));
-                        }
-                        else
-                        {
-                            Debug.Log("Could not find the main texture equivalent for this material.");
-                        }
 
-                        myMaterial.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None; //Don't want the emission to actually create light, just lighten the shadows.
-                        myMaterial.SetColor("_EmissionColor", emissiveColor);
-                    }
-                }
-            }
+    public void ApplyCurrentEmissionSetting()
+    {
+        float value = (float)PersistentUserSettings.persistentSettingsFromLastSave.SpacecraftShadowBrightness;
+        // Include hidden parts so changing the slider in sprite view also affects the next close-up.
+        foreach (var renderer in ModelRenderers)
+        {
+            if (!renderer || renderer.CompareTag("ReflectiveSolarPanel")) continue;
+            foreach (var material in renderer.materials)
+                if (material) SetShadowBrightness(material, value);
         }
+    }
+
+    internal static void SetShadowBrightness(Material material, float value)
+    {
+        // The thermal blanket already uses the shadow-aware forward pass. For imported
+        // surfaces, switch only the instance and return to its original shader at zero.
+        bool active = material.HasProperty("_ShadowBrightness");
+        if (!active)
+        {
+            string key = material.shader.name switch
+            {
+                "Standard" => "StandardMetallic",
+                "Standard (Specular setup)" => "StandardSpecular",
+                "glTF/PbrMetallicRoughness" => "GltfMetallic",
+                "glTF/PbrSpecularGlossiness" => "GltfSpecular",
+                _ => null
+            };
+            if (key == null) return;
+            if (material.HasProperty("emissiveFactor") && material.IsKeywordEnabled("_EMISSION")) return;
+            if (MTLLoader.HasAuthoredEmission(material)) return;
+            // OBJ's legacy Ka approximation must not light the sunlit side either.
+            if (material.HasProperty("_EmissionColor")) material.DisableKeyword("_EMISSION");
+            if (value <= 0) return;
+            var shader = Resources.Load<Shader>("Materials/Spacecraft/Shadow" + key);
+            if (!shader || !shader.isSupported) return;
+            SwitchShader(material, shader);
+        }
+        material.SetFloat("_ShadowBrightness", Mathf.Clamp01(value));
+        if (value > 0) return;
+        string original = material.GetTag("VizardSource", false);
+        if (original.Length > 0) SwitchShader(material, Shader.Find(original));
+    }
+
+    private static void SwitchShader(Material material, Shader shader)
+    {
+        // Unity resets custom render queues when changing shaders. Keep alpha mode,
+        // PBR maps and texture transform keywords, including those set at runtime.
+        int queue = material.rawRenderQueue; // -1 keeps the shader's automatic queue.
+        var keywords = material.shaderKeywords;
+        material.shader = shader;
+        material.shaderKeywords = keywords;
+        material.renderQueue = queue;
     }
 
     public bool GetSpriteOnLastFrame(){

@@ -68,6 +68,23 @@ public sealed partial class AcceptanceProbe
                 mat.SetFloat("occlusionTexture_strength", 1);
                 float dark = Sample(mat).r;
                 Check(lit > .1f && dark < .02f, $"{name} indirect light {lit} occluded {dark}");
+                // A shaded GLB must retain its tint and texture in the standalone shader variants.
+                mat.SetColor("baseColorFactor", new Color(.8f, .4f, .2f, 1));
+                SpacecraftController.SetShadowBrightness(mat, .5f);
+                Color fill = Sample(mat);
+                Check(Mathf.Abs(fill.r - .4f) < .02f && Mathf.Abs(fill.g - .2f) < .02f &&
+                      Mathf.Abs(fill.b - .1f) < .02f, $"{name} shadow brightness {fill}");
+                SpacecraftController.SetShadowBrightness(mat, 0);
+                mat.SetTexture("baseColorTexture", Texture2D.blackTexture);
+                SpacecraftController.SetShadowBrightness(mat, .5f);
+                Check(Sample(mat).maxColorComponent < .02f, $"{name} shadow brightness uses base texture");
+                SpacecraftController.SetShadowBrightness(mat, 0);
+                mat.SetTexture("baseColorTexture", Texture2D.whiteTexture);
+                mat.SetColor("baseColorFactor", new Color(.8f, .4f, .2f, .5f));
+                GLTFast.Materials.BuiltInMaterialGenerator.SetAlphaModeTransparent(mat);
+                SpacecraftController.SetShadowBrightness(mat, .5f);
+                float translucent = Sample(mat).r;
+                Check(Mathf.Abs(translucent - .2f) < .02f, $"{name} translucent shadow brightness {translucent}");
                 Destroy(mat);
             }
 

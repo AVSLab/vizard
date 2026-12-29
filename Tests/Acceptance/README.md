@@ -156,7 +156,8 @@ local paths and scenario data.
   Startup success alone says nothing about later playback.
 - **Imported materials.** After checking the deployed solar panels, the player
   renders a test surface under uniform ambient light. Both glTF material
-  workflows must respond to the occlusion strength. Self-lit OBJ materials
+  workflows must respond to occlusion strength and retain their surface tint,
+  texture and opacity when brightening spacecraft shadows. Self-lit OBJ materials
   at 50% opacity must produce half-intensity red in both the metallic and
   specular workflows. The specular test also loads a normal map.
   These checks catch shader variants stripped from standalone builds.

@@ -192,6 +192,32 @@ public class ImportedMaterialTests
         Assert.IsTrue(variant.IsKeywordEnabled("VIZ_OCCLUSION"));
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ShadowBrightnessKeepsObjBlendModeAndMaps(bool specular)
+    {
+        VizardGUISettings.UseDefaultSpecularShader = specular;
+        Image("panel.png", Color.gray);
+        var material = Load("map_Kd panel.png\nd .6\nbump panel.png");
+        var shader = material.shader;
+        int queue = material.renderQueue;
+        var albedo = material.mainTexture;
+        var normal = material.GetTexture("_BumpMap");
+        foreach (float value in new[] { .5f, .25f, 0f })
+        {
+            SpacecraftController.SetShadowBrightness(material, value);
+            Assert.AreEqual(queue, material.renderQueue);
+            Assert.AreEqual(.6f, material.color.a, .001f);
+            Assert.AreSame(albedo, material.mainTexture);
+            Assert.AreSame(normal, material.GetTexture("_BumpMap"));
+            Assert.IsTrue(material.IsKeywordEnabled("_ALPHABLEND_ON"));
+            Assert.IsTrue(material.IsKeywordEnabled("_NORMALMAP"));
+            Assert.IsNull(SolarMaterials.CreateVariant(material, SolarShader));
+            if (value > 0) Assert.AreEqual(value, material.GetFloat("_ShadowBrightness"));
+            else Assert.AreSame(shader, material.shader);
+        }
+    }
+
     [Test]
     public void MapOptionsHandlePathsWithSpacesAndIndependentOffsets()
     {
@@ -236,6 +262,121 @@ public class ImportedMaterialTests
         finally
         {
             PersistentUserSettings.persistentSettingsFromLastSave = old;
+        }
+    }
+
+    private static void AssertRgb(Color expected, Color actual)
+    {
+        Assert.AreEqual(expected.r, actual.r, .001f, "red");
+        Assert.AreEqual(expected.g, actual.g, .001f, "green");
+        Assert.AreEqual(expected.b, actual.b, .001f, "blue");
+    }
+
+    [TestCase("glTF/PbrMetallicRoughness", false)]
+    [TestCase("glTF/PbrMetallicRoughness", true)]
+    [TestCase("glTF/PbrSpecularGlossiness", false)]
+    [TestCase("glTF/PbrSpecularGlossiness", true)]
+    public void GltfShadowBrightnessFollowsSliderAndCachedSolarView(string shader, bool textured)
+    {
+        var root = Track(new GameObject("Spacecraft"));
+        var craft = root.AddComponent<SpacecraftController>();
+        craft.enabled = false;
+        var part = Track(new GameObject("Panel"));
+        part.transform.SetParent(root.transform);
+        craft.spacecraftModel = root;
+        var renderer = part.AddComponent<MeshRenderer>();
+        var source = Track(new Material(Shader.Find(shader)));
+        var tint = new Color(.8f, .6f, .3f, 1);
+        source.SetColor("baseColorFactor", tint);
+        var map = textured ? Image("cells.png", Color.blue, Color.gray) : null;
+        if (textured)
+        {
+            source.SetTexture("baseColorTexture", map);
+            source.SetTextureScale("baseColorTexture", new Vector2(2, 3));
+            source.SetTextureOffset("baseColorTexture", new Vector2(.1f, .2f));
+            source.SetVector("baseColorTexture_Rotation", new Vector4(.5f, -.5f, 0, 0));
+            source.SetFloat("baseColorTexture_texCoord", 1);
+            source.EnableKeyword("_TEXTURE_TRANSFORM");
+        }
+        renderer.sharedMaterial = source;
+        var old = PersistentUserSettings.persistentSettingsFromLastSave;
+        var solar = new SolarMaterials();
+        try
+        {
+            PersistentUserSettings.persistentSettingsFromLastSave = new VizMessage.Types.VizSettingsPb();
+            Material cached = null;
+            foreach (float value in new[] { 0f, .1f, .25f, .5f, 1f, 0f })
+            {
+                // A slider adjustment while the spacecraft is a sprite must survive zooming back in.
+                root.SetActive(value != .25f);
+                PersistentUserSettings.persistentSettingsFromLastSave.SpacecraftShadowBrightness = value;
+                craft.ApplyCurrentEmissionSetting();
+                root.SetActive(true);
+                var local = Track(renderer.sharedMaterial);
+                Assert.IsFalse(local.IsKeywordEnabled("_EMISSION"));
+                Assert.AreEqual(source.rawRenderQueue, local.rawRenderQueue, "Keep automatic queue selection");
+                Assert.AreEqual(tint, local.GetColor("baseColorFactor"));
+                Assert.AreSame(map, local.GetTexture("baseColorTexture"));
+                if (value > 0)
+                {
+                    Assert.AreEqual(value, local.GetFloat("_ShadowBrightness"));
+                    Assert.AreEqual(shader, local.GetTag("VizardSource", false));
+                    // Entering solar view for the first time with the slider already on.
+                    var fresh = Track(SolarMaterials.CreateVariant(local, SolarShader));
+                    Assert.AreEqual(value, fresh.GetFloat("_ShadowBrightness"));
+                    Assert.AreEqual(source.HasProperty("specularFactor") ? 1 : 2, fresh.GetFloat("_Workflow"));
+                }
+                else Assert.AreSame(source.shader, local.shader);
+                if (textured)
+                {
+                    Assert.IsTrue(local.IsKeywordEnabled("_TEXTURE_TRANSFORM"));
+                    Assert.AreEqual(source.GetTextureScale("baseColorTexture"), local.GetTextureScale("baseColorTexture"));
+                    Assert.AreEqual(source.GetTextureOffset("baseColorTexture"), local.GetTextureOffset("baseColorTexture"));
+                    Assert.AreEqual(source.GetVector("baseColorTexture_Rotation"), local.GetVector("baseColorTexture_Rotation"));
+                    Assert.AreEqual(1, local.GetFloat("baseColorTexture_texCoord"));
+                }
+                solar.Apply(renderer, SolarShader, new MaterialPropertyBlock(), null);
+                var variant = renderer.sharedMaterial;
+                Assert.AreSame(SolarShader, variant.shader);
+                if (cached) Assert.AreSame(cached, variant);
+                cached = variant;
+                Assert.AreEqual(value, variant.GetFloat("_ShadowBrightness"));
+                Assert.AreSame(map, variant.GetTexture("_MainTex"));
+                AssertRgb(Color.black, variant.GetColor("_EmissionColor"));
+                solar.Restore();
+                Assert.AreSame(local, renderer.sharedMaterial);
+                Assert.IsFalse(source.IsKeywordEnabled("_EMISSION"), "The shared model must remain unchanged");
+            }
+        }
+        finally
+        {
+            solar.Restore();
+            solar.Release();
+            PersistentUserSettings.persistentSettingsFromLastSave = old;
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void GltfAuthoredEmissionSurvivesShadowSlider(bool textured)
+    {
+        var lamp = Track(new Material(Shader.Find("glTF/PbrMetallicRoughness")));
+        var color = new Color(.4f, .1f, .02f, 1);
+        var emission = textured ? Image("lamp.png", Color.red) : null;
+        lamp.SetTexture("baseColorTexture", Image("base.png", Color.blue));
+        lamp.SetTexture("emissiveTexture", emission);
+        lamp.SetColor("emissiveFactor", color);
+        lamp.EnableKeyword("_EMISSION");
+        foreach (float value in new[] { 0f, .5f, 0f })
+        {
+            SpacecraftController.SetShadowBrightness(lamp, value);
+            Assert.IsTrue(lamp.IsKeywordEnabled("_EMISSION"));
+            Assert.AreEqual(color, lamp.GetColor("emissiveFactor"));
+            Assert.AreSame(emission, lamp.GetTexture("emissiveTexture"));
+            var variant = Track(SolarMaterials.CreateVariant(lamp, SolarShader));
+            Assert.AreSame(emission, variant.GetTexture("_EmissionMap"));
+            AssertRgb(QualitySettings.activeColorSpace == ColorSpace.Gamma ? color.gamma : color,
+                variant.GetColor("_EmissionColor"));
         }
     }
 
@@ -355,6 +496,126 @@ public class ImportedMaterialTests
         var disabled = Track(SolarMaterials.CreateVariant(source, SolarShader));
         Assert.IsFalse(disabled.IsKeywordEnabled("VIZ_OCCLUSION"));
         Assert.IsFalse(disabled.IsKeywordEnabled("VIZ_PACKED_OCCLUSION"));
+    }
+
+    [TestCase("glTF/PbrMetallicRoughness")]
+    [TestCase("glTF/PbrSpecularGlossiness")]
+    [TestCase("Standard")]
+    [TestCase("Standard (Specular setup)")]
+    [TestCase("Vizard/BSKSat Thermal")]
+    [TestCase("Vizard/Heliocentric Sunlight")]
+    public void ShadowFillOnlyAffectsUnlitAndGrazingSurfaces(string shaderName)
+    {
+        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+            Assert.Ignore("Camera rendering requires a graphics device.");
+
+        var material = Track(new Material(Shader.Find(shaderName)));
+        bool solar = material.shader == SolarShader;
+        bool gltf = material.HasProperty("baseColorFactor");
+        material.SetColor(gltf ? "baseColorFactor" : "_Color", new Color(.6f, .4f, .2f));
+        if (material.HasProperty("metallicFactor")) material.SetFloat("metallicFactor", 0);
+        if (material.HasProperty("specularFactor")) material.SetColor("specularFactor", Color.black);
+        if (material.HasProperty("_SpecColor")) material.SetColor("_SpecColor", Color.black);
+
+        var quad = Track(GameObject.CreatePrimitive(PrimitiveType.Quad));
+        quad.layer = 31;
+        var receiver = quad.GetComponent<MeshRenderer>();
+        receiver.sharedMaterial = material;
+        var camera = Track(new GameObject("Shadow test")).AddComponent<Camera>();
+        camera.enabled = false;
+        camera.renderingPath = RenderingPath.Forward;
+        camera.orthographic = true;
+        camera.orthographicSize = .4f; // [Unity units]
+        camera.nearClipPlane = .01f; // [Unity units]
+        camera.farClipPlane = 3; // [Unity units]
+        camera.transform.position = Vector3.back;
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.backgroundColor = Color.black;
+        camera.cullingMask = 1 << quad.layer;
+        var target = Track(new RenderTexture(64, 64, 24, RenderTextureFormat.ARGB32));
+        camera.targetTexture = target;
+        var pixel = Track(new Texture2D(1, 1, TextureFormat.RGBA32, false));
+
+        var sun = Track(new GameObject("Test Sun")).AddComponent<Light>();
+        sun.type = LightType.Directional;
+        sun.cullingMask = camera.cullingMask;
+        sun.shadows = LightShadows.Hard;
+        sun.shadowBias = .01f;
+        sun.shadowNormalBias = 0;
+        sun.intensity = .45f;
+        var blocker = Track(GameObject.CreatePrimitive(PrimitiveType.Cube));
+        blocker.layer = quad.layer;
+        blocker.transform.position = Vector3.back * .35f; // [Unity units]
+        blocker.transform.localScale = Vector3.one * .2f; // [Unity units]
+        blocker.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
+        var previous = RenderTexture.active;
+        var previousSun = RenderSettings.sun;
+        var shadows = QualitySettings.shadows;
+        float distance = QualitySettings.shadowDistance;
+
+        float Read(float facing, float brightness, bool eclipsed = false, bool blocked = false)
+        {
+            var light = new Vector3(Mathf.Sqrt(1 - facing * facing), 0, -facing);
+            sun.transform.forward = -light;
+            sun.enabled = !eclipsed;
+            blocker.SetActive(blocked && !solar);
+            if (solar)
+            {
+                material.SetVector("_VehicleSun", new Vector4(light.x, light.y, light.z, eclipsed ? 0 : sun.intensity));
+                material.SetVector("_VehicleTile", blocked ? new Vector4(.5f, .5f, 1, .001f) : Vector4.zero);
+                material.SetMatrix("_VehicleBasis", Matrix4x4.Translate(.5f * Vector3.forward));
+                material.SetTexture("_VehicleDepth", Texture2D.blackTexture);
+                material.SetFloat("_ShadowBrightness", brightness);
+            }
+            else SpacecraftController.SetShadowBrightness(material, brightness);
+            camera.Render();
+            RenderTexture.active = target;
+            pixel.ReadPixels(new Rect(32, 32, 1, 1), 0, 0);
+            return pixel.GetPixel(0, 0).r;
+        }
+
+        try
+        {
+            RenderSettings.sun = sun;
+            QualitySettings.shadows = ShadowQuality.All;
+            QualitySettings.shadowDistance = 3; // [Unity units]
+            var lit = Read(1, 0);
+            Assert.That(lit, Is.InRange(.04f, .90f), "Use an unsaturated, illuminated surface");
+            Assert.AreEqual(lit, Read(1, .5f), .01f, "No boost in direct sun");
+            Assert.AreEqual(Read(.5f, 0), Read(.5f, .5f), .01f, "Oblique sunlight above the taper");
+            Assert.AreEqual(.15f, Read(.17f, .5f) - Read(.17f, 0), .02f, "Half fill at grazing incidence");
+            Assert.AreEqual(.30f, Read(-1, .5f) - Read(-1, 0), .02f, "Back side");
+            Assert.AreEqual(.30f, Read(1, .5f, true) - Read(1, 0, true), .02f, "Eclipse");
+            var dark = Read(1, 0, blocked: true);
+            Assert.Less(dark, lit - .03f, "The blocker must cast a real shadow");
+            Assert.AreEqual(.30f, Read(1, .5f, blocked: true) - dark, .02f, "Cast shadow");
+            Assert.AreEqual(lit, Read(1, 0), .01f, "Reset");
+
+            if (gltf)
+            {
+                // Transmission uses premultiplied alpha. Ordinary blending applies
+                // alpha in the framebuffer. Both must scale the fill exactly once.
+                foreach (bool premultiplied in new[] { false, true })
+                {
+                    if (premultiplied) GLTFast.Materials.BuiltInMaterialGenerator.SetAlphaModeTransparent(material);
+                    else GLTFast.Materials.BuiltInMaterialGenerator.SetAlphaModeBlend(material);
+                    foreach (float opacity in new[] { 0f, .5f })
+                    {
+                        material.SetColor("baseColorFactor", new Color(.6f, .4f, .2f, opacity));
+                        Assert.AreEqual(.30f * opacity, Read(-1, .5f) - Read(-1, 0), .02f,
+                            $"Opacity {opacity}, premultiplied {premultiplied}");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            RenderTexture.active = previous;
+            RenderSettings.sun = previousSun;
+            QualitySettings.shadows = shadows;
+            QualitySettings.shadowDistance = distance;
+            camera.targetTexture = null;
+        }
     }
 
     [TestCase(false)]

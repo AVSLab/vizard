@@ -14,6 +14,7 @@ Shader "Vizard/BSKSat Thermal"
         _OcclusionMap ("Occlusion", 2D) = "white" {}
         _OcclusionStrength ("Occlusion strength", Range(0,1)) = 1
         _EmissionColor ("Emission", Color) = (0,0,0,1)
+        _ShadowBrightness ("Shadow brightness", Float) = 0
         _EmissionMap ("Emission", 2D) = "white" {}
         [HideInInspector] _SrcBlend ("Source blend", Float) = 1
         [HideInInspector] _DstBlend ("Destination blend", Float) = 0
@@ -22,7 +23,7 @@ Shader "Vizard/BSKSat Thermal"
     SubShader
     {
         Tags { "RenderType"="Opaque" }
-        UsePass "Standard/FORWARD"
+        UsePass "Vizard/Shadow/StandardMetallic/FORWARD"
         Pass
         {
             Name "FORWARD_DELTA"

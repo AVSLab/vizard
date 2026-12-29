@@ -64,6 +64,24 @@ celestial bodies and their rings. It excludes spacecraft, orbit lines, labels, l
 frustums, reaction wheel graphics and quad maps. Quad maps retain their previous visibility
 in the main and instrument cameras.
 
+Brighten spacecraft shadows
+---------------------------------
+Use **File > Settings > General > Brighten Spacecraft Shadows** to see detail on
+the dark side of a spacecraft. The default of `0` leaves the lighting unchanged.
+Try `0.25` on a backlit model. The slider reveals the surface's own colors and
+textures on the side facing away from the Sun, in cast shadows and during
+eclipse. The effect fades as sunlight rises above the surface and reaches zero
+at about 20 degrees. Directly lit surfaces and the planet keep their brightness.
+Cast shadows follow the current shadow quality and heliocentric shadow limit.
+
+The control works with lit GLB materials, OBJ models and built-in spacecraft.
+Authored GLB and OBJ lights and dedicated reflective panels on built-in models
+keep their original appearance.
+
+Set `viz.settings.spacecraftShadowBrightness` from `0.0` to `1.0` in Basilisk
+or use `-1` to keep the viewer's preference. You can change the slider during
+playback, even while paused or viewing sprites.
+
 Planet glow
 ---------------------------------
 **File > Settings > General > Planet Glow** scales the sunlight reflected onto
